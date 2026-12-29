@@ -27,7 +27,7 @@ Elenco delle voci del modulo ufficiale pubblicato il **24/11/2026** su Google Cl
 | **CameraX** | **Sì (Core)** | Acquisizione guidata multi-angolo dei frame della stanza |
 | **MEMS sensors** | **Sì (Core)** | Rotazione relativa (`ROTATION_VECTOR` / giroscopio) e inclinazione per guidare la copertura 360° e verificare la deriva |
 | **2D graphics** | **Sì (Core)** | Radar di cattura 360°, editor planimetria 2D della stanza e Lego Builder 2D multi-stanza |
-| **Notifications** | **Sì (Core)** | Notifica reale quando il secondo account aggiunge/aggiorna una stanza dell'edificio (anche con app in background) |
+| **Notifications** | **Sì (locale MVP)** | Notifica locale Android su sync completato / nuova stanza ricevuta (FCM remoto solo se completato post-MVP) |
 | **Coroutines / Flow** | **Sì (Core)** | Pipeline sensori, chiamate di rete asincrone, sync offline e aggiornamento reattivo UI (`StateFlow`) |
 | **REST API (o simili)** | **Sì (Core)** | Client HTTP multipart verso PC Edge e Cloud Run + chiamate JSON di versioning/sync |
 | **GPS** | **No (tagliato)** | Evitato di proposito: poco utile indoor e fonte di dati sensibili superflui sulla pianta |

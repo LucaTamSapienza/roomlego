@@ -20,6 +20,112 @@ I report sono in `app/build/reports/tests/testDebugUnitTest/index.html` e
 `app/build/reports/lint-results-debug.html`. I test JVM usano un server HTTP locale
 temporaneo e file di prova. Per la verifica di fotocamera, sensori e OpenCV serve un dispositivo.
 
+### Aggiornamento USB in una singola sessione
+
+Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
+
+```sh
+python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
+  --model ANE-LX1 --from-version 0.4 --to-version 0.5 --timeout 3600
+```
+
+Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
+la versione e gli inoltri richiesti (`18443 → 18443` e `8000 → 18800`).
+Salva le modifiche e lascia RoomLego su **Edifici** in primo piano oppure chiudilo.
+Lo script tenta una sola installazione, verifica la versione e termina.
+Se il collegamento cade durante l’installazione, controlla la versione sul telefono
+prima di rilanciare il comando.
+
+## Firebase e Edge HTTPS sul Mac
+
+Abilita email/password in Firebase Auth e prepara i due utenti con le rispettive
+caselle. Aggiungi entrambi gli UID all’edificio condiviso in Firestore.
+Prima della build, configura localmente `android/app/google-services.json` per
+`it.roomlego`. Ogni utente inserisce la propria email nella schermata **Accedi**
+e tocca **Imposta o recupera password**. La conferma è generica. Se l’app
+segnala un problema di rete, riconnettiti a Internet e riprova. Per gli altri
+errori temporanei, riprova più tardi. Apri il link ricevuto nella tua casella, scegli la prima password
+e torna nell’app per **Accedi con Firebase**. Lo stesso flusso serve per recuperarla.
+
+### Edge nativo
+
+Sul Mac prepara [YOLO, pesi e ADC utente](../edge-cloud/vision/README.md#edge-in-produzione-su-mac-senza-chiavi-statiche).
+L’operatore deve poter impersonare il service account Edge per ottenere ID token.
+Dalla radice del repository imposta il progetto e la directory Terraform esterna
+già configurata per quel deployment.
+
+```sh
+export FIREBASE_PROJECT_ID='ID_DEL_PROGETTO'
+export ROOMLEGO_TF_DIR='/percorso/assoluto/terraform'
+export EDGE_DIR="$HOME/Library/Application Support/RoomLego/edge/$FIREBASE_PROJECT_ID"
+```
+
+Se hai già `edge.crt` e `edge.key` nella directory, passa direttamente all’avvio.
+Per creare una nuova coppia con OpenSSL in una directory vuota, usa un certificato
+autofirmato con SAN IP `127.0.0.1`. Conserva la chiave privata sul Mac.
+
+```sh
+(
+  umask 077
+  mkdir -p "$EDGE_DIR" && cd "$EDGE_DIR" || exit 1
+  test ! -e edge.crt && test ! -e edge.key || exit 1
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+    -keyout edge.key -out edge.crt -subj '/CN=127.0.0.1' \
+    -addext 'subjectAltName=IP:127.0.0.1'
+)
+```
+
+Avvia `./scripts/edge-macos.sh` dalla radice. Lo script legge gli output
+`api_url` e `edge_service_account` da Terraform e avvia Uvicorn in primo piano
+su `https://127.0.0.1:18443` con YOLO, ADC e benchmark abilitato.
+La coda persistente è in `$EDGE_DIR/outbox.db`. Usa Ctrl+C per fermarlo.
+
+### Build debug con indirizzi predefiniti
+
+In un altro terminale, con le stesse variabili e l’ambiente di build indicato
+sopra, esegui da `android/` i comandi seguenti. Passa le tre proprietà insieme.
+
+```sh
+API_URL=$(terraform -chdir="$ROOMLEGO_TF_DIR" output -raw api_url)
+VISION_URL=$(terraform -chdir="$ROOMLEGO_TF_DIR" output -raw vision_url)
+./gradlew assembleDebug \
+  -ProomlegoApiUrl="$API_URL" \
+  -ProomlegoVisionUrl="$VISION_URL" \
+  -ProomlegoEdgeCert="$EDGE_DIR/edge.crt"
+adb reverse tcp:18443 tcp:18443
+```
+
+Per ripristinare l’inoltro dopo ogni riconnessione USB, puoi usare al posto
+del comando `adb reverse` un secondo processo in primo piano dalla radice.
+
+```sh
+./scripts/edge-macos.sh watch-usb
+```
+
+Il watcher aspetta che sia collegato un solo dispositivo USB, autorizzato
+e con `it.roomlego` installato. Da quel momento segue solo quel telefono,
+anche dopo una riconnessione. Usa `adb reverse --no-rebind` per
+la sola porta 18443. Se la porta punta altrove, segnala il conflitto e
+lascia l’inoltro esistente. Per scegliere un altro telefono, ferma il
+watcher con Ctrl+C e riavvialo con il nuovo telefono come unico dispositivo USB.
+
+In **Server** ogni indirizzo
+Firebase già salvato ha precedenza sul relativo valore di build. Puoi modificarli
+e usare **Verifica connessione**. La build debug accetta per `127.0.0.1` solo
+il certificato pubblico incluso nell’APK e usa le CA di sistema per gli altri
+host. Se rinnovi il certificato, ricompila l’APK. La demo conserva HTTP e
+le proprie preferenze. Senza le tre proprietà, configura gli indirizzi Firebase
+manualmente. La release usa HTTPS con CA di sistema e indirizzi iniziali vuoti.
+
+### Collaudo senza foto private
+
+Per una prova con Firebase, usa un edificio temporaneo condiviso con ID che
+inizia per `smoke_`. In debug, apri l’edificio e scegli **Nuova stanza**,
+poi **Prova con 8 immagini di test**. L’app salva una bozza con otto JPEG
+sintetici. Tocca **Invia all’Edge** per creare una proposta nel Cloud.
+Il pulsante è disponibile solo in debug, nella demo o negli edifici Firebase
+con quel prefisso. Usa la fotocamera per gli altri edifici e in release.
+
 ## Demo locale con due utenti
 
 Avvia Edge e API Cloud in modalità demo. Su USB, con il telefono autorizzato, inoltra

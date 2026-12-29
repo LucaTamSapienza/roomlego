@@ -79,7 +79,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                             Page.HOME -> Home(ui, model)
                             Page.SETTINGS -> Settings(ui, model)
                             Page.BUILDING -> BuildingScreen(ui, model)
-                            Page.NEW -> RoomForm(ui.demo, model::start)
+                            Page.NEW -> RoomForm(ui.canUseTestImages, model::start)
                             Page.CAPTURE -> camera()
                             Page.EDIT -> Editor(ui, model)
                             Page.LAYOUT -> Builder(ui, model)
@@ -112,11 +112,15 @@ private fun Home(ui: Ui, model: RoomModel) {
         if (model.firebaseReady) {
             var email by remember { mutableStateOf("") }
             var password by remember { mutableStateOf("") }
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true)
+            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
             OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
                 visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
             Button({ model.login(email, password) }, enabled = !ui.busy && email.isNotBlank() && password.isNotBlank()) {
                 Text("Accedi con Firebase")
+            }
+            TextButton({ model.resetPassword(email) }, enabled = !ui.busy && validResetEmail(email)) {
+                Text("Imposta o recupera password")
             }
         } else if (demoUsers.isEmpty()) Text("Configura Firebase per accedere.")
         return
@@ -228,7 +232,7 @@ fun CaptureScreen(
 }
 
 @Composable
-private fun RoomForm(demo: Boolean, start: (String, Double, Double, Boolean) -> Unit) {
+private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, Boolean) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var width by rememberSaveable { mutableStateOf("") }
     var depth by rememberSaveable { mutableStateOf("") }
@@ -255,7 +259,7 @@ private fun RoomForm(demo: Boolean, start: (String, Double, Double, Boolean) -> 
         enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") && w != null && d != null,
         modifier = Modifier.fillMaxWidth().height(56.dp)
     ) { Text("Apri fotocamera") }
-    if (demo) {
+    if (canUseTestImages) {
         OutlinedButton({
             val title = name.trim().ifEmpty { "Stanza" }
             start("TEST · $title", w ?: 4.0, d ?: 3.0, true)

@@ -42,6 +42,7 @@ data class Ui(
 ) {
     val scope get() = "${if (demo) "demo" else "firebase"}:$uid:${servers.cloud}"
     val room get() = detail?.rooms?.find { it.requestId == selected }
+    val canUseTestImages get() = BuildConfig.DEBUG && (demo || detail?.buildingId?.startsWith("smoke_") == true)
     val archivedEdit get() = detail?.localEdits?.find { it.requestId == selected && room?.confirmed == true }
 }
 
@@ -53,7 +54,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private fun addresses(demo: Boolean): Servers {
         val initial = if (demo) {
             Servers("http://127.0.0.1:8000", "http://127.0.0.1:8080", "http://127.0.0.1:8001")
-        } else Servers("", "")
+        } else Servers(BuildConfig.FIREBASE_EDGE, BuildConfig.FIREBASE_API, BuildConfig.FIREBASE_VISION)
         val prefix = if (demo) "" else "firebase_"
         return Servers(prefs.getString("${prefix}edge", initial.edge)!!,
             prefs.getString("${prefix}cloud", initial.cloud)!!,
@@ -128,6 +129,21 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         prefs.edit().remove("demo").apply()
         update(Ui(user.uid, false, addresses(false), busy = true, notifications = prefs.getBoolean("notifications", false)))
         loadHome()
+    }
+
+    fun resetPassword(email: String) = runTask {
+        val firebase = requireNotNull(auth) { "Firebase non configurato." }
+        val address = email.trim()
+        require(validResetEmail(address)) { "Inserisci un indirizzo email valido." }
+        val failure = try {
+            firebase.sendPasswordResetEmail(address).await()
+            null
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            error
+        }
+        update(ui.copy(message = passwordResetMessage(failure)))
     }
 
     fun logout() {
@@ -215,7 +231,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun start(name: String, width: Double, depth: Double, synthetic: Boolean) = runTask {
-        require(!synthetic || (BuildConfig.DEBUG && ui.demo))
+        require(!synthetic || ui.canUseTestImages)
         val burst = Burst(app.filesDir, ui.detail!!.buildingId, name, width, depth, synthetic)
         if (synthetic) {
             withContext(Dispatchers.IO) { generateTestBurst(burst) }

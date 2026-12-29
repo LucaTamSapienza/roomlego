@@ -6,11 +6,13 @@ Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a 
 
 | Ambito | Riscontro | Da completare |
 |---|---|---|
-| Android | Sul Huawei ANE-LX1 con Android 9 resta la 0.4 per preservare l’editor di finestre e arredi. App provata via USB e Wi-Fi locale. Compilata la 0.5 con configurazione Firebase, revisione facoltativa dei doppioni e annullamento delle rimozioni. Installazione in sospeso. | Hotspot, login Firebase, listener e notifiche sul telefono. |
-| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. | Flusso completo dal telefono con Firebase. |
-| Test | Nelle prime prove locali, build debug e release riuscite, 23 test JVM per variante, 17 test tra API, emulatori Auth e Firestore e Compose, 8 Vision e 6 sull’aggregazione dei report. Con la 0.5 sono passati 30 test JVM per variante. Lint in entrambe le sessioni con 0 errori e 19 avvisi per variante. Sul Mac con i pesi YOLO e Depth, Vision ha superato tutti i 22 test, zero saltati. | Verifica della 0.5 sul dispositivo. |
+| Android | Sul Huawei ANE-LX1 con Android 9 resta la 0.4, provata via USB e Wi-Fi locale. La 0.5 con revisione facoltativa dei doppioni e annullamento delle rimozioni ha superato il collaudo su emulatore Android 15. | Aggiornamento USB e prova sul Huawei secondo la [guida Android](../android/README.md). |
+| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. | Creati i due account del gruppo e l’edificio condiviso. Ogni membro deve impostare la prima password con **Imposta o recupera password**. |
+| Test | Nelle prime prove locali, build debug e release riuscite, 23 test JVM per variante, 17 test tra API, emulatori Auth e Firestore e Compose, 8 Vision e 6 sull’aggregazione dei report. Con la 0.5 e Firebase, debug e release hanno superato 35 test JVM ciascuna. Lint con 0 errori e 20 avvisi per variante. Sul Mac con i pesi YOLO e Depth, Vision ha superato tutti i 22 test, zero saltati. | Prova della 0.5 sul telefono fisico. |
 | Vision | YOLO e Depth misurati sui due panorami pubblici. Provata localmente anche l’immagine `linux/amd64`. Dopo il ripristino USB, gli otto scatti della prima stanza reale sono arrivati a YOLO sul Mac. La proposta conteneva arredi ripetuti. | Due stanze misurate per decidere sulla geometria automatica. Per ora si usano quote assistite. |
 | Esperimenti | [30 richieste su Mac](../benchmarks/results/local/README.md) e [15 dal Huawei via USB](../benchmarks/results/huawei-local/README.md) con Android 0.3 e resize sul telefono. [Aggregazione dei CSV](../benchmarks/report.py). | Confronto su WAN e Cloud Run, tempi di pubblicazione e accuratezza su stanze annotate. |
+
+Il 29/12 sull’emulatore Android 15 due utenti provvisori hanno effettuato l’accesso con Firebase e letto un edificio temporaneo. Un evento simulato ha attivato il listener Firestore e una notifica Android. Una caduta di ADB ha lasciato intatta la bozza. Alla ripetizione l’app ha inviato 8 JPEG sintetici a YOLO sul Mac via HTTPS e ADB reverse. L’Edge ha sincronizzato un JSON da 790 byte tramite Cloud Run su Firestore. Il primo utente ha confermato la stanza nell’app e il secondo l’ha riletta. Dati e account temporanei sono stati rimossi.
 
 Applicato Terraform seguendo la [guida di deploy](../infra/terraform/README.md). API e Vision con YOLO girano su Cloud Run a Milano (`europe-west8`) con immagini `linux/amd64` e da zero a due istanze per servizio. Firebase Auth usa email e password. Firestore applica le regole di accesso.
 
@@ -66,7 +68,7 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
   - Progetto **Terraform** minimale in `infra/terraform/` per Cloud Run + IAM/servizi GCP e setup Firestore.
 
 ### Fase 2: Flusso 3-Tier Completo & Lego Builder 2D (Giorni 6-11) [Parallelo -> Integrazione]
-- [ ] **Track A (Mobile)**: editor, modifica degli arredi e assemblaggio 2D provati in demo. Restano da verificare gli aggiornamenti con Firebase reale.
+- [ ] **Track A (Mobile)**: editor, modifica degli arredi e assemblaggio 2D provati in demo. Listener Firestore e notifica verificati su emulatore Android 15. Resta la prova sul Huawei.
   - Visualizzatore ed editor **2D** della singola stanza (conferma/correzione pareti, porte, mobili).
   - **Lego Builder 2D**: aggancio magnetico porta-su-porta (rotazioni 0°/90°/180°/270°, controllo non-sovrapposizione a **1 mm**, larghezza porta coerente, area totale, grafo di connettività tra stanze).
   - Storage locale in **Room** (bozze `DRAFT` + cache) e listener Firestore in sola lettura + **Notifications** locali Android su sync/nuova stanza (FCM resta opzionale post-MVP).

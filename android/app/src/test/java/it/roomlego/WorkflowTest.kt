@@ -19,6 +19,19 @@ class WorkflowTest {
     private val building = Detail(DEMO_BUILDING, "Casa", listOf("luca", "giovanni"), emptyList(), null)
 
     @Test
+    fun testImagesRequireDebugAndDemoOrSmokeBuilding() {
+        val firebase = Ui("user", false, Servers("", ""), detail = building)
+        assertEquals(BuildConfig.DEBUG, firebase.copy(demo = true).canUseTestImages)
+        assertEquals(BuildConfig.DEBUG,
+            firebase.copy(detail = building.copy(buildingId = "smoke_test")).canUseTestImages)
+        assertFalse(firebase.canUseTestImages)
+        assertFalse(firebase.copy(detail = null).canUseTestImages)
+        for (id in listOf("smoke", "SMOKE_test", "real_smoke_test")) {
+            assertFalse(firebase.copy(detail = building.copy(buildingId = id)).canUseTestImages)
+        }
+    }
+
+    @Test
     fun snapRotatesAroundDoorCentersAtAllFourAngles() {
         val a = room("A")
         val base = building.emptyLayout().first(a)

@@ -1,3 +1,7 @@
+import java.net.URI
+import java.nio.file.Files
+import java.security.cert.CertificateFactory
+
 plugins {
     id("com.android.application") version "8.9.2"
     id("org.jetbrains.kotlin.android") version "2.1.20"
@@ -10,6 +14,72 @@ if (file("google-services.json").isFile) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+val apiUrl = providers.gradleProperty("roomlegoApiUrl").orNull
+val visionUrl = providers.gradleProperty("roomlegoVisionUrl").orNull
+val edgeCert = providers.gradleProperty("roomlegoEdgeCert").orNull
+val debugEndpoints = listOf(apiUrl, visionUrl, edgeCert)
+require(debugEndpoints.all { it == null } || debugEndpoints.all { !it.isNullOrBlank() }) {
+    "Specifica insieme roomlegoApiUrl, roomlegoVisionUrl e roomlegoEdgeCert."
+}
+
+fun httpsOrigin(value: String): String {
+    val url = runCatching { URI(value.trim()) }.getOrNull()
+    require(url != null && url.scheme == "https" && url.host != null &&
+        url.userInfo == null && url.query == null && url.fragment == null &&
+        url.path in listOf("", "/") && (url.port == -1 || url.port in 1..65535)) {
+        "Gli indirizzi Cloud devono essere origini HTTPS complete."
+    }
+    return url.toASCIIString().removeSuffix("/")
+}
+
+abstract class DebugNetworkResources : DefaultTask() {
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val certificate: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val root = resources.get().asFile
+        val xml = root.resolve("xml/roomlego_network_security.xml")
+        val raw = root.resolve("raw/roomlego_edge.crt")
+        xml.parentFile.mkdirs()
+        val loopback = if (certificate.isPresent) {
+            val pem = certificate.get().asFile.readText().trim()
+            require(Regex("-----BEGIN CERTIFICATE-----\\s+[A-Za-z0-9+/=\\s]+-----END CERTIFICATE-----").matches(pem)) {
+                "roomlegoEdgeCert deve contenere un solo certificato pubblico PEM."
+            }
+            val cert = CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream())
+            raw.parentFile.mkdirs()
+            raw.writeBytes(cert.encoded)
+            """
+                <domain-config>
+                    <domain includeSubdomains="false">127.0.0.1</domain>
+                    <trust-anchors>
+                        <certificates src="@raw/roomlego_edge" />
+                    </trust-anchors>
+                </domain-config>
+            """
+        } else {
+            Files.deleteIfExists(raw.toPath())
+            ""
+        }
+        xml.writeText("""
+            <network-security-config>
+                <base-config cleartextTrafficPermitted="true">
+                    <trust-anchors>
+                        <certificates src="system" />
+                    </trust-anchors>
+                </base-config>
+                $loopback
+            </network-security-config>
+        """.trimIndent())
+    }
+}
+
 android {
     namespace = "it.roomlego"
     compileSdk = 35
@@ -20,6 +90,19 @@ android {
         targetSdk = 35
         versionCode = 5
         versionName = "0.5"
+        buildConfigField("String", "FIREBASE_EDGE", "\"\"")
+        buildConfigField("String", "FIREBASE_API", "\"\"")
+        buildConfigField("String", "FIREBASE_VISION", "\"\"")
+    }
+
+    buildTypes {
+        debug {
+            if (edgeCert != null) {
+                buildConfigField("String", "FIREBASE_EDGE", "\"https://127.0.0.1:18443\"")
+                buildConfigField("String", "FIREBASE_API", "\"${httpsOrigin(apiUrl!!)}\"")
+                buildConfigField("String", "FIREBASE_VISION", "\"${httpsOrigin(visionUrl!!)}\"")
+            }
+        }
     }
 
     buildFeatures {
@@ -30,6 +113,15 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        val generate = tasks.register<DebugNetworkResources>("generateDebugNetworkResources") {
+            if (edgeCert != null) certificate.set(rootProject.file(edgeCert))
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(generate, DebugNetworkResources::resources)
     }
 }
 

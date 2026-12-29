@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" />
+    <application android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/roomlego_network_security"
+        tools:replace="android:usesCleartextTraffic" />
 </manifest>

@@ -3,6 +3,7 @@
 import argparse
 import csv
 import getpass
+import hashlib
 import ipaddress
 import json
 import time
@@ -13,6 +14,8 @@ from uuid import uuid4
 import cv2
 import httpx
 import numpy as np
+
+from matching import offsets, quality
 
 LIMIT = 20 * 1024 * 1024
 
@@ -95,37 +98,17 @@ class TimedBody(httpx.SyncByteStream):
         self.write_ms = round((time.monotonic() - start) * 1000, 3)
 
 
-def quality(room, annotations):
-    """Match floorplan objects one-to-one on type, wall and center offset."""
-    w, d = room["geometry"]["width_m"], room["geometry"]["depth_m"]
-    predicted = list(room["openings"])
-    for item in room["furniture"]:
-        x, y = item["x_m"], item["y_m"]
-        offset = {"W1": x, "W2": y, "W3": w - x, "W4": d - y}[item["wall_id"]]
-        predicted.append(dict(item, offset_m=offset))
-    counts = {}
-    for p in predicted:
-        counts.setdefault(p["type"], {"tp": 0, "fp": 0, "fn": 0})["fp"] += 1
-    for a in annotations:
-        counts.setdefault(a["type"], {"tp": 0, "fp": 0, "fn": 0})["fn"] += 1
-    candidates = []
-    for i, p in enumerate(predicted):
-        for j, a in enumerate(annotations):
-            if p["type"] == a["type"] and p["wall_id"] == a["wall_id"]:
-                delta = abs(p["offset_m"] - a["offset_m"])
-                if delta <= 0.3:
-                    candidates.append((delta, i, j))
-    used_predictions, used_annotations = set(), set()
-    for _, i, j in sorted(candidates):
-        if i in used_predictions or j in used_annotations:
-            continue
-        used_predictions.add(i)
-        used_annotations.add(j)
-        count = counts[predicted[i]["type"]]
-        count["tp"] += 1
-        count["fp"] -= 1
-        count["fn"] -= 1
-    return counts
+def fingerprint(meta, raw):
+    """Fingerprint the ordered original JPEGs and capture parameters, never names."""
+    frames = [
+        {key: value for key, value in frame.items() if key not in ("filename", "bytes")}
+        for frame in meta["frames"]
+    ]
+    capture = [frames, meta.get("capture_fov_deg"), meta.get("declared_dimensions_m")]
+    digest = hashlib.sha256(json.dumps(capture, sort_keys=True).encode())
+    for _, (_, data, _) in raw:
+        digest.update(hashlib.sha256(data).digest())
+    return digest.hexdigest()
 
 
 def run(client, url, target, meta, raw, resized, network, repeat, annotations):
@@ -157,6 +140,11 @@ def run(client, url, target, meta, raw, resized, network, repeat, annotations):
         "repeat": repeat,
         "target": target,
         "network": network,
+        "capture_sha256": fingerprint(meta, raw),
+        "synthetic": str(meta.get("synthetic", "")).lower(),
+        "resize_source": (
+            ("phone" if resized else "pc") if target == "cloud_resized" else ""
+        ),
         "resize_ms": resize_ms,
         "body_write_ms": "",
         "sent_bytes": len(payload),
@@ -196,9 +184,9 @@ def run(client, url, target, meta, raw, resized, network, repeat, annotations):
                 inference_ms=t["server_inference_ms"],
                 fusion_ms=t["server_fusion_ms"],
                 sync_ms=t["server_cloud_sync_ms"],
-                wan_body_bytes=0
-                if target == "edge"
-                else len(payload) + len(response.content),
+                wan_body_bytes=(
+                    0 if target == "edge" else len(payload) + len(response.content)
+                ),
             )
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         row["status"] = type(exc).__name__
@@ -232,6 +220,13 @@ def main():
     validate(args.cloud, True, args.demo)
     meta, raw, small = load(args.burst, args.resized)
     annotations = json.loads(args.annotations.read_text()) if args.annotations else None
+    if annotations is not None:
+        if not isinstance(annotations, list):
+            parser.error("Le annotazioni devono essere un array")
+        try:
+            offsets(annotations)
+        except (ValueError, KeyError, TypeError) as exc:
+            parser.error(f"Annotazioni non valide: {exc}")
     token = "demo-luca" if args.demo else getpass.getpass("Firebase ID token: ")
     headers = {"Authorization": f"Bearer {token}", "X-RoomLego-Benchmark": "1"}
     targets = [
@@ -257,6 +252,7 @@ def main():
                     repeat,
                     annotations,
                 )
+                row["deployment"] = "local" if args.demo else ""
                 if writer is None:
                     writer = csv.DictWriter(out, fieldnames=row)
                     writer.writeheader()

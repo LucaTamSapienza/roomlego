@@ -4,21 +4,30 @@
 
 [Benchmark Lab su Huawei](results/huawei-local/README.md) con 15 richieste su USB, un burst sintetico e resize sul telefono. Entrambi i percorsi usano container locali sul Mac.
 
-## Report Markdown dai CSV
+## Report offline dai CSV
 
-Dalla radice del repository, con Python 3.11 e la sola libreria standard. L'esempio stampa le 45 prove locali già disponibili. Per salvare il report aggiungere `> report.md` scegliendo un percorso esterno ai dati grezzi.
+[Apri l’esempio HTML](results/report.html) nel browser. Contiene 45 richieste locali, 30 dai panorami pubblici e 15 da un burst sintetico. La griglia mostra le 45 combinazioni mancanti. I CSV disponibili sono privi di annotazioni. L’esempio descrive i percorsi simulati sul Mac.
+
+Dalla radice del repository, con Python 3.11 e la sola libreria standard, rigenerare il file con
 
 ```sh
-python3.11 benchmarks/report.py \
+python3.11 benchmarks/report.py --html \
   --android usb-locale benchmarks/results/huawei-local/huawei.csv \
   --replay panorama benchmarks/results/local/lebombo.csv \
-  --replay panorama benchmarks/results/local/artist_workshop.csv
+  --replay panorama benchmarks/results/local/artist_workshop.csv \
+  > benchmarks/results/report.html
 python3.11 -m unittest discover -s benchmarks -v
 ```
+
+Senza `--html` l’output su stdout è Markdown. I grafici SVG e lo stile sono incorporati. Il report HTML usa numeri progressivi per burst e reti, ordinati per etichetta privata. I due formati omettono gli identificativi delle richieste, i percorsi e le impronte. Il Markdown conserva le etichette generiche wifi, hotspot, loopback e usb-locale. Le classi estranee al vocabolario Vision ricevono un numero. Tenere privati i CSV e le eventuali diagnostiche della CLI.
 
 Ripetere `--android RETE CSV` per ogni export. La CLI usa `synthetic` per distinguere le acquisizioni reali dai test e la rete indicata quando manca la colonna `network`. Gli export Android sono cumulativi. Per ciascuna rete selezionare le righe della sessione corretta in una copia di lavoro, conservando l'intestazione. Ripetere `--replay ORIGINE CSV` per i file di replay, che riportano già la rete. Dichiarare l'origine come `reale`, `sintetico`, `panorama` o `ignoto`. Il report scarta le copie identiche di uno stesso `run_id` e segnala conflitti di dati o etichette.
 
 Ogni gruppo distingue fonte, origine, burst, rete, backend e target. Le mediane usano i successi HTTP 200. L'IQR del tempo totale richiede almeno due campioni. I campi mancanti restano vuoti nel calcolo e compaiono come `—` nel report. Con `--split-first` separare prima inferenza del processo, successive e fase ignota. Per le righe annotate, precision e recall usano i conteggi TP, FP e FN sommati per classe.
+
+Il grafico mostra i successi per target e la mediana. Le tabelle riportano tempi, byte, errori e copertura. I confronti HTML usano soltanto coppie univoche HTTP 200 con lo stesso burst, ripetizione, rete, origine, ambiente, client e backend. Per ogni metrica si calcola la mediana delle differenze rispetto a Cloud HD sulle coppie con entrambi i valori. La differenza fra due mediane può dare un altro risultato. Con `--split-first` le tabelle distinguono le fasi e i confronti descrivono l’intera serie.
+
+## Controllo del protocollo
 
 Per l'aula usare tre stanze misurate, una ingombra, e gli stessi burst su Wi-Fi e hotspot. Eseguire cinque ripetizioni per ciascuno dei tre target su entrambe le reti. Attendersi 90 identificativi unici per una serie completa. Annotare hardware, endpoint effettivi, build, pesi e condizioni. Un esempio con due export Android già separati per rete e due replay della stessa stanza è
 
@@ -27,6 +36,23 @@ python3.11 benchmarks/report.py --split-first \
   --android wifi /percorso/android-wifi.csv --android hotspot /percorso/android-hotspot.csv \
   --replay reale /percorso/stanza1-wifi.csv --replay reale /percorso/stanza1-hotspot.csv
 ```
+
+Per verificare le 90 prove Android su Cloud Run, usare due export privati con le sole righe delle tre stanze misurate. Dichiarare l’ambiente solo dopo aver verificato gli endpoint. Adattare le etichette alle due condizioni scelte.
+
+```sh
+python3.11 benchmarks/report.py --html --split-first --check-protocol \
+  --deployment cloud-run --networks wifi hotspot \
+  --android wifi /percorso/android-wifi.csv \
+  --android hotspot /percorso/android-hotspot.csv > /percorso/report.html
+```
+
+Per i replay usare `--replay reale CSV` per ciascuna delle sei combinazioni stanza e rete. `--networks` confronta le etichette attese con quelle osservate. Senza questa opzione il controllo usa l’insieme osservato. Per le prove sintetiche su GCP usare `--replay sintetico CSV` oppure il flag Android `synthetic=true`. Anche con una griglia completa restano esplorative. Il flag sintetico del manifest di replay, se vero, prevale sull’origine dichiarata.
+
+Il report verifica sempre la griglia. `--check-protocol` restituisce 0 se i requisiti verificabili nei CSV sono soddisfatti, 1 per prove esplorative con report disponibile, 2 per input non valido. Per ogni burst e rete deve esserci esattamente una prova per ciascuna delle serie 1–5 e dei tre target. I fallimenti occupano una cella. Un ID duplicato invalida il controllo anche se la copia viene esclusa dal riepilogo. Un conflitto fra righe con lo stesso ID interrompe l’elaborazione.
+
+Per superare il controllo servono origine reale, Cloud Run dichiarato, resize sul telefono e un solo backend dichiarato sui successi. I replay nuovi riportano `deployment=local` in demo, `resize_source=pc` per la ricodifica sul Mac e `phone` per i file passati con `--resized`. Verificare che siano davvero generati sul telefono. I vecchi replay senza informazione sul resize restano leggibili e il controllo segnala l’incertezza. Le etichette locali riconoscibili prevalgono sulla dichiarazione Cloud Run.
+
+I nuovi replay registrano `capture_sha256` sugli originali ordinati, pose, FOV e dimensioni dichiarate. Il controllo rileva impronte discordanti nello stesso burst e impronte riutilizzate per burst diversi. Android e i vecchi replay permettono solo il confronto per `burst_id`. Conservare fuori dal repository il riscontro fra ID, immagini, stanza misurata e condizioni. Verificare a parte le tre stanze fisiche distinte, la stanza difficile, la provenienza dei JPEG ridotti, la parità di pesi e soglie, le reti e gli endpoint.
 
 I target `cloud_raw` e `cloud_resized` indicano il percorso richiesto. Per una prova su container locali usare etichette di rete esplicite come `usb-locale` o `loopback`. I byte del report sono i corpi HTTP. Misurare separatamente il traffico WAN effettivo, l'avvio del servizio e l'ACK di pubblicazione.
 
@@ -48,7 +74,11 @@ Ogni ripetizione genera un nuovo `run_id` per ciascun target, mantenendo il `bur
 
 I tempi in ms usano clock monotoni locali. `body_write_ms` misura la scrittura lato client, senza conferma di ricezione. `total_ms` include preparazione, trasporto e lettura della prima proposta. `wan_body_bytes` conta i corpi HTTP della ricostruzione Cloud, esclusi header, TLS, autenticazione, membership e retry. Il benchmark disabilita le scritture. Per misurare l'ACK di pubblicazione usare una prova separata del flusso ordinario Edge con `server_cloud_sync_ms`, stato e byte JSON. Rilevare traffico totale e retry con strumenti di rete.
 
-Con `--annotations /percorso/annotazioni.json` il CSV include TP, FP e FN per classe. Usare un array JSON di oggetti con `type`, `wall_id` e `offset_m` del centro, anche per gli arredi. L'abbinamento è univoco e privilegia la distanza minima entro 30 cm sulla stessa parete per la stessa classe. Calcolare precision e recall sui conteggi aggregati quando il denominatore è positivo. Registrare le correzioni dell'editor a parte. Le dimensioni dichiarate dall'utente sono input del percorso assistito.
+Con `--annotations /percorso/annotazioni.json` il CSV include TP, FP e FN per classe. Usare un array JSON di oggetti con `type`, `wall_id` e `offset_m` del centro, anche per gli arredi. Misurare dal vertice iniziale della parete in senso orario. Per gli arredi usare x su W1, y su W2, larghezza − x su W3 e profondità − y su W4. Annotare tutte le classi e mantenere lo stesso riferimento per ogni ripetizione del burst.
+
+L’abbinamento uno a uno per classe e parete massimizza il numero di coppie entro 30 cm inclusi, poi minimizza la somma delle distanze. Le proposte residue sono FP e i riferimenti residui FN. Il CSV registra `offset_abs_cm_sum` per classe nel JSON `quality`. Il MAE in cm divide la somma degli errori assoluti per i TP con errore disponibile. Una copertura parziale indica quanti TP contribuiscono. Le righe precedenti senza errori conservano precision e recall. Un array vuoto indica una scena annotata senza oggetti. Una cella vuota indica assenza di annotazioni. Calcolare precision e recall sui conteggi aggregati quando il denominatore è positivo.
+
+Registrare le correzioni dell'editor a parte. Le dimensioni dichiarate dall'utente sono input del percorso assistito.
 
 ## Spike offline su un burst Huawei
 

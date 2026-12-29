@@ -38,7 +38,7 @@ Usa le Application Default Credentials (ADC) già attive sul Mac. L’operatore 
 
 Imposta `FIREBASE_PROJECT_ID` al progetto Firebase, `CLOUD_API_URL` all’output Terraform `api_url` e, separatamente, `EDGE_SERVICE_ACCOUNT` all’email dell’output `edge_service_account`. Lascia `ROOMLEGO_DEMO` e `GOOGLE_APPLICATION_CREDENTIALS` assenti per usare le ADC utente locali. Non montare mai le ADC utente in un container Docker e non copiarle in un’immagine.
 
-Per YOLO usa un ambiente dedicato con i pesi già preparati in `weights/` secondo la [procedura di preparazione](#yolo-world-v2-small-e-depth-anything-v2-metric-indoor-small).
+Per YOLO usa un ambiente dedicato con i pesi già preparati in `weights/` secondo la [procedura di preparazione](#yolo-world-v2-large-e-depth-anything-v2-metric-indoor-small).
 
 ```sh
 export UV_PROJECT_ENVIRONMENT=.venv-yolo
@@ -72,17 +72,15 @@ La pianta usa le dimensioni dichiarate, il centro della stanza come origine dei 
 
 ### Fusione 2D
 
-La proiezione segue il [piano §4.2](../../docs/implementation-plan.md#42-ricostruzione-stanza-edge-cloudappgeometrypy). Per confrontare due box della stessa classe, Vision usa gli intervalli di azimut ed elevazione ricavati dagli assi centrali delle box con FoV, pitch e roll. L'azimut è circolare, quindi gli scatti vicini a 360° e 0° si confrontano direttamente. Nel confronto principale, la parte comune deve coprire più della metà di **entrambe** le estensioni su ciascun asse. Nello stesso scatto serve anche un'intersezione superiore a metà dell'area angolare unita (IoU > 0,5).
+La [geometria](geometry.py) usa larghezza e profondità dichiarate, fotocamera ferma al centro a 1,45 m, pavimento piano, FoV orizzontale, azimut, pitch e roll. Il raggio centrale sceglie la parete di riferimento. L'orientamento iniziale segue questa parete anche per gli oggetti interni. Si può correggere in pianta.
 
-Per gli arredi in scatti diversi, Vision può recuperare una corrispondenza anche quando la box cambia dimensioni. Calcola l'intersezione in pianta divisa per l'area dell'ingombro minore, scambiando larghezza e profondità su W2 e W4. Richiede almeno il 50% di area comune e più di metà dell'estensione verticale minore in comune. Per due box complete sulla stessa parete, ciascun centro deve cadere nell'intervallo dell'altro arredo. Per una box tagliata dal bordo laterale o un cambio di parete, il centro può spostarsi. In questo caso serve più di metà dell'estensione orizzontale minore in comune.
+1. Per una base visibile si interseca il raggio inferiore con il pavimento. Per monitor, computer e stampanti serve un piano di appoggio compatibile e di altezza univoca. Una distanza fra 0,55 e 8 m, un'altezza apparente plausibile e la compatibilità con i limiti della stanza sono condizioni necessarie.
+2. Quando un banco, una scrivania o una seduta nasconde i piedi di un oggetto dello stesso tipo, si cerca un riferimento intero nella stessa immagine. A parità di altezza, la distanza radiale per la tangente dell'elevazione del bordo superiore è costante. Si usa la mediana dei riferimenti vicini e si controllano la larghezza e la separazione fra le file. Gradinate, piani di altezze diverse e occlusioni estese possono invalidare l'ipotesi.
+3. Per pannelli sospesi o in assenza di stime attendibili si usa la parete dietro l'oggetto. Più file possono così occupare la stessa fascia. Una ripresa fuori centro sposta la pianta. Tutti gli arredi proposti richiedono verifica.
+4. Si confrontano intervalli angolari orizzontali e verticali, compreso il passaggio da 360° a 0°. Si distingue fra ripetizioni su file con basi diverse e viste dello stesso oggetto. Un frammento al bordo di uno scatto può unirsi a una vista intera sovrapposta. Due viste complete in scatti diversi possono avere un piccolo scarto di azimut se le distanze, le dimensioni e le posizioni sono compatibili. Il controllo in pianta aiuta con i tagli laterali. Tutte le coppie di un gruppo devono essere compatibili.
+5. Le viste complete hanno precedenza. Per gli arredi si prendono le mediane delle coordinate e degli ingombri delle viste compatibili con la classe e la parete scelte, privilegiando quelle con distanza stimata. Per la confidenza si usa il massimo. La soppressione finale scarta impronte quasi identiche e indistinguibili e alcuni conflitti deboli fra solidi. Tiene conto di posti vicini, sedie sotto i tavoli e oggetti appoggiati su altri mobili.
 
-Vision associa prima le coppie del confronto principale per IoU decrescente, poi quelle recuperate in pianta per frazione comune decrescente. Tutte le coppie di un gruppo devono essere compatibili, così una box intermedia da sola non può unire due arredi distinti. Si confrontano pareti diverse solo se almeno una box attraversa uno spigolo. In quel caso si usa il segmento sulla parete del raggio centrale, anche quando il raggio colpisce il vertice.
-
-La soppressione finale (NMS) confronta le impronte 2D degli arredi della stessa classe e parete, anche nello stesso scatto e su fasce verticali diverse. L'editor rappresenta un solo livello e ante, cassetti o oggetti impilati possono produrre la stessa impronta. Se l'intersezione copre almeno il 75% dell'unione (IoU ≥ 0,75), Vision conserva la proposta con confidenza maggiore e la marca con `needs_review`. A parità di confidenza prevale la prima proposta nell'ordine deterministico della fusione. Solo le proposte conservate possono sopprimere altre proposte. L'ordine originale dei superstiti determina gli ID consecutivi.
-
-Il limite sull'area unita richiede che entrambe le impronte siano quasi coincidenti. Per due arredi di uguale larghezza sulla stessa parete, la distanza tra i centri può arrivare a un settimo della larghezza. Un arredo piccolo interamente contenuto in uno più grande può restare distinguibile. Per le coppie della stessa classe rimaste con almeno il 50% dell'area minore in comune, Vision segnala entrambi gli arredi con `needs_review`. Il campo segnala anche spigoli, associazioni recuperate in pianta e alternative in conflitto. L'editor 2D può perdere l'informazione su oggetti realmente sovrapposti in verticale.
-
-Per scegliere la parete si preferisce una vista che non tocca il bordo laterale dell'immagine, poi la confidenza più alta. Centro e larghezza sono le mediane delle viste sulla parete scelta con lo stesso stato di taglio. La confidenza è il massimo del gruppo. La proiezione assume una camera ferma e un oggetto vicino alla parete. Parallasse, occlusioni e box quasi identiche di oggetti diversi possono ancora causare duplicati o fusioni errate. Le soglie esprimono una maggioranza geometrica e vanno verificate con annotazioni reali.
+Vedi [prove e limiti](../../benchmarks/results/vision-09/README.md) e [test geometrici](test_geometry.py).
 
 Gli arredi hanno profondità e altezza convenzionali. Vision limita la profondità alla dimensione trasversale della stanza e la larghezza allo spazio disponibile intorno al centro arrotondato. Per aperture sovrapposte sulla stessa parete, conserva i centri e limita ciascuna larghezza alla distanza tra i centri. Se questa distanza è inferiore al minimo di 5 cm già usato per le proposte, conserva l'apertura più sicura. Le aperture coinvolte rimaste richiedono verifica e tutte partono con `confirmed=false`. La classe proviene sempre dalla rilevazione.
 
@@ -96,7 +94,7 @@ Con `ROOMLEGO_BENCHMARK=1` e intestazione `X-RoomLego-Benchmark: 1` si ottiene u
 
 Ogni ricostruzione riuscita espone `X-RoomLego-Auth-Ms` con la somma in millisecondi dei tempi di verifica del token e controllo membership, inclusa l'eventuale GET. La misura esclude parsing, attesa del lock, inferenza e sync. In benchmark `cloud_json_bytes` vale zero. Per la banda del PUT si usa la misura del flusso ordinario.
 
-## YOLO-World v2 Small e Depth Anything V2 Metric Indoor Small
+## YOLO-World v2 Large e Depth Anything V2 Metric Indoor Small
 
 Preparare i pesi una volta con rete disponibile. Il comando verifica gli SHA-256 e salva localmente gli embedding CLIP delle dieci classi della specifica. La build esclude il checkpoint CLIP. Per i comandi successivi usare `--no-sync` per mantenere la variante headless di OpenCV.
 
@@ -108,7 +106,11 @@ docker build --build-arg VISION_BACKEND=yolo -t roomlego-vision:yolo .
 docker run --rm --network none roomlego-vision:yolo python -c 'from models import Yolo, Depth; import numpy as np; a=np.ones((480,640,3),np.uint8); b=Yolo()(a); print(b,Depth()(a,b).shape)'
 ```
 
-I modelli usano CPU e file locali. YOLO esegue inferenza a 640 px con soglia 0,15. Il test sintetico riporta le rilevazioni sulla porta disegnata anche quando sono vuote. Depth produce una mappa metrica mascherando persone e arredi. La decisione sull'uso della profondità per la geometria resta sospesa fino allo spike con stanze reali.
+Rieseguire `prepare.py` quando cambia il vocabolario o si passa dalla 0.8 alla 0.9. I modelli usano CPU e file locali. Preparazione e inferenza sono separate. [vocabulary.py](vocabulary.py) definisce 40 tipi di arredo, porta, finestra e persona. I sinonimi sono codificati con CLIP e sintetizzati in un vettore normalizzato per classe. La persona è esclusa dalla pianta.
+
+- YOLO-World v2 Large esegue una prima inferenza a 832 px. Un secondo passaggio a 640 px su immagine specchiata usa un vocabolario breve per le aperture. Le coordinate vengono riportate nell’immagine originale. [detections.py](detections.py) filtra le ipotesi deboli e concilia etichette sovrapposte. Le configurazioni di più schermi simili e le categorie specifiche delle aule usano indizi di contesto. Rimangono possibili scambi di classe.
+- [geometry.py](geometry.py) unisce le osservazioni compatibili del giro. Per un oggetto con base visibile stima l'intersezione del raggio col pavimento, assumendo il telefono al centro a 1,45 m. Tiene conto di azimut, inclinazione, rollio e campo visivo. Per distanze, altezze o occlusioni incompatibili usa una proiezione sulla parete. I pannelli usano la parete. Per alcuni dispositivi è possibile usare il piano di una scrivania. Le posizioni richiedono verifica, specialmente per file fitte, spigoli e gradinate. Depth rimane una diagnostica offline.
+- Per i nuovi confronti mantenere gli stessi pesi su entrambi i servizi. Le latenze della 0.8 si riferiscono al modello Small con una sola inferenza per scatto. Vedi la [prova 0.9](../../benchmarks/results/vision-09/README.md).
 
 Fonti dei pesi [YOLO-World](https://docs.ultralytics.com/models/yolo-world/) e [Depth Anything V2 Metric Indoor Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf).
 

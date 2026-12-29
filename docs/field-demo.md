@@ -1,4 +1,4 @@
-# RoomLego 0.8 sul campo
+# RoomLego 0.9.1 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
 
@@ -22,9 +22,9 @@ Il primo scatto punta verso W1. Misurate in senso orario. W1 in alto parte da si
 
 ## 2. Acquisire e conservare gli originali
 
-1. Inserite le dimensioni misurate. Dal centro, tenete il telefono verticale e ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
+1. Inserite le dimensioni misurate. Dal centro, tenete il telefono verticale con la lente a circa 1,45 m. Cercate di includere la base dei mobili. Ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
 2. All'ottava foto tornate alla direzione iniziale e scegliete **Misura lo scarto**. Il controllo riutilizza la prima foto. Dopo una ripresa dello scatto il riferimento è quello del riallineamento.
-3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina gli originali dal telefono quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per il replay con annotazioni, prima dell'invio seguite la [procedura di export locale](../benchmarks/README.md#spike-offline-su-un-burst-huawei). Tenete fuori da Git JPEG, manifest e annotazioni.
+3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina gli originali dal telefono quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per conservare una copia scegliete **Conserva per le prove → Salva copia** prima dell’invio. Seguite la [procedura di export locale](../android/README.md#copie-private-per-le-prove) per il replay con annotazioni. Tenete fuori da Git JPEG, manifest e annotazioni.
 4. Per una stanza già sincronizzata senza originali, usate una nuova acquisizione misurata per il benchmark. Mantenete separata la vecchia proposta.
 
 ## 3. Confrontare Edge e Cloud
@@ -40,7 +40,7 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 
 1. **Invia all'Edge** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
 2. Verificate le quote in **Stanza**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
-3. Selezionate prima l'arredo, poi trascinatelo oppure usate **Misure**. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
+3. Selezionate prima l'arredo, poi trascinatelo anche al centro oppure usate **Misure**. In aula, **+ Arredo → Aula** apre banchi e sedute. **Duplica** continua una fila e **↻ 90°** orienta la copia. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
 4. Provate **Vista 3D**. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
 5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Assembla in 2D** selezionate la prima stanza e le due porte comuni. Controllate area, collegamenti e orientamento. Salvate il layout. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
 
@@ -53,3 +53,5 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 ## 6. Orale e piano di riserva
 
 Mostrate prima acquisizione e offloading, poi una correzione, la pubblicazione, l'aggancio e la lettura dall'altro account. Spiegate i limiti delle misure con il report. Per la riserva usate la [demo Docker](../README.md#local-demo) con stanze sintetiche da 4 × 3 m e area finale 24 m², oppure una registrazione dichiarata come tale. Prima dell'appello verificate accesso del docente, [form di autovalutazione e badge](classroom/self-assessment-checklist.md).
+
+Per mostrare il catalogo in una demo locale già attiva eseguite `python3 scripts/demo-classroom.py` dalla radice. In **Appartamento Demo**, come Luca, scegliete **Aggiorna e sincronizza** e aprite **Aula · esempio sintetico**. È una pianta di prova costruita a mano, con 24 banchi e 24 sedie. Lo script usa solo l'API di demo su loopback e un ID fisso per evitare copie ripetute. Lasciatela in v0 per usare l'editor.

@@ -1,4 +1,4 @@
-# RoomLego · Android 0.8 (build 8)
+# RoomLego · Android 0.9.1 (build 10)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,7 +26,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.7 --to-version 0.8 --timeout 3600
+  --model ANE-LX1 --from-version 0.9 --to-version 0.9.1 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -264,15 +264,24 @@ con le modifiche correnti.
   Le pareti in senso orario sono Alto (W1), Destra (W2), Basso (W3) e Sinistra (W4).
   Le porte sono verdi e le finestre azzurre. La porta parte da 90 cm e la finestra
   da 120 cm, ridotti alla lunghezza della parete per le finestre più strette.
-  L’app cerca lo spazio disponibile più vicino al centro. **+ Arredo** propone
-  una scrivania al centro della parete. Scegli il tipo per usare le sue misure
-  convenzionali e apri **Modifica misure** per personalizzarle.
-- Tocca un’apertura o un arredo per selezionarlo, poi trascinalo con un dito
-  per spostarlo lungo la parete o su un’altra parete. L’app orienta gli arredi
-  in base alla parete e limita il centro all’intervallo disponibile. **Misure** permette di indicare la parete e la
-  distanza del centro dal suo inizio in senso orario. Per gli arredi controlla
-  anche tipo, larghezza, profondità e altezza. I campi mostrano i metri con
-  precisione al millimetro. **Elimina** rimuove l’elemento.
+  L’app cerca lo spazio disponibile più vicino al centro.
+- **+ Arredo** apre un catalogo di 40 tipi. Parte dal gruppo **Aula**. La ricerca
+  trova anche oggetti nelle categorie **Ufficio**, **Casa** e **Servizi**.
+  Senza parete selezionata l'arredo parte dal centro, tranne i pannelli sospesi.
+  Su una parete selezionata parte dal centro della parete. Scegli **Applica**.
+- Tocchi ripetuti sullo stesso punto selezionano gli arredi sovrapposti uno per volta.
+  Il trascinamento muove quello selezionato. Per orientare una fila, ruota prima
+  un banco con **↻ 90°**, poi in **Misure** spunta **Stessa rotazione agli altri dello stesso tipo**.
+  Il numero tra parentesi indica quanti altri elementi cambieranno in tutta la stanza.
+  Controlla gli ingombri vicino alle pareti. **Annulla** ripristina il gruppo in un solo passo.
+- Tocca prima un elemento e poi trascinalo. Le aperture scorrono sulle pareti.
+  Gli arredi possono stare anche al centro. Il trascinamento aggancia il bordo
+  entro 8 cm e gli assi degli arredi simili entro 5 cm. Il punto verde indica il retro.
+  **Misure** permette di impostare il centro X e Y dall'angolo in alto a sinistra,
+  oltre a tipo, larghezza, profondità e altezza.
+- **↻ 90°** ruota intorno al centro, spostandolo se necessario per rientrare
+  nella pianta. **Duplica** cerca spazio lungo la fila lasciando 10 cm di distanza,
+  poi seleziona la copia. **Elimina** rimuove l'elemento.
 - **Annulla** ripristina fino a 24 modifiche nella sessione corrente. Un trascinamento
   conta come una modifica. **Doppioni** propone arredi dello stesso tipo con punteggio
   positivo e almeno l’80% di sovrapposizione rispetto all’ingombro più piccolo.
@@ -285,8 +294,8 @@ con le modifiche correnti.
   e tentativo di sincronizzazione. Quest’ultimo riguarda la richiesta iniziale.
 
 Vision stima posizione e larghezza degli arredi. Profondità e altezza iniziali
-sono convenzionali. Il contorno ambra segnala un elemento da verificare
-perché vicino a uno spigolo, sovrapposto o ambiguo tra più scatti. Gli arredi manuali hanno `confidence` pari a zero. App e API ammettono
+sono convenzionali. Le posizioni automatiche sono da verificare. Una base nascosta o un’inclinazione
+poco affidabile possono portare a una proiezione sulla parete. Gli arredi manuali hanno `confidence` pari a zero. App e API ammettono
 una sporgenza fino a 1 mm più un margine numerico di `1e-9` m per lato.
 
 **Salva** conserva la bozza in Room e lascia aperto l’editor. Le aperture
@@ -308,6 +317,36 @@ sulla stanza pubblicata.
 La planimetria ruota gli arredi insieme alle stanze. Le quote esterne indicano
 l’ingombro complessivo, mentre l’area somma le stanze. Due tratti verdi delimitano
 il varco fra porte agganciate. Usa due dita per ingrandire gli ingombri.
+
+## Copie private per le prove
+
+A 8/8 foto, prima dell'invio ordinario, scegli **Conserva per le prove** e
+**Salva copia** per quella specifica acquisizione. Il salvataggio è facoltativo.
+L'archivio privato dell'app è separato per modalità, utente, servizio ed edificio
+e resta fuori dal backup Android. La ricezione della proposta elimina la bozza
+fotografica di lavoro. Una copia volontaria rimane fino a **Elimina copia** o
+alla cancellazione dei dati dell'app. Il logout conserva le copie. Prima di
+abbandonare un edificio o cambiare servizio, elimina quelle che non servono
+più. Per accedervi in seguito occorre tornare nello stesso contesto.
+
+- **Copie private per le prove → Nuova bozza** mantiene le immagini e le pose ma
+  assegna un nuovo identificativo. Il successivo invio genera un'altra proposta v0.
+  Usa questa opzione solo se vuoi una seconda stanza nello stesso edificio.
+- Per un confronto puramente locale sul Mac apri **Copie private per le prove**,
+  prendi il codice di otto caratteri, collega il dispositivo debug via ADB e,
+  dalla radice del progetto, esegui il comando sostituendo il codice di esempio.
+
+```sh
+python3 scripts/export-capture.py 0123abcd
+```
+
+Con più dispositivi aggiungi `-s SERIALE_ADB`. Lo script legge esclusivamente
+una copia già archiviata e salva gli otto JPEG con `metadata.json` in
+`~/Library/Application Support/RoomLego/captures/<uuid>/`. Rifiuta un codice
+ambiguo, copie incomplete o una destinazione già esistente. Nessun upload.
+La cancellazione sul telefono lascia intatta la copia sul Mac. Rimuovi anche
+quella al termine delle prove. Il [replay verso il Cloud](../benchmarks/README.md)
+richiede consenso separato per immagini senza persone.
 
 ## Benchmark Lab
 

@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il §3 descrive il contratto attuale. Android 0.8 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
+Il §3 descrive il contratto attuale. Android 0.9.1 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 
@@ -20,7 +20,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 1. **Mobile -> Edge (LAN, HTTP in demo e HTTPS in produzione, `multipart/form-data`)**: il telefono invia un burst di 8 JPEG binari (ogni 45°, tetto applicativo 20 MiB) + metadati di posa (rotazione relativa MEMS, dimensioni confermate in modalità assistita, `request_id` idempotente, token utente).
 2. **Elaborazione locale sull'Edge**:
-   - Decodifica i JPEG in memoria, esegue OpenCV o YOLO-World, proietta le rilevazioni sulle 4 pareti e costruisce la proposta di `RoomFloorplan` in JSON. La geometria usa le dimensioni dichiarate. La depth è disponibile per diagnosi offline.
+   - Decodifica i JPEG in memoria, esegue OpenCV o YOLO-World, stima le posizioni sul pavimento e sulle pareti e costruisce la proposta di `RoomFloorplan` in JSON. La geometria usa le dimensioni dichiarate. La depth è disponibile per diagnosi offline.
    - Salva la proposta nella propria outbox SQLite locale **prima** di inviare la risposta al telefono.
 3. **Edge → Cloud**. Il Mac usa credenziali ADC e un ID token del service account per inviare il JSON via `PUT /v1/buildings/{b}/proposals/{request_id}`. In produzione la verifica del token deve riuscire. Per tollerare una breve interruzione, lo stesso processo Edge deve aver già verificato lo stesso utente e lo stesso edificio entro l'ultima ora. Se l'API è irraggiungibile e la membership è ancora in cache, il Mac può restituire la proposta con `PENDING_SYNC` e ritentare la pubblicazione. Altrimenti la bozza fotografica resta sul telefono.
 4. **Edge -> Mobile (LAN, JSON)**: il telefono riceve la proposta modificabile, la salva in Room e la mostra nell'editor 2D.
@@ -48,7 +48,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 - **Vista 3D di stanza e casa**
   - OpenGL ES 2.0 nativo con camera ortografica. Il renderer costruisce pareti con aperture e arredi dal JSON della planimetria. Per leggere gli interni nasconde le pareti davanti alla camera. Le quote convenzionali includono pareti di 2,8 m, porte di 2,1 m e davanzali a 0,9 m. La vista usa le dimensioni in pianta confermate o in modifica. Non genera una mesh dalle foto.
 - **Storage offline, Auth e Notifiche**:
-  - **Room** conserva bozze fotografiche, cache degli edifici e modifiche locali. La coda SQLite con retry idempotente appartiene al PC Edge.
+  - **Room** conserva i riferimenti alle bozze fotografiche, la cache degli edifici e le modifiche locali. Il salvataggio esplicito di [copie per le prove](../android/README.md#copie-private-per-le-prove) usa file privati esclusi dal backup. La coda SQLite con retry idempotente appartiene al PC Edge.
   - **Firebase Auth**: autenticazione dei due account del team (con controllo permessi per edificio).
   - **Notifications**. Firestore segnala l'arrivo di una proposta in attesa, variazioni nelle stanze degli altri membri e versioni della pianta. L'utente può attivare avvisi Android locali. Il listener richiede un edificio aperto e un processo attivo. La demo locale si aggiorna manualmente.
 - **Unit test**:
@@ -65,7 +65,7 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
   - **Vietato usare base64** per il burst di foto (25 MB decimali diventano circa 31,79 MiB in base64 prima dell'overhead HTTP).
   - Si usa sempre **`multipart/form-data` con JPEG binari**, applicando un tetto client-side di **20 MiB** per l'intero burst.
 - **Modelli Vision**:
-  - **Object Detection**: **YOLO-World** (`yolov8s-worldv2`, vocabolario congelato: `door, window, desk, chair, table, sofa, bed, bookshelf, cabinet, person`).
+  - **Object Detection**. [YOLO-World v2 Large](../edge-cloud/vision/README.md#yolo-world-v2-large-e-depth-anything-v2-metric-indoor-small) con 40 tipi di arredo, porte, finestre e persona. Il centro degli arredi è espresso in coordinate X/Y. La parete di riferimento indica l’orientamento. Le stime usano la base visibile e il pavimento, oppure la proiezione sulla parete.
   - **Depth Anything V2 Metric Indoor (Small)** resta una diagnostica offline. La ricostruzione usa larghezza e profondità fornite dall'utente. Il confronto con le distanze misurate in almeno due stanze è descritto nella [guida Vision](../edge-cloud/vision/README.md).
 - **Separazione servizi Cloud Run & costi**:
   - **`roomlego-api`** (leggero, 1 vCPU / 512 MiB, senza PyTorch): gestisce proposte, conferme v1 e layout su Firestore.
@@ -144,7 +144,7 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
     { "id": "WIN1", "type": "window", "wall_id": "W1", "offset_m": 1.3, "width_m": 1.5, "confidence": 0.87, "confirmed": false, "needs_review": true }
   ],
   "furniture": [
-    { "id": "F1", "type": "desk", "wall_id": "W1", "x_m": 2.0, "y_m": 0.325, "w_m": 1.6, "d_m": 0.65, "h_m": 0.75, "confidence": 0.90 }
+    { "id": "F1", "type": "desk", "wall_id": "W1", "x_m": 2.0, "y_m": 0.325, "w_m": 1.6, "d_m": 0.65, "h_m": 0.75, "confidence": 0.90, "needs_review": true }
   ],
   "telemetry": {
     "input_bytes": 0,
@@ -157,7 +157,7 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
 }
 ```
 
-L'offset indica il centro dell'apertura misurato dall'inizio della parete in senso orario. `needs_review` può comparire su aperture o arredi a cavallo di un angolo. OpenCV propone aperture da contorni rettangolari. Gli arredi richiedono YOLO.
+L'offset indica il centro dell'apertura misurato dall'inizio della parete in senso orario. Vision imposta `needs_review` su tutti gli arredi stimati e sulle aperture ambigue. La confidenza del detector si riferisce alla presenza dell’oggetto. La posizione e l’orientamento vanno verificati separatamente. Nel JSON manca una distinzione tra stima da pavimento, stima da fila e proiezione sulla parete. OpenCV propone aperture da contorni rettangolari. Gli arredi richiedono YOLO.
 
 **Geometria alla conferma.** L'origine della stanza è in alto a sinistra, con x verso destra e y verso il basso. Le pareti W1, W2, W3 e W4 sono rispettivamente in alto, a destra, in basso e a sinistra. Tutte le misure sono in metri.
 

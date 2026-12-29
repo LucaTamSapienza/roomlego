@@ -2,7 +2,7 @@ services:
   api:
     build: ./api
     ports:
-      - "${ROOMLEGO_BIND:-127.0.0.1}:8080:8080"
+      - "${ROOMLEGO_BIND:-127.0.0.1}:${ROOMLEGO_API_PORT:-8080}:8080"
     environment:
       ROOMLEGO_DEMO: "1"
       ROOMLEGO_DB_PATH: /data/roomlego.db
@@ -21,7 +21,7 @@ services:
       args:
         VISION_BACKEND: ${VISION_BACKEND:-opencv}
     ports:
-      - "${ROOMLEGO_BIND:-127.0.0.1}:8000:8000"
+      - "${ROOMLEGO_BIND:-127.0.0.1}:${ROOMLEGO_EDGE_PORT:-8000}:8000"
     environment:
       ROOMLEGO_DEMO: "1"
       ROOMLEGO_BENCHMARK: "${ROOMLEGO_BENCHMARK:-0}"
@@ -46,7 +46,7 @@ services:
     image: ${COMPOSE_PROJECT_NAME}-vision
     pull_policy: never
     ports:
-      - "127.0.0.1:8001:8000"
+      - "127.0.0.1:${ROOMLEGO_BENCHMARK_PORT:-8001}:8000"
     environment:
       ROOMLEGO_DEMO: "1"
       ROOMLEGO_BENCHMARK: "1"

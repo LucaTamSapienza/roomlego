@@ -8,48 +8,41 @@ The local demo runs all services on one PC with demo identities and SQLite. The 
 
 ## Local demo
 
-Use Docker Compose 2.24.4+, Android SDK 35, JDK 21 and an Android 8+ device with USB debugging. Run the following from the repository root.
+On macOS, start Docker and connect one authorized Android 8+ device with USB debugging. Use Docker Compose 2.24.4+, Android SDK 35 and JDK 21. Run these commands from the repository root.
 
 ```sh
-cd edge-cloud
-docker compose up --build -d --wait
-curl -fsS http://127.0.0.1:8000/health
-curl -fsS http://127.0.0.1:8080/health
-curl -fsS -H 'Authorization: Bearer demo-luca' http://127.0.0.1:8080/v1/buildings
-```
-
-OpenCV is the default backend. To run YOLO and the optional local benchmark, prepare the weights with [Vision](edge-cloud/vision/README.md) and run this command from `edge-cloud/`.
-
-```sh
-ROOMLEGO_BENCHMARK=1 VISION_BACKEND=yolo docker compose --profile benchmark up --build -d --wait
-curl -fsS http://127.0.0.1:8001/health
-```
-
-For the same profile with OpenCV, set `VISION_BACKEND=opencv`. Both instances share the same image. The benchmark instance runs in cloud mode on loopback with no persistent volume. It requires `X-RoomLego-Benchmark: 1`. The [replay guide](benchmarks/README.md) explains how to use authorized captures. On one PC the replay measures local execution and loopback transport.
-
-### Android over USB
-
-From `edge-cloud/` on macOS, with the device connected and authorized.
-
-```sh
-cd ../android
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-./gradlew assembleDebug testDebugUnitTest
-adb reverse tcp:8000 tcp:8000
-adb reverse tcp:8080 tcp:8080
-adb reverse tcp:8001 tcp:8001
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./scripts/demo-macos.sh start
+(cd android && ./gradlew assembleDebug testDebugUnitTest)
+"$ANDROID_HOME/platform-tools/adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-In **Server**, set Edge to `http://127.0.0.1:8000` and Cloud to `http://127.0.0.1:8080`. Port 8001 is for benchmark replay only. For a private LAN use `ROOMLEGO_BIND` as described in the [Compose guide](edge-cloud/README.md).
+The script uses Compose project `roomlego` with the benchmark profile. It selects YOLO when the prepared model files are present and reports an OpenCV fallback otherwise. All three ports bind to Mac loopback. The app keeps its default **Server** addresses.
 
-1. Choose **Luca**, open **Casa demo**, create a room and tap **Prova con 8 immagini di test**. Use 4 × 3 m and tap **Invia all’Edge**.
-2. In the editor, remove unwanted detections and add a door on W2 with center 1.5 m and width 0.9 m. Tap **Conferma e pubblica v1**.
-3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door on W4. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m².
+| Service | Android loopback | Mac loopback | Container |
+| --- | --- | --- | --- |
+| Edge | 8000 | 18800 | 8000 |
+| Building API | 8080 | 18880 | 8080 |
+| Vision benchmark | 8001 | 18801 | 8000 |
+
+After a USB interruption, reconnect and authorize the device, then run `./scripts/demo-macos.sh reconnect`. This restores just the three reverse mappings. Use `./scripts/demo-macos.sh stop` to stop the services and retain their SQLite volumes. For manual Compose, alternate host ports or LAN access, see the [Compose guide](edge-cloud/README.md).
+
+1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Prova con 8 immagini di test**. Use 4 × 3 m and tap **Invia all’Edge**.
+2. In the editor, remove unwanted detections and select **W2 · Destra** for a centered 0.9 m door. Tap **Conferma e pubblica v1**.
+3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **W4 · Sinistra**. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m².
 4. Switch to **Outsider** and refresh. The building list should be empty. See the [Android guide](android/README.md) for camera capture, offline drafts and conflict handling.
 
-To demonstrate retry, stop the API with `docker compose stop api` from `edge-cloud/` before sending a new room. Vision returns `PENDING_SYNC`. Run `docker compose start --wait api` and refresh the building after the automatic retry. Use `docker compose --profile benchmark down` to stop the stack while keeping the two SQLite volumes.
+To demonstrate retry, stop the API from the repository root, send a new room and check for `PENDING_SYNC`. Restart the API and refresh the building after the automatic retry.
+
+```sh
+docker compose -p roomlego --env-file /dev/null -f edge-cloud/compose.yaml stop api
+docker compose -p roomlego --env-file /dev/null -f edge-cloud/compose.yaml start --wait api
+```
+
+## Local benchmark
+
+The [local report](benchmarks/results/local/README.md) records 30 successful HTTP requests across two public panoramas, with YOLO running in two containers on the same Mac. The second container simulated the cloud endpoint. The replay used loopback and resized images on the Mac. WAN, Cloud Run and publication latency remain to be measured. See the [replay guide](benchmarks/README.md) for authorized datasets and the [Android guide](android/README.md) for the separate on-device resize path.
 
 ## Tests
 

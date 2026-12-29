@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.withSave
 import java.util.Locale
 import kotlin.math.min
 
@@ -41,15 +43,30 @@ private fun Plan(placements: List<Placement>, plans: List<Floorplan>) {
                 pan = if (zoom == 1f) Offset.Zero else pan + move
             }
         }) {
-        val scale = min((size.width - 28.dp.toPx()) / width, (size.height - 28.dp.toPx()) / depth) * zoom
+        val scale = min((size.width - 72.dp.toPx()) / width, (size.height - 72.dp.toPx()) / depth) * zoom
         fun screen(x: Double, y: Double) = center + pan + Offset(
             ((x - left - width / 2) * scale).toFloat(),
             ((y - top - depth / 2) * scale).toFloat()
         )
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            textSize = 13.dp.toPx()
+            textSize = 13.sp.toPx()
             textAlign = Paint.Align.CENTER
+        }
+        val native = drawContext.canvas.nativeCanvas
+        val measure = Paint(label).apply {
+            textSize = 11.sp.toPx()
+            color = android.graphics.Color.rgb(186, 222, 214)
+        }
+        fun dimension(start: Offset, end: Offset, value: Double) {
+            val tick = if (start.x == end.x) Offset(4.dp.toPx(), 0f) else Offset(0f, 4.dp.toPx())
+            drawLine(Color.LightGray, start, end)
+            for (p in listOf(start, end)) drawLine(Color.LightGray, p - tick, p + tick)
+            val mid = (start + end) / 2f
+            native.withSave {
+                if (start.x == end.x) rotate(-90f, mid.x, mid.y)
+                drawText("${number(value)} m", mid.x, mid.y - 5.dp.toPx(), measure)
+            }
         }
         for ((p, r) in rooms) {
             val shape = r.geometry
@@ -60,11 +77,20 @@ private fun Plan(placements: List<Placement>, plans: List<Floorplan>) {
             drawRect(Color(0xFFC9DFDA), a, Size(c.x - a.x, c.y - a.y),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             val midpoint = (a + c) / 2f
-            val native = drawContext.canvas.nativeCanvas
-            if (c.y - a.y > 44.dp.toPx()) {
-                native.drawText(r.roomName.take(20), midpoint.x, midpoint.y - 3.dp.toPx(), label)
-                native.drawText("${number(shape.widthM)} × ${number(shape.depthM)} m",
-                    midpoint.x, midpoint.y + 15.dp.toPx(), label)
+            if (rooms.size == 1) {
+                val gap = 12.dp.toPx()
+                dimension(a - Offset(0f, gap), Offset(c.x, a.y - gap), shape.widthM)
+                dimension(a - Offset(gap, 0f), Offset(a.x - gap, c.y), shape.depthM)
+            }
+            val space = c.x - a.x - 12.dp.toPx()
+            if (c.y - a.y > 32.dp.toPx() && space > 22.dp.toPx()) {
+                val name = r.roomName.removePrefix("TEST · ")
+                val short = if (label.measureText(name) <= space) name else
+                    name.take(label.breakText(name, true, space - label.measureText("…"), null)) + "…"
+                val dimensions = "${number(shape.widthM)} × ${number(shape.depthM)} m"
+                val showSize = measure.measureText(dimensions) <= space && c.y - a.y > 44.dp.toPx()
+                native.drawText(short, midpoint.x, midpoint.y + if (showSize) -2.dp.toPx() else 4.dp.toPx(), label)
+                if (showSize) native.drawText(dimensions, midpoint.x, midpoint.y + 15.dp.toPx(), measure)
             }
         }
         for ((p, r) in rooms) {
@@ -78,6 +104,14 @@ private fun Plan(placements: List<Placement>, plans: List<Floorplan>) {
                 drawLine(color, endpoint(-1), endpoint(1), 5.dp.toPx())
             }
         }
+        val maxLength = 72.dp.toPx() / scale
+        val unit = Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(maxLength)))
+        val meters = listOf(5.0, 2.0, 1.0).first { it * unit <= maxLength } * unit
+        val start = Offset(14.dp.toPx(), size.height - 12.dp.toPx())
+        val end = start + Offset((meters * scale).toFloat(), 0f)
+        drawLine(Color.White, start, end, 2.dp.toPx())
+        for (p in listOf(start, end)) drawLine(Color.White, p, p - Offset(0f, 5.dp.toPx()))
+        native.drawText("${number(meters)} m", end.x + 32.dp.toPx(), end.y + 3.dp.toPx(), measure)
     }
 }
 
@@ -88,7 +122,26 @@ fun Editor(ui: Ui, model: RoomModel) {
     val room = ui.room!!
     val editable = !room.confirmed && ui.uid == room.authorUid
     Title(room.roomName)
-    Text(if (room.confirmed) "Confermata · v${room.version}" else if (editable) "Pianta assistita" else "Proposta · sola lettura")
+    ui.archivedEdit?.let { local ->
+        var reviewing by remember { mutableStateOf(false) }
+        Text("Questa stanza è già pubblicata. La tua bozza locale è conservata.")
+        TextButton({ reviewing = true }) { Text("Confronta bozza locale") }
+        if (reviewing) AlertDialog(
+            onDismissRequest = { reviewing = false },
+            title = { Text("Bozza locale · v${local.version}") },
+            text = {
+                Column {
+                    Plan(listOf(Placement(local.roomId)), listOf(local))
+                    Text("${number(local.geometry.widthM)} × ${number(local.geometry.depthM)} m")
+                    Text("${local.openings.size} aperture")
+                }
+            },
+            confirmButton = { TextButton({ reviewing = false }) { Text("Conserva") } },
+            dismissButton = { TextButton({ reviewing = false; model.discardArchivedEdit() }) { Text("Elimina bozza") } }
+        )
+    }
+    val status = if (room.confirmed) "Confermata" else if (editable) "Pianta assistita" else "Sola lettura"
+    Text("$status · v${room.version} · ${room.authorUid}", color = MaterialTheme.colorScheme.primary)
     if (room.syncStatus == "PENDING_SYNC") {
         Text("In attesa del Cloud. Salva le modifiche e aggiorna l’edificio prima di pubblicare.")
     }
@@ -110,6 +163,16 @@ fun Editor(ui: Ui, model: RoomModel) {
     val preview = result.getOrNull()
     Plan(listOf(Placement(room.roomId)), listOf(preview ?: room))
     Text("Porte in verde · Finestre in azzurro", style = MaterialTheme.typography.bodyMedium)
+    room.telemetry?.let { telemetry ->
+        var show by remember { mutableStateOf(false) }
+        TextButton({ show = !show }) { Text(if (show) "Nascondi telemetria" else "Telemetria Edge") }
+        if (show) {
+            fun value(key: String) = telemetry[key]?.asDouble?.let(::number) ?: "—"
+            Text("Ingresso ${value("input_bytes")} B · Cloud ${value("cloud_json_bytes")} B")
+            Text("Decodifica ${value("server_decode_ms")} ms · Inferenza ${value("server_inference_ms")} ms")
+            Text("Fusione ${value("server_fusion_ms")} ms · Sync ${value("server_cloud_sync_ms")} ms")
+        }
+    }
     if (!editable) {
         for (opening in room.openings) {
             Text("${opening.id} · ${opening.wallId} · Centro ${number(opening.offsetM)} m · ${number(opening.widthM)} m")
@@ -119,6 +182,31 @@ fun Editor(ui: Ui, model: RoomModel) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Dimension("Larghezza", w, Modifier.weight(1f)) { w = it }
         Dimension("Profondità", d, Modifier.weight(1f)) { d = it }
+    }
+    fun insert(wall: String) {
+        val id = generateSequence(1) { it + 1 }.map { "D$it" }.first { candidate ->
+            entries.none { it.opening.id == candidate }
+        }
+        val center = (if (wall == "W1") meters(w) else meters(d))?.div(2) ?: return
+        entries = entries + Entry(Opening(id, wall, center, 0.9), center.toString(), "0,9")
+    }
+    Text("Porta centrale · 90 cm", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (wall in listOf("W2", "W4")) {
+            OutlinedButton({ insert(wall) }, Modifier.weight(1f), enabled = !ui.busy && (meters(d) ?: 0.0) >= 0.9) {
+                Text(if (wall == "W2") "W2 · Destra" else "W4 · Sinistra")
+            }
+        }
+    }
+    if (room.roomName.startsWith("TEST ·") && entries.isNotEmpty()) {
+        var clear by remember { mutableStateOf(false) }
+        TextButton({ clear = true }) { Text("Rimuovi tutte le aperture") }
+        if (clear) AlertDialog(
+            onDismissRequest = { clear = false }, title = { Text("Ripulire la proposta?") },
+            text = { Text("Rimuovi ${entries.size} aperture dalla bozza di test.") },
+            confirmButton = { TextButton({ entries = emptyList(); clear = false }) { Text("Rimuovi") } },
+            dismissButton = { TextButton({ clear = false }) { Text("Annulla") } }
+        )
     }
     Text("Pareti in senso orario, da W1 in alto. Misura il centro dall’inizio della parete.")
     for ((index, entry) in entries.withIndex()) {
@@ -144,12 +232,9 @@ fun Editor(ui: Ui, model: RoomModel) {
             }
         }
     }
-    OutlinedButton({
-        val id = generateSequence(1) { it + 1 }.map { "D$it" }.first { candidate ->
-            entries.none { it.opening.id == candidate }
-        }
-        entries = entries + Entry(Opening(id, "W1", 1.0, 0.9), "1", "0,9")
-    }, Modifier.fillMaxWidth()) { Text("Aggiungi porta") }
+    OutlinedButton({ insert("W1") }, Modifier.fillMaxWidth(), enabled = !ui.busy && (meters(w) ?: 0.0) >= 0.9) {
+        Text("Aggiungi porta")
+    }
     result.exceptionOrNull()?.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     OutlinedButton({ model.saveRoom(preview!!, false) }, Modifier.fillMaxWidth(),
         enabled = preview != null && !ui.busy) { Text("Salva modifiche locali") }
@@ -168,6 +253,20 @@ fun Builder(ui: Ui, model: RoomModel) {
     var anchor by remember(layout) { mutableStateOf<Door?>(null) }
     var issue by remember(layout) { mutableStateOf<String?>(null) }
     Title("Planimetria · v${layout.version}")
+    val stale = layout.version != (detail.layout?.version ?: 0)
+    val changed = ui.layoutDraft != null
+    if (stale) Text("Bozza v${layout.version} · Cloud v${detail.layout?.version ?: 0}. Ripristina la versione Cloud per ripartire.",
+        color = MaterialTheme.colorScheme.error)
+    if (changed) {
+        var restore by remember { mutableStateOf(false) }
+        TextButton({ restore = true }, enabled = !ui.busy) { Text("Ripristina ultima versione") }
+        if (restore) AlertDialog(
+            onDismissRequest = { restore = false }, title = { Text("Eliminare la bozza 2D?") },
+            text = { Text("Verrà mostrata l’ultima versione scaricata dal Cloud.") },
+            confirmButton = { TextButton({ restore = false; model.restoreLayout() }) { Text("Ripristina") } },
+            dismissButton = { TextButton({ restore = false }) { Text("Annulla") } }
+        )
+    }
     if (plans.isEmpty()) {
         Text("Conferma una stanza per iniziare.")
         return
@@ -186,24 +285,18 @@ fun Builder(ui: Ui, model: RoomModel) {
     for (link in layout.connections) {
         Text("${name(link.fromRoomId)} · ${link.fromDoorId} ↔ ${name(link.toRoomId)} · ${link.toDoorId}")
     }
-    val changed = layout != detail.layout
-    if (changed) Text("Modifiche da salvare", color = MaterialTheme.colorScheme.primary)
-    Button(model::saveLayout, Modifier.fillMaxWidth(), enabled = changed && !ui.busy && !ui.conflict) {
+    if (changed) Text("Bozza salvata sul dispositivo", color = MaterialTheme.colorScheme.primary)
+    Button(model::saveLayout, Modifier.fillMaxWidth(), enabled = changed && !stale && !ui.busy && !ui.conflict) {
         Text("Salva planimetria")
     }
-    if (changed) {
-        TextButton({ model.changeLayout(detail.layout ?: detail.emptyLayout()) }, enabled = !ui.busy) {
-            Text("Ripristina ultima versione")
-        }
-    }
-    if (available.isEmpty()) return
+    if (available.isEmpty() || stale) return
     val anchors = plans.filter { it !in available }.flatMap { layout.freeDoors(it) }
     val targets = available.flatMap { layout.freeDoors(it) }
     if (anchors.isEmpty() || targets.isEmpty()) {
         Text("Serve una porta libera per ciascuna stanza da collegare.")
         return
     }
-    Text("Scegli una porta della pianta")
+    Text("Scegli una porta della pianta, poi una porta di un’altra stanza. L’app ruota la stanza e allinea i centri. Tolleranza di larghezza 2 cm.")
     for (door in anchors) {
         FilterChip(anchor == door, { anchor = door; issue = null }, { Text(door.label()) })
     }

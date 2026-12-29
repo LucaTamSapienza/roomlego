@@ -30,6 +30,15 @@ interface Store {
     @Upsert
     suspend fun write(snapshot: Snapshot)
 
+    @Query("DELETE FROM Snapshot WHERE scope = :scope AND id = :id")
+    suspend fun forget(scope: String, id: String)
+
+    @Transaction
+    suspend fun published(snapshot: Snapshot, draftId: String) {
+        write(snapshot)
+        forget(snapshot.scope, draftId)
+    }
+
     @Query("SELECT * FROM Draft WHERE scope = :scope AND buildingId = :building")
     suspend fun drafts(scope: String, building: String): List<Draft>
 
@@ -51,13 +60,25 @@ abstract class LocalDb : RoomDatabase() {
     abstract fun store(): Store
 }
 
+const val DEMO_NAME = "Appartamento Demo"
+
+fun Building.canonical(demo: Boolean) =
+    if (demo && buildingId == DEMO_BUILDING) copy(name = DEMO_NAME) else this
+
+fun Detail.canonical(building: Building) = copy(
+    name = building.name, members = building.members,
+    layout = layout?.copy(name = building.name, members = building.members)
+)
+
 // L'Edge gestisce il retry dopo la ricevuta. Le correzioni dell'autore
 // restano locali fino alla conferma o all'arrivo di una versione pubblicata.
 fun Detail.merge(local: Detail?): Detail {
-    var merged = this
+    var merged = copy(localEdits = local?.localEdits)
     for (saved in local?.rooms.orEmpty()) {
         val remote = rooms.find { it.requestId == saved.requestId }
-        if (remote == null && saved.syncStatus == "PENDING_SYNC") {
+        if (remote == null && !saved.confirmed &&
+            (saved.syncStatus == "PENDING_SYNC" || saved.openings.any { it.confirmed } ||
+                local?.localEdits.orEmpty().any { it.requestId == saved.requestId })) {
             merged = merged.withRoom(saved)
         } else if (remote != null && !remote.confirmed && !saved.confirmed) {
             merged = merged.withRoom(saved.copy(syncStatus = remote.syncStatus))

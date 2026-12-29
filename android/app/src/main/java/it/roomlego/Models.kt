@@ -16,11 +16,21 @@ data class Detail(
     val name: String,
     val members: List<String>,
     val rooms: List<Floorplan>,
-    val layout: Layout?
+    val layout: Layout?,
+    // Campo locale opzionale per le cache create dalla versione 0.2.
+    val localEdits: List<Floorplan>? = null
 ) {
     fun emptyLayout() = Layout(buildingId, name, members)
     fun withRoom(room: Floorplan) = copy(
         rooms = rooms.filterNot { it.requestId == room.requestId } + room
+    )
+
+    fun withEdit(room: Floorplan) = withRoom(room).copy(
+        localEdits = localEdits.orEmpty().filterNot { it.requestId == room.requestId } + room
+    )
+
+    fun published(room: Floorplan) = withRoom(room).copy(
+        localEdits = localEdits.orEmpty().filterNot { it.requestId == room.requestId }
     )
 }
 
@@ -64,7 +74,8 @@ data class Opening(
     val widthM: Double,
     val type: String = "door",
     val confidence: Double = 1.0,
-    val confirmed: Boolean = false
+    val confirmed: Boolean = false,
+    val needsReview: Boolean = false
 )
 
 fun Floorplan.edited(width: Double, depth: Double, apertures: List<Opening>): Floorplan {
@@ -81,7 +92,7 @@ fun Floorplan.edited(width: Double, depth: Double, apertures: List<Opening>): Fl
                 abs(it.offsetM - opening.offsetM) < (it.widthM + opening.widthM) / 2 - 1e-9
         }) { "Due aperture si sovrappongono sulla parete ${opening.wallId}." }
     }
-    return copy(geometry = shape, openings = apertures.map { it.copy(confirmed = true) })
+    return copy(geometry = shape, openings = apertures.map { it.copy(confirmed = true, needsReview = false) })
 }
 
 data class Layout(

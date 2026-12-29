@@ -2,6 +2,8 @@ package it.roomlego
 
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +41,7 @@ private val palette = darkColorScheme(
 
 @Composable
 fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composable () -> Unit) {
+    ObserveBuilding(ui, model)
     val blocked = ui.busy || shooting
     val back = {
         model.go(when (ui.page) {
@@ -55,8 +58,9 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (ui.page != Page.HOME) TextButton(back, enabled = !blocked) { Text("‹ Indietro") }
+                    Image(painterResource(R.drawable.roomlego), null, Modifier.size(36.dp))
                     Text("RoomLego", color = mint, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     if (ui.page == Page.HOME) {
                         TextButton({ model.go(Page.SETTINGS) }, enabled = !blocked) { Text("Server") }
                     }
@@ -79,6 +83,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                             Page.CAPTURE -> camera()
                             Page.EDIT -> Editor(ui, model)
                             Page.LAYOUT -> Builder(ui, model)
+                            Page.LAB -> Lab(ui, model)
                         }
                     }
                 }
@@ -116,7 +121,7 @@ private fun Home(ui: Ui, model: RoomModel) {
         } else if (demoUsers.isEmpty()) Text("Configura Firebase per accedere.")
         return
     }
-    Text("${if (ui.demo) "Demo" else "Account"} · ${ui.uid}", color = mint)
+    Text("${if (ui.demo) "Demo locale" else "Account"} · ${ui.uid}", color = mint)
     Title("Edifici")
     Button(model::refresh, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Aggiorna dal Cloud") }
     if (ui.buildings.isEmpty()) Text("Nessun edificio disponibile.")
@@ -132,23 +137,31 @@ private fun Home(ui: Ui, model: RoomModel) {
 private fun Settings(ui: Ui, model: RoomModel) {
     var edge by remember { mutableStateOf(ui.servers.edge) }
     var cloud by remember { mutableStateOf(ui.servers.cloud) }
+    var vision by remember { mutableStateOf(ui.servers.vision) }
     Title("Server")
     Text(if (ui.demo) "Demo locale · HTTP o HTTPS" else "Usa indirizzi HTTPS completi.")
     OutlinedTextField(edge, { edge = it }, label = { Text("Edge") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(cloud, { cloud = it }, label = { Text("Cloud") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Button({ model.configure(edge, cloud) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Salva indirizzi") }
+    OutlinedTextField(vision, { vision = it }, label = { Text("Cloud Vision · benchmark") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Button({ model.configure(edge, cloud, vision) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Salva indirizzi") }
     OutlinedButton(model::checkServers, Modifier.fillMaxWidth(),
-        enabled = !ui.busy && edge == ui.servers.edge && cloud == ui.servers.cloud) { Text("Verifica connessione") }
+        enabled = !ui.busy && edge == ui.servers.edge && cloud == ui.servers.cloud && vision == ui.servers.vision) { Text("Verifica connessione") }
 }
 
 @Composable
 private fun BuildingScreen(ui: Ui, model: RoomModel) {
     val detail = ui.detail!!
     Title(detail.name)
-    Text(detail.members.joinToString(" · "), color = palette.onSurfaceVariant)
+    Text("${detail.rooms.count { it.confirmed }} stanze confermate · Pianta v${detail.layout?.version ?: 0}",
+        color = palette.onSurfaceVariant)
+    ui.remoteUpdate?.let { Text(it, color = mint) }
     Button({ model.go(Page.NEW) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Nuova stanza") }
-    OutlinedButton({ model.go(Page.LAYOUT) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Assembla in 2D") }
+    OutlinedButton({ model.go(Page.LAYOUT) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+        Text(if (ui.layoutDraft != null) "Riprendi bozza 2D" else "Assembla in 2D")
+    }
     TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna e sincronizza") }
+    if (!ui.demo && model.firebaseReady) NotificationSettings(ui, model)
     if (ui.drafts.isNotEmpty()) Title("Bozze locali")
     for (draft in ui.drafts) {
         var discard by remember(draft.requestId) { mutableStateOf(false) }
@@ -168,6 +181,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
             dismissButton = { TextButton({ discard = false }) { Text("Annulla") } }
         )
     }
+    HorizontalDivider()
     Title("Stanze")
     for (room in detail.rooms) {
         val status = when {
@@ -183,6 +197,8 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
         }
     }
     if (detail.rooms.isEmpty()) Text("Nessuna stanza. Aggiorna per leggere le proposte condivise.")
+    HorizontalDivider()
+    TextButton({ model.go(Page.LAB) }, enabled = !ui.busy) { Text("Benchmark Lab") }
 }
 
 @Composable
@@ -234,14 +250,14 @@ private fun RoomForm(demo: Boolean, start: (String, Double, Double, Boolean) -> 
             focus.clearFocus()
             start(name.trim(), w!!, d!!, false)
         },
-        enabled = name.isNotBlank() && !name.trim().startsWith("TEST ·") && w != null && d != null,
+        enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") && w != null && d != null,
         modifier = Modifier.fillMaxWidth().height(56.dp)
     ) { Text("Apri fotocamera") }
     if (demo) {
         OutlinedButton({
             val title = name.trim().ifEmpty { "Stanza" }
             start("TEST · $title", w ?: 4.0, d ?: 3.0, true)
-        }, Modifier.fillMaxWidth(), enabled = (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)) {
+        }, Modifier.fillMaxWidth(), enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)) {
             Text("Prova con 8 immagini di test")
         }
         Text("Genera JPEG sintetici sul telefono. Misure predefinite 4 × 3 m.", style = MaterialTheme.typography.bodyMedium)
@@ -249,7 +265,7 @@ private fun RoomForm(demo: Boolean, start: (String, Double, Double, Boolean) -> 
 }
 
 fun meters(value: String) = value.trim().replace(',', '.').toDoubleOrNull()
-    ?.takeIf { it.isFinite() && it > 0 }
+    ?.takeIf { it.isFinite() && it > 0 && it <= 100 }
 
 @Composable
 fun Dimension(label: String, value: String, modifier: Modifier, update: (String) -> Unit) {

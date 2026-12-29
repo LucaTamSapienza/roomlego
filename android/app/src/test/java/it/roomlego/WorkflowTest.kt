@@ -71,6 +71,18 @@ class WorkflowTest {
     }
 
     @Test
+    fun concurrentPublicationKeepsLocalEditsForReview() {
+        val draft = room("A").copy(confirmed = false, version = 0)
+            .edited(5.0, 3.0, emptyList())
+        val saved = building.withEdit(draft)
+        val remote = building.withRoom(room("A"))
+        val merged = remote.merge(saved)
+        assertEquals(room("A"), merged.rooms.single())
+        assertEquals(draft, merged.localEdits!!.single())
+        assertTrue(saved.published(room("A")).localEdits!!.isEmpty())
+    }
+
+    @Test
     fun refreshPreservesPendingEditsUntilConfirmed() {
         val original = room("A").copy(confirmed = false, version = 0)
         val pending = original.copy(syncStatus = "PENDING_SYNC").edited(5.0, 3.0, original.openings)

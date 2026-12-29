@@ -17,6 +17,8 @@ import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfDouble
+import org.opencv.core.MatOfInt
+import org.opencv.core.Size
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 
@@ -34,6 +36,23 @@ fun horizontalFov(camera: CameraInfo, capture: ImageCapture): Double {
 }
 
 private val opencvReady by lazy { OpenCVLoader.initLocal() }
+
+fun resizeJpeg(input: File, output: File) {
+    check(opencvReady) { "OpenCV non disponibile." }
+    val image = Imgcodecs.imread(input.path, Imgcodecs.IMREAD_COLOR or Imgcodecs.IMREAD_IGNORE_ORIENTATION)
+    val reduced = Mat()
+    val options = MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, 85)
+    try {
+        check(!image.empty()) { "JPEG illeggibile." }
+        val factor = min(1.0, 960.0 / maxOf(image.width(), image.height()))
+        Imgproc.resize(image, reduced, Size(), factor, factor, Imgproc.INTER_AREA)
+        check(Imgcodecs.imwrite(output.path, reduced, options))
+    } finally {
+        options.release()
+        reduced.release()
+        image.release()
+    }
+}
 
 fun checkPhoto(file: File) {
     check(opencvReady) { "OpenCV non disponibile." }

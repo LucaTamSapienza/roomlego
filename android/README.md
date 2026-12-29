@@ -1,7 +1,7 @@
 # RoomLego · Android
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
-La pianta assistita parte da dimensioni inserite dall’utente. L’app invia i JPEG solo all’Edge.
+La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
 Il Cloud riceve proposte, modifiche e layout in JSON. La demo sintetica funziona anche senza fotocamera.
 
 ## Build e test
@@ -11,7 +11,7 @@ Da `android/` su macOS con JDK 21, piattaforma Android 35 e Build Tools 35.0.0
 ```sh
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 export ANDROID_HOME="$HOME/Library/Android/sdk"
-./gradlew assembleDebug testDebugUnitTest lintDebug compileReleaseKotlin
+./gradlew assembleDebug assembleRelease testDebugUnitTest testReleaseUnitTest lintDebug lintRelease
 ```
 
 Il wrapper Gradle 8.11.1 verifica il checksum della distribuzione. Al primo avvio
@@ -27,6 +27,7 @@ le porte dal Mac. Questi comandi sono per chi esegue la demo.
 
 ```sh
 adb reverse tcp:8000 tcp:8000
+adb reverse tcp:8001 tcp:8001
 adb reverse tcp:8080 tcp:8080
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -34,7 +35,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 1. In debug scegli **Luca**. In **Server** trovi `http://127.0.0.1:8000` per Edge e
    `http://127.0.0.1:8080` per Cloud. Su Wi-Fi inserisci gli indirizzi LAN completi
    con porta, salva e verifica la connessione. La verifica interroga `GET /health`.
-2. Apri **Casa demo** (`bldg_casa_demo`), scegli **Nuova stanza** e inserisci
+2. Apri **Appartamento Demo** (`bldg_casa_demo`), scegli **Nuova stanza** e inserisci
    un nome, per esempio Studio. Tocca **Prova con 8 immagini di test**.
    L’app genera otto JPEG etichettati con angoli da 0° a 315° ogni 45° e
    dimensioni predefinite 4 × 3 m se lasci i campi vuoti. Il nome inizia con
@@ -43,21 +44,66 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    le modalità di acquisizione. Se l’Edge è offline, riapri la bozza e ritenta
    con lo stesso UUID. Se la proposta è in attesa del Cloud, salva le modifiche
    locali e usa **Aggiorna e sincronizza** nell’edificio quando torna la rete.
-4. Nell’editor verifica le quote. Aggiungi una porta su W2, centro 1,5 m e larghezza
-   0,9 m. Tocca **Conferma e pubblica v1**. Solo l’autore può pubblicare.
+4. Nell’editor verifica le quote. Scegli **W2 · Destra** per aggiungere una porta centrale da 90 cm.
+   Per ripulire le vecchie proposte sintetiche usa **Rimuovi tutte le aperture**. Tocca **Conferma e pubblica v1**. Solo l’autore può pubblicare.
 5. Torna a **Edifici**, scegli **Cambia account** e accedi come **Giovanni**.
    Ripeti con una seconda stanza e una porta su W4 di uguali misure.
    Aggiorna l’edificio per leggere le stanze pubblicate.
 6. In **Assembla in 2D** scegli la prima stanza, la sua porta e la porta dell’altra
    stanza. La tela supporta zoom e trascinamento a due dita. Verifica area e collegamenti,
-   poi salva. In caso di conflitto 409, **Ricarica dal Cloud** sostituisce la bozza
-   di layout con la versione remota. Ripeti le modifiche su quella versione.
+   poi salva. In caso di conflitto 409, **Ricarica dal Cloud** aggiorna la versione remota
+   e conserva la bozza locale. Per ripartire dalla versione Cloud, apri la bozza,
+   scegli **Ripristina ultima versione** e conferma l’eliminazione.
 7. L’utente **Outsider** permette di verificare l’isolamento. Usa **Aggiorna dal Cloud**
    per leggere gli edifici a cui ha accesso.
 
 Le bozze e la cache Room sono indicizzate per modalità, utente e URL Cloud.
-Cambiando indirizzo Cloud si passa a una cache diversa. Il layout in modifica
-resta in memoria fino al salvataggio. Gli aggiornamenti sono manuali.
+Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salvato in Room.
+Le correzioni dell’editor si conservano con **Salva modifiche locali**. Se una
+pubblicazione concorrente precede la conferma, il confronto con la bozza resta
+accessibile dalla stanza pubblicata.
+
+## Benchmark Lab
+
+Apri un edificio e scegli **Benchmark Lab** in fondo alla schermata. Il laboratorio
+usa il servizio Vision dedicato, configurabile in **Server**. In debug con utenza
+demo il valore iniziale è `http://127.0.0.1:8001`. Edge e Vision devono avere
+`ROOMLEGO_BENCHMARK=1`, con `DEPLOY_MODE=edge` e `DEPLOY_MODE=cloud` rispettivamente.
+Per i servizi locali serve anche la modalità demo. Il comando di inoltro della
+porta 8001 serve solo per il laboratorio.
+
+1. In debug demo puoi scegliere **8 immagini sintetiche**, generate in una cartella
+   temporanea senza creare una stanza. Le immagini da 1280 × 1600 px hanno testo
+   e cerchi, senza rettangoli decorativi. Puoi anche selezionare una bozza completa.
+   Per una scansione privata, apri il laboratorio **prima dell’upload ordinario**.
+2. Scegli una o cinque serie. Il dialogo indica entrambi i destinatari e il numero
+   di invii. Per foto private conferma che sono senza persone e autorizza
+   esplicitamente l’invio a entrambi i server. Solo **Invia e misura** avvia la serie.
+3. Ogni serie usa gli stessi originali per Edge e Cloud Vision, poi li ridimensiona
+   sul telefono con OpenCV (`INTER_AREA`, lato lungo massimo 960 px, JPEG 85).
+   La terza prova include lettura, riduzione e ricodifica in `resize_ms`.
+   La bozza originale rimane intatta. I file temporanei vengono rimossi a fine serie.
+4. **Esporta tutte le misure · CSV** apre il selettore di destinazione Android.
+   Il file privato `files/benchmark-<hash>.csv` raccoglie progressivamente le righe
+   della modalità, dell’utente e dell’URL Cloud correnti. Per identificare le condizioni
+   di rete e il deployment, esporta e annota il contesto di ogni sessione.
+
+Ogni richiesta usa `POST /v1/reconstruct`, header `X-RoomLego-Benchmark: 1`,
+multipart inferiore a 20 MiB e un nuovo UUID `run_id` come `request_id`. Il
+`burst_id` resta fisso. Vision restituisce la pianta senza pubblicarla. Il client
+verifica ID, modalità, dimensione del corpo e assenza di JSON inviato al Cloud.
+Il CSV distingue i dati sintetici con `synthetic=true`. Contiene stato HTTP o
+tipo di errore, tempi monotoni, byte, backend, prima inferenza e telemetria.
+I campi indisponibili restano vuoti. Le misure sintetiche servono a verificare
+il flusso e vanno escluse dalle valutazioni su ambienti reali.
+
+`body_write_ms` misura la scrittura del multipart nel client HTTP.
+`total_ms` parte prima del resize e termina dopo la lettura e verifica della
+risposta e la pulizia dei file ridotti. `sent_bytes` e `received_bytes` sono
+byte applicativi del corpo. `wan_body_bytes` conta i corpi della prova Cloud
+e vale zero per Edge, assumendo Edge su LAN. Queste misure escludono header,
+TLS, traffico di autenticazione e ritrasmissioni. `first_inference` segnala
+la prima inferenza del processo, separatamente dalla latenza di avvio.
 
 ## Acquisizione reale
 
@@ -83,7 +129,7 @@ della cattura CameraX o alla pressione del pulsante. La posa può derivare duran
 ## API e autenticazione
 
 La build debug offre tre identità con token `demo-luca`, `demo-giovanni` e
-`demo-outsider`. La build release richiede Firebase Auth e HTTPS per entrambi i server.
+`demo-outsider`. La build release richiede Firebase Auth e HTTPS per tutti i server.
 Per configurare Firebase, abilita email/password e fornisci localmente
 `app/google-services.json` per `it.roomlego` prima della build. L’app usa il token ID
 Firebase dell’utente autenticato. Gli indirizzi si modificano in **Server** senza ricompilare.
@@ -97,6 +143,12 @@ Firebase dell’utente autenticato. Gli indirizzi si modificano in **Server** se
 - `GET /v1/buildings` e `GET /v1/buildings/{b}` leggono edifici, stanze e layout.
   `POST /v1/buildings/{b}/rooms/{r}/confirm` invia la stanza con `base_version`.
   `PUT /v1/buildings/{b}/layout` invia il layout con `base_layout_version`.
+
+Con Firebase configurato, l’app osserva in sola lettura `buildings/{b}` e
+`buildings/{b}/rooms` mentre l’edificio è aperto. Una nuova versione del layout
+o una stanza aggiornata da un altro membro segnala la disponibilità di dati.
+**Attiva notifiche** abilita anche la notifica locale, con permesso Android
+13+. Usa **Aggiorna e sincronizza** per acquisire i dati tramite API.
 
 Le pareti W1–W4 seguono il perimetro in senso orario dall’alto. L’offset è il
 centro dell’apertura misurato dall’inizio della parete. Lo snap allinea i centri

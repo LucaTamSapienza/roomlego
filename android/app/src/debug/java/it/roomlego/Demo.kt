@@ -8,8 +8,9 @@ import android.graphics.Paint
 val demoUsers = listOf("luca", "giovanni", "outsider")
 
 fun generateTestBurst(burst: Burst) {
-    val bitmap = Bitmap.createBitmap(640, 800, Bitmap.Config.ARGB_8888)
+    val bitmap = androidx.core.graphics.createBitmap(1280, 1600)
     val canvas = Canvas(bitmap)
+    canvas.scale(2f, 2f)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 42f
@@ -21,7 +22,7 @@ fun generateTestBurst(burst: Burst) {
             canvas.drawText("RoomLego · TEST", 44f, 130f, paint)
             canvas.drawText("Immagine ${index + 1} / 8", 44f, 210f, paint)
             canvas.drawText("$angle°", 44f, 290f, paint)
-            canvas.drawRect(70f, 390f, 180f + index * 42f, 710f, paint)
+            canvas.drawCircle(320f, 530f, 55f + index * 9f, paint)
             val file = burst.prepare()
             file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
             burst.save(file, Pose(angle.toDouble(), 0.0, 0.0), "synthetic")

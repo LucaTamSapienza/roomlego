@@ -34,13 +34,12 @@ class Burst(
         val filename = "f$count.jpg"
         val image = File(directory, filename)
         if (pending.length() == 0L || !pending.renameTo(image)) throw IOException()
-        val frame = Frame(count, filename, pose.relativeTo(origin ?: pose), pose.pitch)
+        val frame = Frame(count, filename, pose.relativeTo(origin ?: pose), pose.pitch, pose.roll)
         val data = if (count == 0) json.toJsonTree(metadata).asJsonObject
             else manifest.openRead().use { json.fromJson(it.reader(), com.google.gson.JsonObject::class.java) }
         data.addProperty("synthetic", synthetic)
         data.getAsJsonArray("frames").add(json.toJsonTree(frame).asJsonObject.apply {
             addProperty("target_deg", targetAngle(count))
-            addProperty("roll_deg", pose.roll)
             addProperty("pose_source", source)
             addProperty("bytes", image.length())
         })

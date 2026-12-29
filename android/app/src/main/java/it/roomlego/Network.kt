@@ -15,9 +15,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 const val LIMIT = 20L * 1024 * 1024
 const val DEMO_BUILDING = "bldg_casa_demo"
 
-data class Servers(val edge: String, val cloud: String) {
+data class Servers(val edge: String, val cloud: String, val vision: String = "") {
     companion object {
-        fun parse(edge: String, cloud: String, demo: Boolean): Servers {
+        fun parse(edge: String, cloud: String, demo: Boolean, vision: String = ""): Servers {
             fun normalize(input: String): String {
                 val url = input.trim().toHttpUrlOrNull()
                 require(url != null && (demo || url.isHttps) && url.encodedPath == "/" &&
@@ -27,7 +27,7 @@ data class Servers(val edge: String, val cloud: String) {
                 }
                 return url.toString().removeSuffix("/")
             }
-            return Servers(normalize(edge), normalize(cloud))
+            return Servers(normalize(edge), normalize(cloud), if (vision.isBlank()) "" else normalize(vision))
         }
     }
 }
@@ -38,6 +38,7 @@ data class Frame(
     val filename: String,
     val azimuthDeg: Double,
     val pitchDeg: Double,
+    val rollDeg: Double = 0.0,
     val wallHint: String = "W${((azimuthDeg + 45).toInt() / 90) % 4 + 1}"
 )
 data class Metadata(
@@ -62,7 +63,7 @@ fun multipart(metadata: Metadata, folder: File): MultipartBody {
         body.addFormDataPart("files", frame.filename, image.asRequestBody("image/jpeg".toMediaType()))
     }
     return body.build().also {
-        require(it.contentLength() in 1..LIMIT) { "Invio oltre 20 MiB. Ripeti la cattura con foto più piccole." }
+        require(it.contentLength() in 1 until LIMIT) { "Invio di almeno 20 MiB. Ripeti la cattura con foto più piccole." }
     }
 }
 
@@ -76,7 +77,7 @@ class HttpFailure(val status: Int) : IOException(when (status) {
 })
 
 class Api(private val servers: Servers) {
-    private val client = OkHttpClient.Builder()
+    internal val client = OkHttpClient.Builder()
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .callTimeout(125, TimeUnit.SECONDS)

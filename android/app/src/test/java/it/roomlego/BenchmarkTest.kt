@@ -1,0 +1,100 @@
+package it.roomlego
+
+import java.io.File
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class BenchmarkTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val source = Metadata("original", DEMO_BUILDING, "TEST", Dimensions(4.0, 3.0), 60.0,
+        List(8) { Frame(it, "f$it.jpg", it * 45.0, 1.0, -3.2) })
+
+    @Test
+    fun eachTargetHasFreshIdAndOnlyCloudResizedUsesReducedFiles() {
+        val original = folder.newFolder()
+        val temp = File(original, "reduced")
+        for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(4096))
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val raw = request.body.clone().readUtf8()
+                    val id = raw.substringAfter("\"request_id\":\"").substringBefore('"')
+                    val mode = if (request.sequenceNumber == 0) "edge" else "cloud"
+                    val reply = """{"request_id":"$id","processed_on":"$mode","telemetry":{
+                        "input_bytes":${request.bodySize},"cloud_json_bytes":0,"server_decode_ms":1.1,
+                        "server_inference_ms":23.3,"server_fusion_ms":0.1,"server_cloud_sync_ms":0}}"""
+                    return MockResponse().setBody(reply)
+                        .setHeader("X-RoomLego-First-Inference", "0")
+                        .setHeader("X-RoomLego-Backend", "opencv")
+                }
+            }
+            val host = server.url("/").toString().trimEnd('/')
+            val servers = Servers(host, host, host)
+            val api = Api(servers)
+            var resized = 0
+            val rows = Target.entries.map { target ->
+                runBenchmark(api, servers, "demo-luca", source, original, temp, true, target, 1) { _, output ->
+                    output.writeBytes(ByteArray(256))
+                    resized++
+                }
+            }
+            assertEquals(8, resized)
+            assertFalse(temp.exists())
+            assertEquals(3, rows.map { it.runId }.distinct().size)
+            assertTrue(rows.last().sent!! < rows.first().sent!!)
+            for (row in rows) {
+                val request = server.takeRequest()
+                assertEquals("/v1/reconstruct", request.path)
+                assertEquals("1", request.getHeader("X-RoomLego-Benchmark"))
+                assertEquals("Bearer demo-luca", request.getHeader("Authorization"))
+                val raw = request.body.readUtf8()
+                assertTrue(raw.contains("\"request_id\":\"${row.runId}\""))
+                assertTrue(raw.contains("\"roll_deg\":-3.2"))
+                assertEquals("200", row.status)
+                assertEquals("original", row.burstId)
+                assertEquals(request.bodySize, row.sent)
+                assertEquals("opencv", row.backend)
+                assertEquals(23.3, row.inferenceMs!!, 0.0)
+                assertEquals(Measurement.HEADER.split(',').size, row.csv().split(',').size)
+                assertFalse(row.csv().contains("demo-luca"))
+                assertEquals(if (row.target == Target.EDGE) 0L else row.sent!! + row.received!!, row.wanBytes)
+            }
+        }
+    }
+
+    @Test
+    fun noRequestIfMultipartTooLarge() {
+        val original = folder.newFolder()
+        for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(1))
+        java.io.RandomAccessFile(File(original, "f0.jpg"), "rw").use { it.setLength(LIMIT) }
+        MockWebServer().use { server ->
+            val host = server.url("/").toString().trimEnd('/')
+            val servers = Servers(host, host, host)
+            val row = runBenchmark(Api(servers), servers, "demo-luca", source, original,
+                File(original, "temp"), false, Target.CLOUD_RAW, 1) { _, _ -> error("resize") }
+            assertEquals(0, server.requestCount)
+            assertNull(row.sent)
+            assertEquals("IllegalArgumentException", row.status)
+        }
+    }
+
+    @Test
+    fun visionRequiresHttpsOutsideDemoAndCachedNameMatchesLayout() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Servers.parse("https://edge.example", "https://api.example", false, "http://127.0.0.1:8001")
+        }
+        val building = Building(DEMO_BUILDING, "Casa demo", listOf("luca", "giovanni"))
+        val cached = Detail(building.buildingId, building.name, building.members, emptyList(), null)
+        val migrated = cached.copy(layout = cached.emptyLayout()).canonical(building.canonical(true))
+        assertEquals("Appartamento Demo", migrated.name)
+        assertEquals(migrated.name, migrated.layout!!.name)
+        assertEquals(building, building.canonical(false))
+    }
+}

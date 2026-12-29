@@ -18,8 +18,8 @@ android {
         applicationId = "it.roomlego"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     buildFeatures {
@@ -51,6 +51,9 @@ dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("org.opencv:opencv:4.10.0")
     implementation("com.google.firebase:firebase-auth:23.2.0")
+    implementation("com.google.firebase:firebase-firestore:25.1.3")
+    // Firestore brings Guava at runtime. CameraX also needs ListenableFuture at compile time.
+    implementation("com.google.guava:guava:32.1.3-android")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))

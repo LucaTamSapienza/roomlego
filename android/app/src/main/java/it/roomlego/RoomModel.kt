@@ -1,6 +1,7 @@
 package it.roomlego
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
@@ -16,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-enum class Page { HOME, SETTINGS, BUILDING, NEW, CAPTURE, EDIT, LAYOUT }
+enum class Page { HOME, SETTINGS, BUILDING, NEW, CAPTURE, EDIT, LAYOUT, LAB }
 
 data class Ui(
     val uid: String,
@@ -31,10 +32,17 @@ data class Ui(
     val burst: Burst? = null,
     val busy: Boolean = false,
     val message: String? = null,
-    val conflict: Boolean = false
+    val conflict: Boolean = false,
+    val layoutDraft: Layout? = null,
+    val report: List<Measurement> = emptyList(),
+    val hasCsv: Boolean = false,
+    val progress: String? = null,
+    val remoteUpdate: String? = null,
+    val notifications: Boolean = false
 ) {
     val scope get() = "${if (demo) "demo" else "firebase"}:$uid:${servers.cloud}"
     val room get() = detail?.rooms?.find { it.requestId == selected }
+    val archivedEdit get() = detail?.localEdits?.find { it.requestId == selected && room?.confirmed == true }
 }
 
 class RoomModel(private val app: Application) : AndroidViewModel(app) {
@@ -42,13 +50,19 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("roomlego", 0)
     private val auth = FirebaseApp.getApps(app).firstOrNull()?.let { FirebaseAuth.getInstance(it) }
     val firebaseReady get() = auth != null
-    private val initial = if (BuildConfig.DEBUG) {
-        Servers("http://127.0.0.1:8000", "http://127.0.0.1:8080")
-    } else Servers("", "")
+    private fun addresses(demo: Boolean): Servers {
+        val initial = if (demo) {
+            Servers("http://127.0.0.1:8000", "http://127.0.0.1:8080", "http://127.0.0.1:8001")
+        } else Servers("", "")
+        val prefix = if (demo) "" else "firebase_"
+        return Servers(prefs.getString("${prefix}edge", initial.edge)!!,
+            prefs.getString("${prefix}cloud", initial.cloud)!!,
+            prefs.getString("${prefix}vision", initial.vision)!!)
+    }
     private val demoUid = prefs.getString("demo", null)?.takeIf { it in demoUsers }
     private val flow = MutableStateFlow(Ui(
         demoUid ?: auth?.currentUser?.uid.orEmpty(), demoUid != null,
-        Servers(prefs.getString("edge", initial.edge)!!, prefs.getString("cloud", initial.cloud)!!)
+        addresses(demoUid != null), notifications = prefs.getBoolean("notifications", false)
     ))
     val state = flow.asStateFlow()
     private val ui get() = flow.value
@@ -75,9 +89,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                     is IOException -> "Connessione o file indisponibile. Riprova."
                     else -> "Operazione fallita. Controlla accesso e configurazione."
                 }
-                update(ui.copy(message = message, conflict = (error as? HttpFailure)?.status == 409))
+                update(ui.copy(message = message, conflict = ui.conflict || (error as? HttpFailure)?.status == 409))
             } finally {
-                update(ui.copy(busy = false))
+                update(ui.copy(busy = false, progress = null))
             }
         }
     }
@@ -89,14 +103,14 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         return user.getIdToken(false).await().token ?: error("Token assente")
     }
 
-    private fun api() = Api(Servers.parse(ui.servers.edge, ui.servers.cloud, ui.demo))
+    private fun api() = Api(Servers.parse(ui.servers.edge, ui.servers.cloud, ui.demo, ui.servers.vision))
 
     private suspend fun loadHome() {
         val cached = storage.read(ui.scope, "buildings")
         val list = cached?.let { json.fromJson(it, Buildings::class.java).buildings }.orEmpty()
-        val buildings = if (list.isEmpty() && ui.demo && ui.uid != "outsider") {
-            listOf(Building(DEMO_BUILDING, "Casa demo", listOf("luca", "giovanni")))
-        } else list
+        val buildings = if (cached == null && ui.demo && ui.uid != "outsider") {
+            listOf(Building(DEMO_BUILDING, DEMO_NAME, listOf("luca", "giovanni")))
+        } else list.map { it.canonical(ui.demo) }
         update(ui.copy(buildings = buildings))
     }
 
@@ -104,7 +118,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         require(uid in demoUsers)
         auth?.signOut()
         prefs.edit().putString("demo", uid).apply()
-        update(Ui(uid, true, ui.servers, busy = true))
+        update(Ui(uid, true, addresses(true), busy = true))
         loadHome()
     }
 
@@ -112,7 +126,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val firebase = requireNotNull(auth) { "Firebase non configurato." }
         val user = firebase.signInWithEmailAndPassword(email.trim(), password).await().user!!
         prefs.edit().remove("demo").apply()
-        update(Ui(user.uid, false, ui.servers, busy = true))
+        update(Ui(user.uid, false, addresses(false), busy = true, notifications = prefs.getBoolean("notifications", false)))
         loadHome()
     }
 
@@ -120,20 +134,23 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (ui.busy) return
         auth?.signOut()
         prefs.edit().remove("demo").apply()
-        update(Ui("", false, ui.servers))
+        update(Ui("", false, addresses(false)))
     }
 
-    fun configure(edge: String, cloud: String) = runTask {
-        val servers = Servers.parse(edge, cloud, ui.demo)
-        prefs.edit().putString("edge", servers.edge).putString("cloud", servers.cloud).apply()
-        update(Ui(ui.uid, ui.demo, servers, busy = true))
+    fun configure(edge: String, cloud: String, vision: String) = runTask {
+        val servers = Servers.parse(edge, cloud, ui.demo, vision)
+        val prefix = if (ui.demo) "" else "firebase_"
+        prefs.edit().putString("${prefix}edge", servers.edge).putString("${prefix}cloud", servers.cloud)
+            .putString("${prefix}vision", servers.vision).apply()
+        update(Ui(ui.uid, ui.demo, servers, busy = true, notifications = ui.notifications))
         if (ui.uid.isNotEmpty()) loadHome()
     }
 
     fun checkServers() = runTask {
         val api = api()
         val status = withContext(Dispatchers.IO) {
-            listOf("Edge" to ui.servers.edge, "Cloud" to ui.servers.cloud).joinToString(" · ") { (name, url) ->
+            listOf("Edge" to ui.servers.edge, "Cloud" to ui.servers.cloud, "Vision" to ui.servers.vision)
+                .filter { it.second.isNotEmpty() }.joinToString(" · ") { (name, url) ->
                 val ready = runCatching { api.health(url) }.isSuccess
                 "$name ${if (ready) "online" else "irraggiungibile"}"
             }
@@ -146,15 +163,22 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val token = token()
         val detail = ui.detail
         if (detail == null) {
-            val buildings = withContext(Dispatchers.IO) { api.buildings(token) }
+            val buildings = withContext(Dispatchers.IO) { api.buildings(token) }.map { it.canonical(ui.demo) }
             storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(buildings))))
             update(ui.copy(buildings = buildings, message = "Edifici aggiornati."))
         } else {
             val remote = withContext(Dispatchers.IO) { api.detail(token, detail.buildingId) }
             require(remote.buildingId == detail.buildingId && ui.uid in remote.members) { "Accesso negato." }
-            saveDetail(remote.merge(detail))
+            val building = Building(remote.buildingId, remote.name, remote.members).canonical(ui.demo)
+            val merged = remote.canonical(building).merge(detail)
+            val list = ui.buildings.map { if (it.buildingId == building.buildingId) building else it }
+            storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(list))))
+            saveDetail(merged)
+            val draft = ui.layoutDraft
+            val stale = draft != null && draft.version != (merged.layout?.version ?: 0)
             update(ui.copy(page = Page.BUILDING, layout = null, selected = null, conflict = false,
-                message = "Stanze e planimetria aggiornate."))
+                buildings = list, remoteUpdate = null,
+                message = if (stale) "Nuova versione Cloud. La bozza locale è conservata." else "Stanze e planimetria aggiornate."))
         }
     }
 
@@ -167,9 +191,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun open(building: Building) = runTask {
         val cached = storage.read(ui.scope, "building:${building.buildingId}")
-        val detail = cached?.let { json.fromJson(it, Detail::class.java) }
+        val detail = cached?.let { json.fromJson(it, Detail::class.java).canonical(building) }
             ?: Detail(building.buildingId, building.name, building.members, emptyList(), null)
-        update(ui.copy(page = Page.BUILDING, detail = detail, drafts = storage.drafts(ui.scope, building.buildingId)))
+        val draft = storage.read(ui.scope, layoutKey(detail))?.let {
+            json.fromJson(it, Layout::class.java).copy(name = building.name, members = building.members)
+        }
+        update(ui.copy(page = Page.BUILDING, detail = detail, layoutDraft = draft,
+            drafts = storage.drafts(ui.scope, building.buildingId), hasCsv = csvFile().isFile))
     }
 
     fun go(page: Page) {
@@ -177,7 +205,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val detail = ui.detail
         update(ui.copy(page = page, message = null, conflict = false, burst = null, selected = null,
             detail = if (page == Page.HOME) null else detail,
-            layout = if (page == Page.LAYOUT) detail?.layout ?: detail?.emptyLayout() else null))
+            layout = if (page == Page.LAYOUT) ui.layoutDraft ?: detail?.layout ?: detail?.emptyLayout() else null,
+            layoutDraft = if (page == Page.HOME) null else ui.layoutDraft,
+            remoteUpdate = if (page == Page.HOME) null else ui.remoteUpdate))
     }
 
     fun edit(room: Floorplan) {
@@ -239,30 +269,104 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun saveRoom(room: Floorplan, publish: Boolean) = runTask {
         require(room.authorUid == ui.uid && !room.confirmed)
-        saveDetail(ui.detail!!.withRoom(room))
+        saveDetail(ui.detail!!.withEdit(room))
         if (publish) {
             require(room.syncStatus == "SYNCED") { "Aggiorna dopo la sincronizzazione dell’Edge." }
             val api = api()
             val token = token()
             val saved = withContext(Dispatchers.IO) { api.confirm(token, room) }
             require(saved.confirmed && saved.version == 1 && saved.requestId == room.requestId)
-            saveDetail(ui.detail!!.withRoom(saved))
+            saveDetail(ui.detail!!.published(saved))
         }
         update(ui.copy(page = Page.BUILDING, selected = null,
             message = if (publish) "Stanza pubblicata · v1" else "Modifiche salvate sul dispositivo."))
     }
 
-    fun changeLayout(layout: Layout) {
-        if (!ui.busy) update(ui.copy(layout = layout, message = null))
+    fun discardArchivedEdit() = runTask {
+        val detail = ui.detail!!
+        val archived = ui.archivedEdit ?: return@runTask
+        saveDetail(detail.copy(localEdits = detail.localEdits.orEmpty() - archived))
+    }
+
+    private fun layoutKey(detail: Detail) = "layout-draft:${detail.buildingId}"
+
+    fun changeLayout(layout: Layout) = runTask {
+        storage.write(Snapshot(ui.scope, layoutKey(ui.detail!!), json.toJson(layout)))
+        update(ui.copy(layout = layout, layoutDraft = layout))
+    }
+
+    fun restoreLayout() = runTask {
+        val detail = ui.detail!!
+        storage.forget(ui.scope, layoutKey(detail))
+        update(ui.copy(layout = detail.layout ?: detail.emptyLayout(), layoutDraft = null, conflict = false))
     }
 
     fun saveLayout() = runTask {
         val layout = ui.layout!!
+        require(ui.layoutDraft == layout && layout.version == (ui.detail!!.layout?.version ?: 0)) {
+            "La bozza si basa su una versione precedente."
+        }
         val api = api()
         val token = token()
         val saved = withContext(Dispatchers.IO) { api.save(token, layout) }
         require(saved.version == layout.version + 1 && saved.buildingId == layout.buildingId)
-        saveDetail(ui.detail!!.copy(layout = saved))
-        update(ui.copy(layout = saved, message = "Planimetria salvata · v${saved.version}"))
+        val detail = ui.detail!!.copy(layout = saved)
+        storage.published(snapshot(detail), layoutKey(detail))
+        update(ui.copy(detail = detail, layout = saved, layoutDraft = null,
+            message = "Planimetria salvata · v${saved.version}"))
+    }
+
+    private fun csvFile(): File {
+        val id = java.security.MessageDigest.getInstance("SHA-256").digest(ui.scope.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return File(app.filesDir, "benchmark-$id.csv")
+    }
+
+    fun export(uri: Uri) = runTask {
+        withContext(Dispatchers.IO) {
+            val destination = app.contentResolver.openOutputStream(uri) ?: throw IOException()
+            destination.use { out -> csvFile().inputStream().use { it.copyTo(out) } }
+        }
+        update(ui.copy(message = "CSV esportato."))
+    }
+
+    fun benchmark(draft: Draft?, repeats: Int) = runTask {
+        require(ui.page == Page.LAB && repeats in setOf(1, 5))
+        require(ui.servers.vision.isNotBlank()) { "Configura Cloud Vision in Server." }
+        require(if (draft == null) ui.demo else draft in ui.drafts && draft.count == FRAME_COUNT)
+        val api = api()
+        val token = token()
+        val csv = csvFile()
+        val temp = withContext(Dispatchers.IO) { java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "lab").toFile() }
+        try {
+            val fixture = if (draft == null) withContext(Dispatchers.IO) {
+                Burst(temp, ui.detail!!.buildingId, "TEST · Benchmark", 4.0, 3.0, true).also(::generateTestBurst)
+            } else null
+            val metadata = fixture?.metadata ?: json.fromJson(draft!!.manifest, Metadata::class.java)
+            val pictures = fixture?.directory ?: folder(draft!!)
+            update(ui.copy(report = emptyList()))
+            for (repeat in 1..repeats) for (target in Target.entries) {
+                update(ui.copy(progress = "${target.label} · prova $repeat/$repeats"))
+                val measurement = withContext(Dispatchers.IO) {
+                    val result = runBenchmark(api, ui.servers, token, metadata, pictures, File(temp, "reduced"),
+                        draft?.synthetic ?: true, target, repeat, ::resizeJpeg)
+                    if (!csv.exists()) csv.writeText(Measurement.HEADER + "\n")
+                    csv.appendText(result.csv() + "\n")
+                    result
+                }
+                update(ui.copy(report = ui.report + measurement, hasCsv = true))
+            }
+        } finally {
+            withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { temp.deleteRecursively() }
+        }
+    }
+
+    fun remoteChanged(message: String) {
+        update(ui.copy(remoteUpdate = message))
+    }
+
+    fun setNotifications(enabled: Boolean) {
+        prefs.edit().putBoolean("notifications", enabled).apply()
+        update(ui.copy(notifications = enabled))
     }
 }

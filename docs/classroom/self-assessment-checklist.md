@@ -14,7 +14,7 @@ Elenco delle voci del modulo ufficiale pubblicato il **24/11/2026** su Google Cl
 | Descrizione del progetto | Obbligatorio | Sintesi chiara dell'architettura 3-tier RoomLego |
 | **URL repository Git** | Obbligatorio | `https://github.com/LucaTamSapienza/roomlego` (verificare visibilità/accesso prima dell'invio) |
 | **Edge tier (Yes / No)** | **Yes (Core)** | PC locale con Docker + FastAPI che riceve foto in LAN, genera JSON e sincronizza verso il Cloud |
-| **Flipped classroom (Yes / No)** | Da verificare per entrambi | Confermare stato *Passed* per entrambi i membri |
+| **Flipped classroom (Yes / No)** | **Yes (entrambi)** | Svolta insieme sul paper 23 (Qiu et al., EuroMLSys 2022); verificare esito *Passed* |
 | **Completion Badges (0 / 1 / 2)** | Individuale | Completare su `skills.google` e verificare prova pubblica |
 | **Skill Badges (0 / 1 / 2)** | Individuale | Completare su `skills.google` e verificare prova pubblica |
 

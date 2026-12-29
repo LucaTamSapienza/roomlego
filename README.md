@@ -59,7 +59,7 @@ roomlego/
 ## Team
 
 - **Luca Tam**
-- **Teammate**: _TBD (update after call)_
+- **Giovanni Fiore**
 
 ## Quick Start
 

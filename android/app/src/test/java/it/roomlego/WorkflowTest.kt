@@ -1,0 +1,150 @@
+package it.roomlego
+
+import java.io.File
+import java.io.RandomAccessFile
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class WorkflowTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun room(id: String, wall: String = "W2", offset: Double = 1.5, width: Double = 0.9) =
+        Floorplan("request-$id", id, DEMO_BUILDING, id, "luca", Geometry(4.0, 3.0),
+            listOf(Opening("D1", wall, offset, width, confirmed = true)), confirmed = true, version = 1)
+
+    private val building = Detail(DEMO_BUILDING, "Casa", listOf("luca", "giovanni"), emptyList(), null)
+
+    @Test
+    fun snapRotatesAroundDoorCentersAtAllFourAngles() {
+        val a = room("A")
+        val base = building.emptyLayout().first(a)
+        for ((wall, angle) in mapOf("W1" to 270, "W2" to 180, "W3" to 90, "W4" to 0)) {
+            val b = room("B", wall)
+            val da = base.freeDoors(a).single()
+            val db = base.freeDoors(b).single()
+            val layout = base.snap(da, db, listOf(a, b))
+            val p = layout.rooms.last()
+            assertEquals(angle, p.rotationDeg)
+            assertEquals(da.center, p.world(db.center))
+            assertEquals(4.0, p.bounds(b.geometry).left, 1e-8)
+            assertEquals(24.0, layout.totalAreaM2, 1e-8)
+            assertEquals(setOf("A", "B"), layout.reachable())
+            assertTrue(layout.freeDoors(a).isEmpty())
+            assertTrue(layout.freeDoors(b).isEmpty())
+        }
+    }
+
+    @Test
+    fun overlapToleranceAndDoorWidth() {
+        val box = Bounds(0.0, 0.0, 4.0, 3.0)
+        assertFalse(box.overlaps(Bounds(3.999, 0.0, 7.0, 3.0)))
+        assertTrue(box.overlaps(Bounds(3.99899, 0.0, 7.0, 3.0)))
+        assertFalse(box.overlaps(Bounds(3.0, 2.999, 7.0, 5.0)))
+        val a = room("A")
+        val b = room("B", width = 0.93)
+        val base = building.emptyLayout().first(a)
+        assertThrows(IllegalArgumentException::class.java) {
+            base.snap(base.freeDoors(a).single(), base.freeDoors(b).single(), listOf(a, b))
+        }
+        val blocked = base.copy(rooms = base.rooms + Placement("C", 4.0))
+        val next = room("B", "W4")
+        assertThrows(IllegalArgumentException::class.java) {
+            blocked.snap(blocked.freeDoors(a).single(), blocked.freeDoors(next).single(),
+                listOf(a, next, room("C")))
+        }
+    }
+
+    @Test
+    fun editorRebuildsWallsAndRejectsOutOfBoundsOpenings() {
+        val r = room("A")
+        val changed = r.edited(5.0, 2.0, listOf(Opening("D1", "W3", 3.0, 0.9)))
+        assertEquals(10.0, changed.geometry.areaM2, 0.0)
+        assertEquals(listOf(5.0, 2.0), changed.geometry.walls[2].from)
+        assertTrue(changed.openings.single().confirmed)
+        assertThrows(IllegalArgumentException::class.java) {
+            r.edited(4.0, 3.0, listOf(Opening("D1", "W4", 2.9, 0.9)))
+        }
+    }
+
+    @Test
+    fun refreshPreservesPendingEditsUntilConfirmed() {
+        val original = room("A").copy(confirmed = false, version = 0)
+        val pending = original.copy(syncStatus = "PENDING_SYNC").edited(5.0, 3.0, original.openings)
+        val local = building.withRoom(pending)
+        assertEquals(local, building.merge(local))
+        val synced = building.withRoom(original).merge(local)
+        assertEquals(pending.copy(syncStatus = "SYNCED"), synced.rooms.single())
+        val published = building.withRoom(room("A"))
+        assertEquals(published, published.merge(synced))
+    }
+
+    private fun metadata() = Metadata("abc", DEMO_BUILDING, "TEST", Dimensions(4.0, 3.0), 60.0,
+        List(8) { Frame(it, "f$it.jpg", if (it == 1) 47.6 else it * 45.0, 0.0) })
+
+    private fun images(): File = folder.newFolder().also { dir ->
+        for (frame in metadata().frames) {
+            File(dir, frame.filename).writeBytes(byteArrayOf(-1, -40, 0, -1, -39))
+        }
+    }
+
+    @Test
+    fun multipartCountsHeadersAndMetadataInLimit() {
+        val dir = images()
+        RandomAccessFile(File(dir, "f0.jpg"), "rw").use { it.setLength(LIMIT - 40) }
+        assertThrows(IllegalArgumentException::class.java) { multipart(metadata(), dir) }
+    }
+
+    @Test
+    fun productionRequiresHttpsAndDemoIsExplicit() {
+        assertThrows(IllegalArgumentException::class.java) {
+            Servers.parse("https://edge.example", "http://localhost:8080", false)
+        }
+        assertEquals("http://localhost:8080",
+            Servers.parse("http://localhost:8000", "http://localhost:8080/", true).cloud)
+    }
+
+    @Test
+    fun wireContractAndRetryUseSameRequestId() {
+        MockWebServer().use { server ->
+            val api = Api(Servers(server.url("/").toString().trimEnd('/'), server.url("/").toString().trimEnd('/')))
+            val dir = images()
+            val proposal = room("A").copy(confirmed = false, version = 0, requestId = "abc")
+            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setBody(json.toJson(proposal)))
+            assertThrows(HttpFailure::class.java) { api.reconstruct("demo-luca", metadata(), dir) }
+            assertEquals(proposal, api.reconstruct("demo-luca", metadata(), dir))
+            repeat(2) {
+                val request = server.takeRequest()
+                assertEquals("/v1/reconstruct", request.path)
+                assertEquals("Bearer demo-luca", request.getHeader("Authorization"))
+                val raw = request.body.readByteArray()
+                val body = raw.toString(Charsets.ISO_8859_1)
+                assertTrue(body.contains("name=\"metadata\""))
+                assertTrue(body.contains("\"request_id\":\"abc\""))
+                assertTrue(body.contains("\"azimuth_deg\":47.6"))
+                assertEquals(8, Regex("name=\"files\"").findAll(body).count())
+                assertEquals(8, Regex("Content-Type: image/jpeg").findAll(body).count())
+                assertTrue(body.contains("ÿØ\u0000ÿÙ"))
+            }
+            server.enqueue(MockResponse().setBody(json.toJson(proposal.copy(confirmed = true, version = 1))))
+            assertTrue(api.confirm("demo-luca", proposal).confirmed)
+            val confirmation = server.takeRequest()
+            assertEquals("/v1/buildings/$DEMO_BUILDING/rooms/A/confirm", confirmation.path)
+            assertTrue(confirmation.body.readUtf8().contains("\"base_version\":0"))
+            server.enqueue(MockResponse().setResponseCode(409))
+            val layout = building.emptyLayout().first(room("A"))
+            val failure = assertThrows(HttpFailure::class.java) { api.save("demo-luca", layout) }
+            assertEquals(409, failure.status)
+            val saving = server.takeRequest()
+            assertEquals("PUT", saving.method)
+            assertEquals("/v1/buildings/$DEMO_BUILDING/layout", saving.path)
+            val body = saving.body.readUtf8()
+            assertTrue(body.contains("\"base_layout_version\":0"))
+            assertTrue(body.contains("\"origin_x_m\":0.0"))
+        }
+    }
+}

@@ -1,20 +1,25 @@
 package it.roomlego
 
 import android.util.AtomicFile
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-class Burst(filesDir: File, val name: String, width: Double, depth: Double) {
+class Burst(
+    filesDir: File,
+    private val buildingId: String,
+    val name: String,
+    width: Double,
+    depth: Double,
+    val synthetic: Boolean = false
+) {
     val id = UUID.randomUUID().toString()
-    private val directory = File(filesDir, "bursts/$id")
-    private val metadata = JSONObject()
-        .put("request_id", id)
-        .put("room_name", name)
-        .put("declared_dimensions_m", JSONObject().put("width", width).put("depth", depth))
-    private val frames = mutableListOf<JSONObject>()
+    val directory = File(filesDir, "bursts/$id")
+    var fov = 60.0
+    private val frames = mutableListOf<Frame>()
+    private val manifest = AtomicFile(File(directory, "metadata.json"))
+    private val dimensions = Dimensions(width, depth)
+    val metadata get() = Metadata(id, buildingId, name, dimensions, fov, frames.toList())
 
     var origin: Pose? = null
         private set
@@ -25,24 +30,23 @@ class Burst(filesDir: File, val name: String, width: Double, depth: Double) {
         return File(directory, "pending.jpg")
     }
 
-    fun save(pending: File, pose: Pose, atCaptureStart: Boolean) {
+    fun save(pending: File, pose: Pose, source: String) {
         val filename = "f$count.jpg"
         val image = File(directory, filename)
         if (pending.length() == 0L || !pending.renameTo(image)) throw IOException()
-        val frame = JSONObject()
-            .put("index", count)
-            .put("filename", filename)
-            .put("target_deg", targetAngle(count))
-            .put("azimuth_deg", pose.relativeTo(origin ?: pose))
-            .put("pitch_deg", pose.pitch)
-            .put("roll_deg", pose.roll)
-            .put("pose_source", if (atCaptureStart) "capture_start" else "tap")
-            .put("bytes", image.length())
-        val manifest = AtomicFile(File(directory, "metadata.json"))
+        val frame = Frame(count, filename, pose.relativeTo(origin ?: pose), pose.pitch)
+        val data = if (count == 0) json.toJsonTree(metadata).asJsonObject
+            else manifest.openRead().use { json.fromJson(it.reader(), com.google.gson.JsonObject::class.java) }
+        data.addProperty("synthetic", synthetic)
+        data.getAsJsonArray("frames").add(json.toJsonTree(frame).asJsonObject.apply {
+            addProperty("target_deg", targetAngle(count))
+            addProperty("roll_deg", pose.roll)
+            addProperty("pose_source", source)
+            addProperty("bytes", image.length())
+        })
         val stream = manifest.startWrite()
         try {
-            metadata.put("frames", JSONArray(frames + frame))
-            stream.write(metadata.toString(2).toByteArray())
+            stream.write(data.toString().toByteArray())
             manifest.finishWrite(stream)
         } catch (error: IOException) {
             manifest.failWrite(stream)

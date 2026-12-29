@@ -1,6 +1,7 @@
 package it.roomlego
 
 import android.Manifest
+import java.io.IOException
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -24,21 +25,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
-import java.io.IOException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.activity.viewModels
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity(), SensorEventListener {
     private val callbacks by lazy { ContextCompat.getMainExecutor(this) }
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
-    private val rotation by lazy { sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) }
+    private val rotation by lazy { sensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+        ?: sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
     private val matrix = FloatArray(9)
     private var sampleTime = 0L
     private var sensorReady by mutableStateOf(false)
     private var pose by mutableStateOf<Pose?>(null)
-    private var burst by mutableStateOf<Burst?>(null)
+    private val model by viewModels<RoomModel>()
+    private val burst get() = model.state.value.burst
     private var capture by mutableStateOf<ImageCapture?>(null)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
@@ -58,27 +59,20 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             scaleType = PreviewView.ScaleType.FIT_CENTER
         }
         setContent {
-            RoomLegoScreen(
-                burst = burst,
-                preview = preview,
-                pose = pose,
-                sensorReady = sensorReady,
-                ready = capture != null,
-                busy = busy,
-                error = error,
-                start = { name, width, depth ->
-                    burst = Burst(filesDir, name, width, depth)
+            val ui by model.state.collectAsStateWithLifecycle()
+            RoomLegoScreen(ui, model, busy) {
+                val session = ui.burst!!
+                DisposableEffect(session) {
                     bindCamera()
-                },
-                retry = ::bindCamera,
-                shoot = ::shoot,
-                reset = {
-                    provider?.unbindAll()
-                    capture = null
-                    error = null
-                    burst = null
+                    onDispose {
+                        provider?.unbindAll()
+                        capture = null
+                        error = null
+                    }
                 }
-            )
+                CaptureScreen(session, preview, pose, sensorReady, capture != null,
+                    busy || ui.busy, error, ::bindCamera, ::shoot)
+            }
         }
     }
 
@@ -129,7 +123,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     .setResolutionSelector(selector)
                     .setJpegQuality(90)
                     .build()
-                camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, photo)
+                val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, photo)
+                burst?.fov = horizontalFov(bound.cameraInfo, photo)
                 capture = photo
             } catch (failure: Exception) {
                 error = "Fotocamera posteriore indisponibile. Riprova."
@@ -165,22 +160,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
 
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    lifecycleScope.launch {
+                    model.capture {
                         try {
-                            withContext(Dispatchers.IO) {
-                                session.save(pending, atStart ?: tap, atStart != null)
-                            }
-                            if (session.count == FRAME_COUNT) {
-                                provider?.unbindAll()
-                                capture = null
-                            }
-                        } catch (failure: IOException) {
-                            pending.delete()
-                            error = "Salvataggio fallito. Controlla lo spazio libero e riprova."
+                            checkPhoto(pending)
+                            session.save(pending, atStart ?: tap, if (atStart != null) "capture_start" else "tap")
                         } finally {
-                            busy = false
+                            pending.delete()
                         }
                     }
+                    busy = false
                 }
 
                 override fun onError(exception: ImageCaptureException) {

@@ -1,0 +1,125 @@
+package it.roomlego
+
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+const val LIMIT = 20L * 1024 * 1024
+const val DEMO_BUILDING = "bldg_casa_demo"
+
+data class Servers(val edge: String, val cloud: String) {
+    companion object {
+        fun parse(edge: String, cloud: String, demo: Boolean): Servers {
+            fun normalize(input: String): String {
+                val url = input.trim().toHttpUrlOrNull()
+                require(url != null && (demo || url.isHttps) && url.encodedPath == "/" &&
+                    url.query == null && url.fragment == null && url.username.isEmpty() &&
+                    url.password.isEmpty()) {
+                    "Inserisci gli indirizzi completi dei server. Per Firebase usa HTTPS."
+                }
+                return url.toString().removeSuffix("/")
+            }
+            return Servers(normalize(edge), normalize(cloud))
+        }
+    }
+}
+
+data class Dimensions(val width: Double, val depth: Double)
+data class Frame(
+    val index: Int,
+    val filename: String,
+    val azimuthDeg: Double,
+    val pitchDeg: Double,
+    val wallHint: String = "W${((azimuthDeg + 45).toInt() / 90) % 4 + 1}"
+)
+data class Metadata(
+    val requestId: String,
+    val buildingId: String,
+    val roomName: String,
+    val declaredDimensionsM: Dimensions,
+    val captureFovDeg: Double,
+    val frames: List<Frame>,
+    val mode: String = "assisted"
+)
+
+fun multipart(metadata: Metadata, folder: File): MultipartBody {
+    require(metadata.frames.size in 6..8) { "Acquisizione incompleta." }
+    val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+        .addFormDataPart("metadata", json.toJson(metadata))
+    for ((index, frame) in metadata.frames.withIndex()) {
+        require(frame.index == index && frame.filename == "f$index.jpg" &&
+            frame.azimuthDeg >= 0 && frame.azimuthDeg < 360) { "Dati dello scatto non validi." }
+        val image = File(folder, frame.filename)
+        require(image.isFile && image.length() > 0) { "Manca la foto ${index + 1}." }
+        body.addFormDataPart("files", frame.filename, image.asRequestBody("image/jpeg".toMediaType()))
+    }
+    return body.build().also {
+        require(it.contentLength() in 1..LIMIT) { "Invio oltre 20 MiB. Ripeti la cattura con foto più piccole." }
+    }
+}
+
+class HttpFailure(val status: Int) : IOException(when (status) {
+    401 -> "Accesso scaduto. Accedi di nuovo."
+    403 -> "Accesso negato per questo edificio."
+    409 -> "Conflitto di versione. Aggiorna dal Cloud prima di riprovare."
+    413 -> "Invio oltre 20 MiB."
+    422 -> "Dati rifiutati. Controlla misure, porte e posizioni."
+    else -> "Il server ha risposto con errore $status."
+})
+
+class Api(private val servers: Servers) {
+    private val client = OkHttpClient.Builder()
+        .followRedirects(false)
+        .retryOnConnectionFailure(false)
+        .callTimeout(125, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .build()
+
+    private fun send(url: String, token: String? = null, method: String = "GET", body: RequestBody? = null): String {
+        val request = Request.Builder().url(url).method(method, body)
+        if (token != null) request.header("Authorization", "Bearer $token")
+        return client.newCall(request.build()).execute().use {
+            if (!it.isSuccessful) throw HttpFailure(it.code)
+            it.body?.string().orEmpty()
+        }
+    }
+
+    fun health(server: String) {
+        send("$server/health")
+    }
+
+    fun buildings(token: String): List<Building> =
+        json.fromJson(send("${servers.cloud}/v1/buildings", token), Buildings::class.java).buildings
+
+    private fun path(id: String) = "${servers.cloud}/v1/buildings/$id"
+
+    fun detail(token: String, id: String): Detail =
+        json.fromJson(send(path(id), token), Detail::class.java)
+
+    fun reconstruct(token: String, metadata: Metadata, folder: File): Floorplan {
+        val body = multipart(metadata, folder)
+        val reply = send("${servers.edge}/v1/reconstruct", token, "POST", body)
+        return json.fromJson(reply, Floorplan::class.java)
+    }
+
+    private fun payload(data: Any) = json.toJson(data).toRequestBody("application/json".toMediaType())
+
+    fun confirm(token: String, room: Floorplan): Floorplan {
+        val url = "${path(room.buildingId)}/rooms/${room.roomId}/confirm"
+        val body = payload(mapOf("base_version" to room.version, "room" to room))
+        return json.fromJson(send(url, token, "POST", body), Floorplan::class.java)
+    }
+
+    fun save(token: String, layout: Layout): Layout {
+        val body = payload(mapOf("base_layout_version" to layout.version, "layout" to layout))
+        return json.fromJson(send("${path(layout.buildingId)}/layout", token, "PUT", body), Layout::class.java)
+    }
+}

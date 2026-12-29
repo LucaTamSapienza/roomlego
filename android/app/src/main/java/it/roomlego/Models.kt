@@ -1,0 +1,190 @@
+package it.roomlego
+
+import com.google.gson.FieldNamingPolicy
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+val json = GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create()
+
+data class Building(val buildingId: String, val name: String, val members: List<String>)
+data class Buildings(val buildings: List<Building>)
+data class Detail(
+    val buildingId: String,
+    val name: String,
+    val members: List<String>,
+    val rooms: List<Floorplan>,
+    val layout: Layout?
+) {
+    fun emptyLayout() = Layout(buildingId, name, members)
+    fun withRoom(room: Floorplan) = copy(
+        rooms = rooms.filterNot { it.requestId == room.requestId } + room
+    )
+}
+
+data class Floorplan(
+    val requestId: String,
+    val roomId: String,
+    val buildingId: String,
+    val roomName: String,
+    val authorUid: String,
+    val geometry: Geometry,
+    val openings: List<Opening>,
+    val confirmed: Boolean = false,
+    val version: Int = 0,
+    val processedOn: String = "edge",
+    val syncStatus: String = "SYNCED",
+    val furniture: List<JsonObject> = emptyList(),
+    val telemetry: JsonObject? = null
+)
+
+data class Wall(val id: String, val from: List<Double>, val to: List<Double>)
+data class Geometry(
+    val widthM: Double,
+    val depthM: Double,
+    val ceilingHeightM: Double = 2.8,
+    val estimationMode: String = "assisted",
+    val areaM2: Double = widthM * depthM,
+    val walls: List<Wall> = rectangle(widthM, depthM)
+) {
+    fun length(wall: String) = if (wall == "W1" || wall == "W3") widthM else depthM
+}
+
+fun rectangle(w: Double, d: Double): List<Wall> {
+    val corners = listOf(listOf(0.0, 0.0), listOf(w, 0.0), listOf(w, d), listOf(0.0, d))
+    return corners.indices.map { Wall("W${it + 1}", corners[it], corners[(it + 1) % 4]) }
+}
+
+data class Opening(
+    val id: String,
+    val wallId: String,
+    val offsetM: Double,
+    val widthM: Double,
+    val type: String = "door",
+    val confidence: Double = 1.0,
+    val confirmed: Boolean = false
+)
+
+fun Floorplan.edited(width: Double, depth: Double, apertures: List<Opening>): Floorplan {
+    require(width > 0 && depth > 0 && (width * depth).isFinite()) { "Controlla le dimensioni." }
+    val shape = Geometry(width, depth, geometry.ceilingHeightM, geometry.estimationMode)
+    for (opening in apertures) {
+        val half = opening.widthM / 2
+        require(half > 0 && opening.offsetM + 1e-9 >= half &&
+            opening.offsetM + half <= shape.length(opening.wallId) + 1e-9) {
+            "${opening.id} esce dalla parete. Controlla centro e larghezza."
+        }
+        require(apertures.none {
+            it.id != opening.id && it.wallId == opening.wallId &&
+                abs(it.offsetM - opening.offsetM) < (it.widthM + opening.widthM) / 2 - 1e-9
+        }) { "Due aperture si sovrappongono sulla parete ${opening.wallId}." }
+    }
+    return copy(geometry = shape, openings = apertures.map { it.copy(confirmed = true) })
+}
+
+data class Layout(
+    val buildingId: String,
+    val name: String,
+    val members: List<String>,
+    val version: Int = 0,
+    val rooms: List<Placement> = emptyList(),
+    val connections: List<Link> = emptyList(),
+    val totalAreaM2: Double = 0.0
+)
+
+data class Link(val fromRoomId: String, val fromDoorId: String, val toRoomId: String, val toDoorId: String)
+
+data class Point(val x: Double, val y: Double) {
+    operator fun plus(other: Point) = Point(x + other.x, y + other.y)
+    operator fun minus(other: Point) = Point(x - other.x, y - other.y)
+    fun rotate(degrees: Int) = when (degrees) {
+        0 -> this
+        90 -> Point(-y, x)
+        180 -> Point(-x, -y)
+        270 -> Point(y, -x)
+        else -> error("Rotazione non valida")
+    }
+}
+
+data class Placement(
+    val roomId: String,
+    val originXM: Double = 0.0,
+    val originYM: Double = 0.0,
+    val rotationDeg: Int = 0
+) {
+    fun world(point: Point) = Point(originXM, originYM) + point.rotate(rotationDeg)
+    fun bounds(g: Geometry): Bounds {
+        val a = world(Point(0.0, 0.0))
+        val b = world(Point(g.widthM, g.depthM))
+        return Bounds(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y))
+    }
+}
+
+data class Bounds(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    fun overlaps(b: Bounds) =
+        min(right, b.right) - max(left, b.left) > 0.001 + 1e-10 &&
+            min(bottom, b.bottom) - max(top, b.top) > 0.001 + 1e-10
+}
+
+fun Geometry.onWall(wall: String, offset: Double) = when (wall) {
+    "W1" -> Point(offset, 0.0)
+    "W2" -> Point(widthM, offset)
+    "W3" -> Point(widthM - offset, depthM)
+    "W4" -> Point(0.0, depthM - offset)
+    else -> error("Parete sconosciuta")
+}
+
+data class Door(val room: Floorplan, val opening: Opening) {
+    val center get() = room.geometry.onWall(opening.wallId, opening.offsetM)
+    val direction get() = (opening.wallId.last().digitToInt() - 1) * 90
+}
+
+fun Layout.freeDoors(room: Floorplan) = room.openings.filter { door ->
+    door.type == "door" && door.confirmed && connections.none {
+        (it.fromRoomId == room.roomId && it.fromDoorId == door.id) ||
+            (it.toRoomId == room.roomId && it.toDoorId == door.id)
+    }
+}.map { Door(room, it) }
+
+fun Layout.first(room: Floorplan): Layout {
+    require(rooms.isEmpty() && room.confirmed)
+    return copy(rooms = listOf(Placement(room.roomId)), totalAreaM2 = room.geometry.areaM2)
+}
+
+fun Layout.snap(a: Door, b: Door, plans: List<Floorplan>): Layout {
+    require(a.room.confirmed && b.room.confirmed && a in freeDoors(a.room) && b in freeDoors(b.room)) {
+        "Seleziona due porte confermate e libere."
+    }
+    val anchor = rooms.single { it.roomId == a.room.roomId }
+    require(rooms.none { it.roomId == b.room.roomId }) { "Stanza già inserita." }
+    require(abs(a.opening.widthM - b.opening.widthM) <= 0.02 + 1e-9) {
+        "Le larghezze delle porte differiscono di oltre 2 cm."
+    }
+    val angle = (anchor.rotationDeg + a.direction + 180 - b.direction + 360) % 360
+    val origin = anchor.world(a.center) - b.center.rotate(angle)
+    val next = Placement(b.room.roomId, origin.x, origin.y, angle)
+    val footprint = next.bounds(b.room.geometry)
+    require(rooms.none { placed ->
+        footprint.overlaps(placed.bounds(plans.single { it.roomId == placed.roomId }.geometry))
+    }) { "Le stanze si sovrappongono. Scegli un’altra porta." }
+    val link = Link(a.room.roomId, a.opening.id, b.room.roomId, b.opening.id)
+    return copy(rooms = rooms + next, connections = connections + link,
+        totalAreaM2 = totalAreaM2 + b.room.geometry.areaM2)
+}
+
+fun Layout.reachable(): Set<String> {
+    val seen = mutableSetOf<String>()
+    val pending = ArrayDeque<String>()
+    rooms.firstOrNull()?.let { pending.add(it.roomId) }
+    while (pending.isNotEmpty()) {
+        val id = pending.removeFirst()
+        if (!seen.add(id)) continue
+        for (link in connections) {
+            if (link.fromRoomId == id) pending.add(link.toRoomId)
+            if (link.toRoomId == id) pending.add(link.fromRoomId)
+        }
+    }
+    return seen
+}

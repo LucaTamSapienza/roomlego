@@ -1,0 +1,268 @@
+package it.roomlego
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.Room
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+
+enum class Page { HOME, SETTINGS, BUILDING, NEW, CAPTURE, EDIT, LAYOUT }
+
+data class Ui(
+    val uid: String,
+    val demo: Boolean,
+    val servers: Servers,
+    val page: Page = Page.HOME,
+    val buildings: List<Building> = emptyList(),
+    val detail: Detail? = null,
+    val drafts: List<Draft> = emptyList(),
+    val selected: String? = null,
+    val layout: Layout? = null,
+    val burst: Burst? = null,
+    val busy: Boolean = false,
+    val message: String? = null,
+    val conflict: Boolean = false
+) {
+    val scope get() = "${if (demo) "demo" else "firebase"}:$uid:${servers.cloud}"
+    val room get() = detail?.rooms?.find { it.requestId == selected }
+}
+
+class RoomModel(private val app: Application) : AndroidViewModel(app) {
+    private val storage = Room.databaseBuilder(app, LocalDb::class.java, "roomlego.db").build().store()
+    private val prefs = app.getSharedPreferences("roomlego", 0)
+    private val auth = FirebaseApp.getApps(app).firstOrNull()?.let { FirebaseAuth.getInstance(it) }
+    val firebaseReady get() = auth != null
+    private val initial = if (BuildConfig.DEBUG) {
+        Servers("http://127.0.0.1:8000", "http://127.0.0.1:8080")
+    } else Servers("", "")
+    private val demoUid = prefs.getString("demo", null)?.takeIf { it in demoUsers }
+    private val flow = MutableStateFlow(Ui(
+        demoUid ?: auth?.currentUser?.uid.orEmpty(), demoUid != null,
+        Servers(prefs.getString("edge", initial.edge)!!, prefs.getString("cloud", initial.cloud)!!)
+    ))
+    val state = flow.asStateFlow()
+    private val ui get() = flow.value
+
+    init {
+        if (ui.uid.isNotEmpty()) runTask { loadHome() }
+    }
+
+    private fun update(next: Ui) {
+        flow.value = next
+    }
+
+    private fun runTask(action: suspend () -> Unit) {
+        if (ui.busy) return
+        update(ui.copy(busy = true, message = null))
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                val message = when (error) {
+                    is HttpFailure, is IllegalArgumentException -> error.message
+                    is IOException -> "Connessione o file indisponibile. Riprova."
+                    else -> "Operazione fallita. Controlla accesso e configurazione."
+                }
+                update(ui.copy(message = message, conflict = (error as? HttpFailure)?.status == 409))
+            } finally {
+                update(ui.copy(busy = false))
+            }
+        }
+    }
+
+    private suspend fun token(): String {
+        if (ui.demo && ui.uid in demoUsers) return "demo-${ui.uid}"
+        val user = auth?.currentUser
+        require(user != null && user.uid == ui.uid) { "Accedi di nuovo." }
+        return user.getIdToken(false).await().token ?: error("Token assente")
+    }
+
+    private fun api() = Api(Servers.parse(ui.servers.edge, ui.servers.cloud, ui.demo))
+
+    private suspend fun loadHome() {
+        val cached = storage.read(ui.scope, "buildings")
+        val list = cached?.let { json.fromJson(it, Buildings::class.java).buildings }.orEmpty()
+        val buildings = if (list.isEmpty() && ui.demo && ui.uid != "outsider") {
+            listOf(Building(DEMO_BUILDING, "Casa demo", listOf("luca", "giovanni")))
+        } else list
+        update(ui.copy(buildings = buildings))
+    }
+
+    fun loginDemo(uid: String) = runTask {
+        require(uid in demoUsers)
+        auth?.signOut()
+        prefs.edit().putString("demo", uid).apply()
+        update(Ui(uid, true, ui.servers, busy = true))
+        loadHome()
+    }
+
+    fun login(email: String, password: String) = runTask {
+        val firebase = requireNotNull(auth) { "Firebase non configurato." }
+        val user = firebase.signInWithEmailAndPassword(email.trim(), password).await().user!!
+        prefs.edit().remove("demo").apply()
+        update(Ui(user.uid, false, ui.servers, busy = true))
+        loadHome()
+    }
+
+    fun logout() {
+        if (ui.busy) return
+        auth?.signOut()
+        prefs.edit().remove("demo").apply()
+        update(Ui("", false, ui.servers))
+    }
+
+    fun configure(edge: String, cloud: String) = runTask {
+        val servers = Servers.parse(edge, cloud, ui.demo)
+        prefs.edit().putString("edge", servers.edge).putString("cloud", servers.cloud).apply()
+        update(Ui(ui.uid, ui.demo, servers, busy = true))
+        if (ui.uid.isNotEmpty()) loadHome()
+    }
+
+    fun checkServers() = runTask {
+        val api = api()
+        val status = withContext(Dispatchers.IO) {
+            listOf("Edge" to ui.servers.edge, "Cloud" to ui.servers.cloud).joinToString(" · ") { (name, url) ->
+                val ready = runCatching { api.health(url) }.isSuccess
+                "$name ${if (ready) "online" else "irraggiungibile"}"
+            }
+        }
+        update(ui.copy(message = status))
+    }
+
+    fun refresh() = runTask {
+        val api = api()
+        val token = token()
+        val detail = ui.detail
+        if (detail == null) {
+            val buildings = withContext(Dispatchers.IO) { api.buildings(token) }
+            storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(buildings))))
+            update(ui.copy(buildings = buildings, message = "Edifici aggiornati."))
+        } else {
+            val remote = withContext(Dispatchers.IO) { api.detail(token, detail.buildingId) }
+            require(remote.buildingId == detail.buildingId && ui.uid in remote.members) { "Accesso negato." }
+            saveDetail(remote.merge(detail))
+            update(ui.copy(page = Page.BUILDING, layout = null, selected = null, conflict = false,
+                message = "Stanze e planimetria aggiornate."))
+        }
+    }
+
+    private fun snapshot(detail: Detail) = Snapshot(ui.scope, "building:${detail.buildingId}", json.toJson(detail))
+
+    private suspend fun saveDetail(detail: Detail) {
+        storage.write(snapshot(detail))
+        update(ui.copy(detail = detail))
+    }
+
+    fun open(building: Building) = runTask {
+        val cached = storage.read(ui.scope, "building:${building.buildingId}")
+        val detail = cached?.let { json.fromJson(it, Detail::class.java) }
+            ?: Detail(building.buildingId, building.name, building.members, emptyList(), null)
+        update(ui.copy(page = Page.BUILDING, detail = detail, drafts = storage.drafts(ui.scope, building.buildingId)))
+    }
+
+    fun go(page: Page) {
+        if (ui.busy) return
+        val detail = ui.detail
+        update(ui.copy(page = page, message = null, conflict = false, burst = null, selected = null,
+            detail = if (page == Page.HOME) null else detail,
+            layout = if (page == Page.LAYOUT) detail?.layout ?: detail?.emptyLayout() else null))
+    }
+
+    fun edit(room: Floorplan) {
+        if (!ui.busy) update(ui.copy(page = Page.EDIT, selected = room.requestId, message = null))
+    }
+
+    fun start(name: String, width: Double, depth: Double, synthetic: Boolean) = runTask {
+        require(!synthetic || (BuildConfig.DEBUG && ui.demo))
+        val burst = Burst(app.filesDir, ui.detail!!.buildingId, name, width, depth, synthetic)
+        if (synthetic) {
+            withContext(Dispatchers.IO) { generateTestBurst(burst) }
+            retain(burst)
+        } else update(ui.copy(page = Page.CAPTURE, burst = burst))
+    }
+
+    fun capture(action: (Burst) -> Unit) = runTask {
+        val burst = ui.burst ?: return@runTask
+        withContext(Dispatchers.IO) { action(burst) }
+        retain(burst)
+    }
+
+    private suspend fun retain(burst: Burst) {
+        val draft = Draft(ui.scope, burst.id, burst.metadata.buildingId, burst.name,
+            json.toJson(burst.metadata), burst.count, burst.synthetic)
+        storage.retain(draft)
+        val drafts = ui.drafts.filterNot { it.requestId == draft.requestId } + draft
+        update(if (burst.count == FRAME_COUNT) {
+            ui.copy(page = Page.BUILDING, burst = null, drafts = drafts, message = "8 foto salvate. Invia all’Edge quando vuoi.")
+        } else ui.copy(drafts = drafts))
+    }
+
+    private fun folder(draft: Draft) = File(app.filesDir, "bursts/${draft.requestId}")
+
+    fun discard(draft: Draft) = runTask {
+        withContext(Dispatchers.IO) { check(folder(draft).deleteRecursively()) }
+        storage.remove(ui.scope, draft.requestId)
+        update(ui.copy(drafts = ui.drafts - draft))
+    }
+
+    fun upload(draft: Draft) = runTask {
+        require(draft.count == FRAME_COUNT && draft.scope == ui.scope)
+        val metadata = json.fromJson(draft.manifest, Metadata::class.java)
+        val api = api()
+        val token = token()
+        val room = withContext(Dispatchers.IO) { api.reconstruct(token, metadata, folder(draft)) }
+        require(room.requestId == draft.requestId && room.buildingId == ui.detail!!.buildingId &&
+            room.authorUid == ui.uid && room.syncStatus in setOf("SYNCED", "PENDING_SYNC") &&
+            room.roomId.isNotBlank() && room.roomName.isNotBlank() && !room.confirmed && room.version == 0 &&
+            room.geometry.widthM > 0 && room.geometry.depthM > 0 &&
+            room.openings.all { it.wallId in setOf("W1", "W2", "W3", "W4") }) {
+            "Risposta dell’Edge incoerente. Bozza conservata."
+        }
+        val detail = ui.detail!!.withRoom(room)
+        storage.received(snapshot(detail), draft.requestId)
+        update(ui.copy(detail = detail, drafts = ui.drafts - draft, page = Page.EDIT, selected = room.requestId))
+        val removed = withContext(Dispatchers.IO) { folder(draft).deleteRecursively() }
+        if (!removed) update(ui.copy(message = "Pianta ricevuta. Alcuni file locali sono rimasti sul dispositivo."))
+    }
+
+    fun saveRoom(room: Floorplan, publish: Boolean) = runTask {
+        require(room.authorUid == ui.uid && !room.confirmed)
+        saveDetail(ui.detail!!.withRoom(room))
+        if (publish) {
+            require(room.syncStatus == "SYNCED") { "Aggiorna dopo la sincronizzazione dell’Edge." }
+            val api = api()
+            val token = token()
+            val saved = withContext(Dispatchers.IO) { api.confirm(token, room) }
+            require(saved.confirmed && saved.version == 1 && saved.requestId == room.requestId)
+            saveDetail(ui.detail!!.withRoom(saved))
+        }
+        update(ui.copy(page = Page.BUILDING, selected = null,
+            message = if (publish) "Stanza pubblicata · v1" else "Modifiche salvate sul dispositivo."))
+    }
+
+    fun changeLayout(layout: Layout) {
+        if (!ui.busy) update(ui.copy(layout = layout, message = null))
+    }
+
+    fun saveLayout() = runTask {
+        val layout = ui.layout!!
+        val api = api()
+        val token = token()
+        val saved = withContext(Dispatchers.IO) { api.save(token, layout) }
+        require(saved.version == layout.version + 1 && saved.buildingId == layout.buildingId)
+        saveDetail(ui.detail!!.copy(layout = saved))
+        update(ui.copy(layout = saved, message = "Planimetria salvata · v${saved.version}"))
+    }
+}

@@ -22,11 +22,12 @@ class BenchmarkTest {
         val temp = File(original, "reduced")
         for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(4096))
         MockWebServer().use { server ->
+            val calls = java.util.concurrent.atomic.AtomicInteger()
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val raw = request.body.clone().readUtf8()
                     val id = raw.substringAfter("\"request_id\":\"").substringBefore('"')
-                    val mode = if (request.sequenceNumber == 0) "edge" else "cloud"
+                    val mode = if (calls.getAndIncrement() == 0) "edge" else "cloud"
                     val reply = """{"request_id":"$id","processed_on":"$mode","telemetry":{
                         "input_bytes":${request.bodySize},"cloud_json_bytes":0,"server_decode_ms":1.1,
                         "server_inference_ms":23.3,"server_fusion_ms":0.1,"server_cloud_sync_ms":0}}"""
@@ -51,6 +52,7 @@ class BenchmarkTest {
             assertTrue(rows.last().sent!! < rows.first().sent!!)
             for (row in rows) {
                 val request = server.takeRequest()
+                assertEquals(0, request.sequenceNumber)
                 assertEquals("/v1/reconstruct", request.path)
                 assertEquals("1", request.getHeader("X-RoomLego-Benchmark"))
                 assertEquals("Bearer demo-luca", request.getHeader("Authorization"))
@@ -66,6 +68,38 @@ class BenchmarkTest {
                 assertFalse(row.csv().contains("demo-luca"))
                 assertEquals(if (row.target == Target.EDGE) 0L else row.sent!! + row.received!!, row.wanBytes)
             }
+        }
+    }
+
+    @Test
+    fun benchmarkReportsOneFailurePerRunEvenWithImmediateRetryHeader() {
+        val original = folder.newFolder()
+        for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(128))
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+            server.enqueue(MockResponse().setResponseCode(500))
+            val host = server.url("/").toString().trimEnd('/')
+            val servers = Servers(host, host, host)
+            val row = runBenchmark(Api(servers), servers, "demo-luca", source, original,
+                File(original, "temp"), true, Target.EDGE, 1) { _, _ -> error("resize") }
+            assertEquals("503", row.status)
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun multipartAcceptsExactlyTwentyMiBIncludingHeaders() {
+        val original = folder.newFolder()
+        for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(1))
+        val first = File(original, "f0.jpg")
+        java.io.RandomAccessFile(first, "rw").use { file ->
+            // Keep the number of digits in this part's Content-Length constant.
+            file.setLength(LIMIT - 65536)
+            val total = multipart(source, original).contentLength()
+            file.setLength(file.length() + LIMIT - total)
+            assertEquals(LIMIT, multipart(source, original).contentLength())
+            file.setLength(file.length() + 1)
+            assertThrows(IllegalArgumentException::class.java) { multipart(source, original) }
         }
     }
 

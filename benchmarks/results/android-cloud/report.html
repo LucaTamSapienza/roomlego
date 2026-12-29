@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoomLego · Benchmark</title><style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f4;color:#142e38;font:16px/1.55 system-ui,sans-serif}
+main,header>div{max-width:1120px;padding:0 4vw;margin:auto}
+header{background:#102e38;color:white;padding:3rem 0 2.5rem}
+header p{color:#c3dfda}
+h1,h2,h3,p{margin:0 0 .7rem}
+h1{font-size:clamp(2rem,4vw,3.8rem);letter-spacing:-.05em;line-height:1.1}
+h2{font-size:1.6rem;letter-spacing:-.035em}
+h3{font-size:1.1rem;margin-top:1.4rem}
+small{font-size:.85rem;letter-spacing:.09em;color:#95e6ce;font-weight:bold}
+section{margin:1.6rem 0;background:white;border-radius:16px;padding:clamp(1rem,3vw,2rem);border:1px solid #dbe3e1}
+p,li{max-width:78ch}
+.note,caption{color:#506467;font-size:.92rem}
+.stats{display:flex;flex-wrap:wrap;gap:1.3rem 3rem;margin-top:1.8rem}
+.stats span{font-size:.9rem;color:#c3dfda}
+.stats strong{display:block;color:white;font-size:1.85rem;line-height:1.25}
+.scroll{overflow:auto;margin:.8rem 0}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;white-space:nowrap;border-bottom:1px solid #e0e7e5;padding:.6rem .5rem}
+th{color:#38525b;background:#eff4f3;font-weight:600}
+td:first-child,th:first-child{text-align:left}
+caption{text-align:left;margin-bottom:.5rem}
+.ok{color:#007667}.warn{color:#9e401e}
+svg{display:block;width:100%;min-width:560px;height:auto;font-size:14px;fill:#27424a}
+summary{cursor:pointer;color:#006458;font-weight:600}
+ul{padding-left:1.3rem}li{margin:.5rem 0}
+@media print{body{background:white;font-size:11pt}header,header p,.stats span,.stats strong,small{color:black;background:white}
+section{border:0;padding:0}table{font-size:8pt}th,td{padding:3px}tr,svg{break-inside:avoid}
+details>div{display:block!important}main,header>div{padding:0}}
+</style></head>
+<body><header><div><small>ROOMLEGO / BENCHMARK LAB</small>
+<h1>Ricostruzione delle stanze</h1>
+<p>Dalla preparazione del burst alla prima proposta, prima delle correzioni manuali.</p>
+<div class="stats"><span><strong>15</strong>Prove uniche</span>
+<span><strong>15/15</strong>HTTP 200 · 100.0%</span>
+<span><strong>0</strong>Errori</span>
+<span><strong>0/15</strong>Successi annotati</span></div></div></header>
+<main><section><h2>Prove esplorative</h2>
+    <p>Griglia incompleta o incoerente. Il disegno prevede 3 stanze × 2 reti × 5 serie × 3 target.</p>
+    <div class="scroll"><table><thead><tr><th>Controllo</th><th>Esito</th><th>Riscontro</th></tr></thead><tbody><tr><td>Burst distinti</td><td>Da verificare</td><td>1 / 3</td></tr><tr><td>Reti</td><td>Da verificare</td><td>1 / 2 · 0 etichette discordanti</td></tr><tr><td>ID prova univoci</td><td>Da verificare</td><td>15 / 90 · 0 copie escluse</td></tr><tr><td>Griglia</td><td>Da verificare</td><td>15 celle vuote · 0 prove in eccesso · 0 fuori schema</td></tr><tr><td>Coerenza dei burst</td><td>OK</td><td>Impronte su 0/15 prove · confronto per ID</td></tr><tr><td>Stanze reali</td><td>Da verificare</td><td>0 / 15 prove dichiarate reali</td></tr><tr><td>Ambiente</td><td>OK</td><td>Cloud Run dichiarato</td></tr><tr><td>Backend</td><td>OK</td><td>1 backend segnalati</td></tr><tr><td>Resize sul telefono</td><td>OK</td><td>phone</td></tr></tbody></table></div>
+    <details open><summary>Copertura per serie</summary><div class="scroll"><table><caption>Numero di prove per serie, nell’ordine Edge · Cloud HD · Cloud ridotto. Atteso 1 · 1 · 1.</caption><thead><tr><th>Burst / rete</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead><tbody><tr><td>1 / assente</td><td>0 · 0 · 0</td><td>0 · 0 · 0</td><td>0 · 0 · 0</td><td>0 · 0 · 0</td><td>0 · 0 · 0</td></tr><tr><td>1 / 1</td><td>1 · 1 · 1</td><td>1 · 1 · 1</td><td>1 · 1 · 1</td><td>1 · 1 · 1</td><td>1 · 1 · 1</td></tr></tbody></table></div></details>
+    <p class="note">Una prova fallita occupa la sua cella. Il burst identifica la serie di immagini.
+    Le impronte disponibili confrontano originali e pose. Per i CSV storici e Android il riscontro si ferma agli ID.
+    Verificare a parte le stanze misurate, la stanza difficile, i pesi, le soglie, la rete e gli endpoint effettivi.</p></section>
+<section><h2>Come leggere i risultati</h2>
+<p>I punti rappresentano singole richieste riuscite. La tacca indica la mediana. La scala varia per gruppo.
+IQR indica la distanza tra primo e terzo quartile. Tra parentesi compare la copertura parziale. — indica un dato assente o una statistica indefinita.</p>
+<p>Il confronto usa la mediana delle differenze per ripetizione, sullo stesso burst, rete, client e backend.
+Un valore negativo indica un risparmio rispetto a Cloud HD. I confronti includono le prime inferenze, segnalate nella tabella.
+La prima inferenza del processo e l’avvio dell’istanza richiedono misure distinte.</p>
+<p>Il totale comprende la preparazione, la trasmissione e la lettura della proposta. La scrittura misura il lato client.
+I corpi Cloud sono byte applicativi, anche per i percorsi simulati. Traffico WAN effettivo e conferma di salvataggio richiedono prove separate.</p>
+<p>Precision e recall derivano dai conteggi per classe sulle proposte annotate. Il MAE è l’errore assoluto medio del centro lungo la parete,
+sui soli abbinamenti entro 30 cm. Le quote inserite a mano sono input. Le ripetizioni misurano la stessa scena.</p></section>
+<section><h2>Burst 1 · Rete 1</h2><p class="note">Android · sintetico · Cloud Run dichiarato · yolo</p>
+    <div class="scroll"><svg viewBox="0 0 820 176" role="img" aria-label="Tempo totale in millisecondi per prova e mediana"><path d="M170 8 V144" stroke="#dce5e4"/><text x="170" y="166" text-anchor="middle">0</text><path d="M315 8 V144" stroke="#dce5e4"/><text x="315" y="166" text-anchor="middle">1007</text><path d="M460 8 V144" stroke="#dce5e4"/><text x="460" y="166" text-anchor="middle">2014</text><path d="M605 8 V144" stroke="#dce5e4"/><text x="605" y="166" text-anchor="middle">3021</text><path d="M750 8 V144" stroke="#dce5e4"/><text x="750" y="166" text-anchor="middle">4028</text><text x="784" y="166">ms</text><text x="0" y="29">Edge</text><circle cx="362.71" cy="16" r="4" fill="#00796c" opacity=".72"><title>1338.3 ms</title></circle><circle cx="283.63" cy="20" r="4" fill="#00796c" opacity=".72"><title>789.2 ms</title></circle><circle cx="282.83" cy="24" r="4" fill="#00796c" opacity=".72"><title>783.6 ms</title></circle><circle cx="282.58" cy="28" r="4" fill="#00796c" opacity=".72"><title>781.9 ms</title></circle><circle cx="278.32" cy="32" r="4" fill="#00796c" opacity=".72"><title>752.3 ms</title></circle><path d="M282.83 9 v30" stroke="#00796c" stroke-width="3"/><text x="0" y="71">Cloud HD</text><circle cx="749.75" cy="58" r="4" fill="#405bb2" opacity=".72"><title>4026.2 ms</title></circle><circle cx="648.60" cy="62" r="4" fill="#405bb2" opacity=".72"><title>3323.8 ms</title></circle><circle cx="736.54" cy="66" r="4" fill="#405bb2" opacity=".72"><title>3934.5 ms</title></circle><circle cx="682.14" cy="70" r="4" fill="#405bb2" opacity=".72"><title>3556.7 ms</title></circle><circle cx="714.41" cy="74" r="4" fill="#405bb2" opacity=".72"><title>3780.8 ms</title></circle><path d="M714.41 51 v30" stroke="#405bb2" stroke-width="3"/><text x="0" y="113">Cloud ridotto</text><circle cx="613.22" cy="100" r="4" fill="#ac512b" opacity=".72"><title>3078.1 ms</title></circle><circle cx="685.94" cy="104" r="4" fill="#ac512b" opacity=".72"><title>3583.1 ms</title></circle><circle cx="565.52" cy="108" r="4" fill="#ac512b" opacity=".72"><title>2746.8 ms</title></circle><circle cx="659.67" cy="112" r="4" fill="#ac512b" opacity=".72"><title>3400.7 ms</title></circle><circle cx="624.20" cy="116" r="4" fill="#ac512b" opacity=".72"><title>3154.4 ms</title></circle><path d="M624.20 93 v30" stroke="#ac512b" stroke-width="3"/></svg></div><div class="scroll"><table><caption>Tempi mediani in ms e dispersione del totale.</caption><thead><tr><th>Target</th><th>HTTP 200</th><th>Errori</th><th>Prime</th><th>Totale</th><th>IQR</th><th>Resize</th><th>Scrittura</th><th>Decodifica</th><th>Inferenza</th><th>Fusione</th></tr></thead><tbody><tr><td>Cloud HD</td><td>5/5</td><td>—</td><td>0</td><td>3780.8</td><td>377.8</td><td>0.0</td><td>29.0</td><td>137.9</td><td>2402.8</td><td>0.1</td></tr><tr><td>Cloud ridotto</td><td>5/5</td><td>—</td><td>0</td><td>3154.4</td><td>322.6</td><td>89.3</td><td>19.9</td><td>37.6</td><td>2245.4</td><td>0.1</td></tr><tr><td>Edge</td><td>5/5</td><td>—</td><td>0</td><td>783.6</td><td>7.3</td><td>0.0</td><td>6.5</td><td>36.6</td><td>504.4</td><td>0.0</td></tr></tbody></table></div><div class="scroll"><table><caption>Mediane in byte per richiesta.</caption><thead><tr><th>Target</th><th>Inviati</th><th>Ricevuti</th><th>Corpi Cloud</th></tr></thead><tbody><tr><td>Cloud HD</td><td>397798</td><td>796</td><td>398594</td></tr><tr><td>Cloud ridotto</td><td>213610</td><td>795</td><td>214405</td></tr><tr><td>Edge</td><td>397798</td><td>793</td><td>0</td></tr></tbody></table></div>
+    <h3>Confronto per serie</h3><ul><li><strong>Edge</strong> rispetto a Cloud HD · -2774.9 ms (5 coppie) · più veloce in 5/5 serie · +0 B inviati (5 coppie)</li><li><strong>Cloud ridotto</strong> rispetto a Cloud HD · -626.4 ms (5 coppie) · più veloce in 4/5 serie · -184188 B inviati (5 coppie)</li></ul>
+    <h3>Accuratezza prima dell’editing</h3><p>Nessun conteggio per classe disponibile.</p></section></main></body></html>

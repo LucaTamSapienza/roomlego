@@ -324,8 +324,12 @@ porta 8001 serve solo per il laboratorio.
    della modalità, dell’utente e dell’URL Cloud correnti. Per identificare le condizioni
    di rete e il deployment, esporta e annota il contesto di ogni sessione.
 
+Ogni misura apre una nuova connessione per includere lo stesso tipo di costo
+in tutti e tre i percorsi. Un invio fallito resta nel CSV senza ritrasmissione
+automatica. [Esempio su Cloud Run](../benchmarks/results/android-cloud/README.md).
+
 Ogni richiesta usa `POST /v1/reconstruct`, header `X-RoomLego-Benchmark: 1`,
-multipart inferiore a 20 MiB e un nuovo UUID `run_id` come `request_id`. Il
+multipart fino a 20 MiB e un nuovo UUID `run_id` come `request_id`. Il
 `burst_id` resta fisso. Vision restituisce la pianta senza pubblicarla. Il client
 verifica ID, modalità, dimensione del corpo e assenza di JSON inviato al Cloud.
 Il CSV distingue i dati sintetici con `synthetic=true`. Contiene stato HTTP o

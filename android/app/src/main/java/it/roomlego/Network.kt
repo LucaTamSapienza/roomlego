@@ -63,7 +63,7 @@ fun multipart(metadata: Metadata, folder: File): MultipartBody {
         body.addFormDataPart("files", frame.filename, image.asRequestBody("image/jpeg".toMediaType()))
     }
     return body.build().also {
-        require(it.contentLength() in 1 until LIMIT) { "Invio di almeno 20 MiB. Ripeti la cattura con foto più piccole." }
+        require(it.contentLength() in 1L..LIMIT) { "Invio oltre 20 MiB. Ripeti la cattura con foto più piccole." }
     }
 }
 
@@ -78,12 +78,18 @@ class HttpFailure(val status: Int) : IOException(when (status) {
 })
 
 class Api(private val servers: Servers) {
-    internal val client = OkHttpClient.Builder()
+    private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .retryOnConnectionFailure(false)
         .callTimeout(125, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
+
+    // A series alternates hosts. The LAN server may retire its idle socket
+    // while Android is talking to Cloud Run. Start every measurement equally.
+    internal val benchmarkClient by lazy {
+        client.newBuilder().connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
+    }
 
     private fun send(url: String, token: String? = null, method: String = "GET", body: RequestBody? = null): String {
         val request = Request.Builder().url(url).method(method, body)

@@ -1,5 +1,7 @@
 # Replay RoomLego
 
+[Android e Cloud Run](results/android-cloud/README.md) riporta i due test da 15 richieste su JPEG sintetici con il Mac come Edge e la Vision di Milano in HTTPS.
+
 [Prova locale con YOLO sui due panorami pubblici](results/local/README.md) con 30 richieste su loopback, dati originali e grafico riproducibile.
 
 [Benchmark Lab su Huawei](results/huawei-local/README.md) con 15 richieste su USB, un burst sintetico e resize sul telefono. Entrambi i percorsi usano container locali sul Mac.

@@ -14,6 +14,7 @@ private fun elapsed(start: Long) = (System.nanoTime() - start) / 1_000_000.0
 
 private class TimedBody(private val body: RequestBody) : RequestBody() {
     var writeMs: Double? = null
+    override fun isOneShot() = true
     override fun contentType() = body.contentType()
     override fun contentLength() = body.contentLength()
     override fun writeTo(sink: BufferedSink) {
@@ -88,7 +89,7 @@ fun runBenchmark(
             .header("Authorization", "Bearer $token")
             .header("X-RoomLego-Benchmark", "1")
             .post(body).build()
-        api.client.newCall(request).execute().use { reply ->
+        api.benchmarkClient.newCall(request).execute().use { reply ->
             val bytes = reply.body!!.bytes()
             result = result.copy(received = bytes.size, status = reply.code.toString())
             if (reply.isSuccessful) {

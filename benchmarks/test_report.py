@@ -49,8 +49,7 @@ class ReportTests(unittest.TestCase):
             text = report([("Android", "hotspot", "export.csv")])
         self.assertIn("Android · sintetico · hotspot · yolo", text)
         self.assertIn("Android · reale · hotspot · yolo", text)
-        self.assertIn("| edge | Tutte | 2 | 1 | — | 100.0 | — | — |", text)
-        self.assertIn("| edge | Tutte | 1 | 1 | — | — | — |", text)
+        self.assertIn("| edge | Tutte | 3 | 2 | — | 100.0 | — | — |", text)
 
     def test_replay_quality_and_missing_metrics(self):
         data = io.StringIO(
@@ -62,8 +61,10 @@ class ReportTests(unittest.TestCase):
         with patch.object(Path, "open", return_value=data):
             text = report([("Replay", "reale", "replay.csv")])
         self.assertIn("20.0 (1/3)", text)
-        self.assertIn("| edge | Tutte | 2/3 | door | 3 | 1 | 1 | 75.0% | 75.0% |", text)
-        self.assertIn("| edge | Tutte | 2/3 | chair | 0 | 0 | 1 | — | 0.0% |", text)
+        self.assertIn(
+            "| edge | Tutte | 2/3 | door | 1 | 0 | 1 | 100.0% | 50.0% |", text
+        )
+        self.assertNotIn("chair", text)
 
     def test_missing_network_and_malformed_rows(self):
         with self.assertRaisesRegex(ValueError, "rete"):
@@ -76,3 +77,19 @@ class ReportTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "incompleta"),
         ):
             report([("Replay", "reale", "replay.csv")])
+
+    def test_failures_with_no_success_for_target_and_ambiguous_backend(self):
+        csv_text = (
+            "burst_id,run_id,repeat,target,synthetic,backend,status\n"
+            "a,x,1,edge,false,yolo,200\n"
+            "a,y,1,cloud_raw,false,,TimeoutError\n"
+        )
+        inputs = [("Android", "hotspot", "export.csv")]
+        with patch.object(Path, "open", return_value=io.StringIO(csv_text)):
+            text = report(inputs)
+        self.assertEqual(text.count("## Android"), 1)
+        self.assertIn("| cloud_raw | Tutte | 1 | 1 |", text)
+        data = io.StringIO(csv_text + "a,z,2,edge,false,opencv,200\n")
+        with patch.object(Path, "open", return_value=data):
+            text = report(inputs)
+        self.assertIn("Android · reale · hotspot · —", text)

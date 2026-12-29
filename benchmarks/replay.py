@@ -7,6 +7,7 @@ import hashlib
 import ipaddress
 import json
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -111,8 +112,9 @@ def fingerprint(meta, raw):
     return digest.hexdigest()
 
 
-def run(client, url, target, meta, raw, resized, network, repeat, annotations):
+def run(client, url, target, meta, raw, resized, network, repeat, annotations, capture):
     run_id = str(uuid4())
+    captured_at = datetime.now(UTC).isoformat()
     start = time.monotonic()
     files = raw
     resize_ms = 0
@@ -120,6 +122,9 @@ def run(client, url, target, meta, raw, resized, network, repeat, annotations):
         files = resized or resize(raw)
         resize_ms = round((time.monotonic() - start) * 1000, 3) if not resized else ""
     manifest = dict(meta, request_id=run_id)
+    # Closure describes the local capture session, not a reconstruction input.
+    manifest.pop("closure_deg", None)
+    manifest.pop("closure_partial", None)
     manifest["frames"] = [
         dict(frame, bytes=len(data))
         for frame, (_, (_, data, _)) in zip(meta["frames"], files)
@@ -140,13 +145,15 @@ def run(client, url, target, meta, raw, resized, network, repeat, annotations):
         "repeat": repeat,
         "target": target,
         "network": network,
-        "capture_sha256": fingerprint(meta, raw),
+        "capture_sha256": capture,
+        "captured_at_utc": captured_at,
         "synthetic": str(meta.get("synthetic", "")).lower(),
         "resize_source": (
             ("phone" if resized else "pc") if target == "cloud_resized" else ""
         ),
         "resize_ms": resize_ms,
         "body_write_ms": "",
+        "auth_ms": "",
         "sent_bytes": len(payload),
         "received_bytes": "",
         "wan_body_bytes": "",
@@ -180,12 +187,13 @@ def run(client, url, target, meta, raw, resized, network, repeat, annotations):
             row.update(
                 first_inference=response.headers["X-RoomLego-First-Inference"],
                 backend=response.headers["X-RoomLego-Backend"],
+                auth_ms=response.headers.get("X-RoomLego-Auth-Ms", ""),
                 decode_ms=t["server_decode_ms"],
                 inference_ms=t["server_inference_ms"],
                 fusion_ms=t["server_fusion_ms"],
                 sync_ms=t["server_cloud_sync_ms"],
                 wan_body_bytes=(
-                    0 if target == "edge" else len(payload) + len(response.content)
+                    "" if target == "edge" else len(payload) + len(response.content)
                 ),
             )
     except (httpx.HTTPError, ValueError, KeyError) as exc:
@@ -193,6 +201,36 @@ def run(client, url, target, meta, raw, resized, network, repeat, annotations):
     row["body_write_ms"] = request.stream.write_ms
     row["total_ms"] = round((time.monotonic() - start) * 1000, 3)
     return row
+
+
+def replay(
+    out, targets, runs, headers, meta, raw, small, network, annotations, deployment
+):
+    capture = fingerprint(meta, raw)
+    session = str(uuid4())
+    writer = None
+    for repeat in range(1, runs + 1):
+        shift = (repeat - 1) % len(targets)
+        for target, url in targets[shift:] + targets[:shift]:
+            with httpx.Client(headers=headers, trust_env=False, timeout=120) as client:
+                row = run(
+                    client,
+                    url,
+                    target,
+                    meta,
+                    raw,
+                    small,
+                    network,
+                    repeat,
+                    annotations,
+                    capture,
+                )
+            row.update(deployment=deployment, session_id=session)
+            if writer is None:
+                writer = csv.DictWriter(out, fieldnames=row)
+                writer.writeheader()
+            writer.writerow(row)
+            out.flush()
 
 
 def main():
@@ -234,30 +272,27 @@ def main():
         ("cloud_raw", args.cloud),
         ("cloud_resized", args.cloud),
     ]
-    with (
-        httpx.Client(headers=headers, trust_env=False, timeout=120) as client,
-        args.output.open("x", newline="") as out,
-    ):
-        writer = None
-        for repeat in range(1, args.runs + 1):
-            for target, url in targets:
-                row = run(
-                    client,
-                    url,
-                    target,
-                    meta,
-                    raw,
-                    small,
-                    args.network,
-                    repeat,
-                    annotations,
-                )
-                row["deployment"] = "local" if args.demo else ""
-                if writer is None:
-                    writer = csv.DictWriter(out, fieldnames=row)
-                    writer.writeheader()
-                writer.writerow(row)
-                out.flush()
+    host = urlsplit(args.cloud).hostname
+    deployment = (
+        "local"
+        if args.demo
+        else "cloud-run"
+        if host.endswith(".run.app")
+        else "unknown"
+    )
+    with args.output.open("x", newline="") as out:
+        replay(
+            out,
+            targets,
+            args.runs,
+            headers,
+            meta,
+            raw,
+            small,
+            args.network,
+            annotations,
+            deployment,
+        )
 
 
 if __name__ == "__main__":

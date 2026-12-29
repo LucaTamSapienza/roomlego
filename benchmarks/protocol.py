@@ -1,8 +1,9 @@
-"""Audit the experimental grid independently of HTTP outcomes."""
+"""Check attempt coverage, HTTP outcomes and evidence recorded by the client."""
 
-from collections import Counter, defaultdict
-from itertools import product
 import re
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
+from itertools import product
 
 TARGETS = {"edge": "Edge", "cloud_raw": "Cloud HD", "cloud_resized": "Cloud ridotto"}
 REPEATS = range(1, 6)
@@ -14,8 +15,12 @@ def deployment(row, declared):
         r"loopback|localhost|locale|local|demo|usb|adb|127\.0\.0\.1|simulat", network
     ):
         return "Locale"
-    if declared == "cloud-run" or row.get("deployment") == "cloud-run":
-        return "Cloud Run dichiarato"
+    if row.get("deployment") == "cloud-run":
+        return "Cloud Run da CSV"
+    if row.get("deployment") == "unknown":
+        return "Ambiente ignoto da CSV"
+    if declared == "cloud-run":
+        return "Cloud Run dichiarato via CLI"
     return "Ambiente ignoto"
 
 
@@ -25,12 +30,39 @@ def aliases(rows):
     return bursts, networks
 
 
+def utc_timestamp(value):
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return timestamp.utcoffset() == timedelta(0)
+
+
+def valid_metrics(row):
+    try:
+        total = float(row["total_ms"])
+        auth = float(row["auth_ms"])
+        resize = float(row["resize_ms"]) if row["target"] == "cloud_resized" else 0
+        return (
+            0 < total < float("inf")
+            and 0 <= auth <= total
+            and 0 <= resize <= total
+            and int(row["sent_bytes"]) > 0
+            and int(row["received_bytes"]) > 0
+        )
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def audit(rows, duplicates, declared=None, networks=None):
     """Check all cells, including failed attempts. A burst is a proxy for a room."""
     bursts, observed = aliases(rows)
     expected = set(networks or observed)
     mismatches = len(set(observed) ^ expected)
     cells = Counter()
+    successes = Counter()
+    sessions = defaultdict(set)
+    conditions = defaultdict(set)
     invalid = 0
     hashes = defaultdict(set)
     captures = defaultdict(set)
@@ -41,20 +73,38 @@ def audit(rows, duplicates, declared=None, networks=None):
         if row.get("capture_sha256"):
             hashes[burst].add(row["capture_sha256"])
             captures[row["capture_sha256"]].add(burst)
+        condition = (burst, row["network"])
+        session = row.get("session_id", "").strip()
+        sessions[session].add(condition)
+        conditions[condition].add(session)
         if row["repeat"] not in map(str, REPEATS) or row["target"] not in TARGETS:
             invalid += 1
             continue
-        cells[burst, row["network"], int(row["repeat"]), row["target"]] += 1
+        key = (*condition, int(row["repeat"]), row["target"])
+        cells[key] += 1
+        if row["status"] == "200":
+            successes[key] += 1
     if len(expected) == 1:
         expected.add("")
     matrix = []
     missing = 0
+    pairs = Counter()
     for burst, network in product(bursts, sorted(expected | observed.keys())):
-        slots = [
-            cells[burst, network, repeat, target]
+        keys = [
+            (burst, network, repeat, target)
             for repeat, target in product(REPEATS, TARGETS)
         ]
-        missing += slots.count(0)
+        slots = [(successes[key], cells[key]) for key in keys]
+        missing += sum(attempts == 0 for _, attempts in slots)
+        for repeat in REPEATS:
+            for target in ("edge", "cloud_resized"):
+                if all(
+                    cells[burst, network, repeat, t]
+                    == successes[burst, network, repeat, t]
+                    == 1
+                    for t in (target, "cloud_raw")
+                ):
+                    pairs[target] += 1
         matrix.append((bursts[burst], observed.get(network), slots))
     collisions = sum(n - 1 for n in cells.values() if n > 1)
     conflicts = any(len(group) > 1 for group in hashes.values()) or any(
@@ -89,27 +139,69 @@ def audit(rows, duplicates, declared=None, networks=None):
         (
             "Coerenza dei burst",
             not conflicts,
-            f"Impronte su {hashed}/{len(rows)} prove · {'conflitto' if conflicts else 'confronto per ID'}",
+            f"Impronte su {hashed}/{len(rows)} prove · {'conflitto' if conflicts else 'ID coerenti'}",
         ),
     ]
     grid = all(ok for _, ok, _ in checks)
     environments = {deployment(r, declared) for r in rows}
-    backends = {
-        r.get("backend") for r in rows if r["status"] == "200" and r.get("backend")
-    }
+    ok_rows = [r for r in rows if r["status"] == "200"]
+    backends = {r.get("backend") or "" for r in ok_rows}
+    versions = {r.get("app_version", "").strip() for r in rows}
+    timed = sum(utc_timestamp(r.get("captured_at_utc", "")) for r in rows)
+    recorded = sum(
+        r.get("network_recorded", False) and r["network"] in ("wifi", "hotspot")
+        for r in rows
+    )
+    measured = sum(valid_metrics(r) for r in ok_rows)
+    real = sum(r["origin"] == "reale" for r in rows)
+    android = sum(r.get("source") == "Android" for r in rows)
     checks.extend(
         [
             (
-                "Stanze reali",
-                all(r["origin"] == "reale" for r in rows),
-                f"{sum(r['origin'] == 'reale' for r in rows)} / {len(rows)} prove dichiarate reali",
+                "Successi e coppie HTTP",
+                len(ok_rows) == 90 and pairs["edge"] == pairs["cloud_resized"] == 30,
+                f"{len(ok_rows)} / 90 HTTP 200 · Edge/HD {pairs['edge']}/30 · Ridotto/HD {pairs['cloud_resized']}/30",
+            ),
+            (
+                "Origine",
+                real == android == len(rows),
+                f"{real} / {len(rows)} prove dichiarate reali · {android} da Android",
+            ),
+            (
+                "Reti nel CSV",
+                recorded == len(rows) and set(observed) == {"wifi", "hotspot"},
+                f"{recorded}/{len(rows)} righe con wifi o hotspot",
+            ),
+            (
+                "Sessioni e build",
+                "" not in sessions
+                and "" not in versions
+                and len(versions) == 1
+                and all(len(s) == 1 for s in (*sessions.values(), *conditions.values()))
+                and timed == len(rows),
+                f"{len(sessions.keys() - {''})} sessioni · {len(versions - {''})} versioni · {timed}/{len(rows)} avvii UTC"
+                " · attese 6 sessioni distinte, una per burst e rete, stessa build",
+            ),
+            (
+                "Impronte",
+                hashed == len(rows) and not conflicts,
+                f"{hashed}/{len(rows)} prove con impronta",
             ),
             (
                 "Ambiente",
-                environments == {"Cloud Run dichiarato"},
+                environments == {"Cloud Run da CSV"},
                 " · ".join(sorted(environments)),
             ),
-            ("Backend", len(backends) == 1, f"{len(backends)} backend segnalati"),
+            (
+                "Backend",
+                backends in ({"yolo"}, {"opencv"}),
+                f"{len(backends - {''})} backend · {sum(not r.get('backend') for r in ok_rows)} mancanti",
+            ),
+            (
+                "Misure",
+                measured == 90,
+                f"{measured}/90 con totale, auth, byte e resize quando previsto",
+            ),
             (
                 "Resize sul telefono",
                 resize == {"phone"},

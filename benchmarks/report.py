@@ -9,13 +9,14 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median, quantiles
 
-from protocol import aliases, audit, deployment, TARGETS
+from protocol import TARGETS, aliases, audit, deployment
 
 MISSING = "—"
 ORIGINS = {"reale", "sintetico", "panorama", "ignoto"}
 REQUIRED = {"burst_id", "run_id", "repeat", "target", "status"}
 METRICS = (
     "total_ms",
+    "auth_ms",
     "resize_ms",
     "body_write_ms",
     "decode_ms",
@@ -48,12 +49,13 @@ def read_csv(path, source, tag):
                 origin = {"true": "sintetico", "false": "reale"}.get(
                     row["synthetic"].lower()
                 )
-                network = row.get("network") or tag
+                network = row.get("network", "").strip() or tag
             else:
                 origin, network = tag, row["network"]
                 if row.get("synthetic", "").lower() == "true":
                     origin = "sintetico"
-            if row.get("deployment", "") not in ("", "local", "cloud-run"):
+            row["network_recorded"] = bool(row.get("network", "").strip())
+            if row.get("deployment", "") not in ("", "local", "cloud-run", "unknown"):
                 raise ValueError(f"{location}: ambiente non valido")
             if row.get("synthetic", "").lower() not in ("", "true", "false"):
                 raise ValueError(f"{location}: origine non valida")
@@ -81,6 +83,7 @@ def read_csv(path, source, tag):
 
 def groups(inputs, split_first, declared=None):
     seen = {}
+    strata = defaultdict(list)
     grouped = defaultdict(list)
     duplicates = 0
     for source, tag, path in inputs:
@@ -92,18 +95,29 @@ def groups(inputs, split_first, declared=None):
                 duplicates += 1
                 continue
             seen[run] = row
-            phase = PHASES[row.get("first_inference", "")] if split_first else "Tutte"
             key = (
                 source,
                 row["origin"],
                 deployment(row, declared),
                 row["burst_id"],
                 row["network"],
-                row.get("backend") or MISSING,
-                row["target"],
-                phase,
+                row.get("session_id", ""),
+                row.get("app_version", ""),
             )
-            grouped[key].append(row)
+            strata[key].append(row)
+    for key, rows in strata.items():
+        backends = defaultdict(set)
+        for row in rows:
+            if row["status"] == "200" and row.get("backend"):
+                backends[row["target"]].add(row["backend"])
+        known_backends = set().union(*backends.values())
+        for row in rows:
+            backend = row.get("backend") or MISSING
+            candidates = backends[row["target"]] or known_backends
+            if row["status"] != "200" and backend == MISSING and len(candidates) == 1:
+                backend = next(iter(candidates))
+            phase = PHASES[row.get("first_inference", "")] if split_first else "Tutte"
+            grouped[(*key, backend, row["target"], phase)].append(row)
     if not seen:
         raise ValueError("Nessuna prova nei CSV")
     return grouped, duplicates
@@ -113,7 +127,7 @@ def values(rows, field):
     samples = []
     for row in rows:
         raw = row.get(field, "")
-        if raw == "":
+        if raw == "" or (field == "wan_body_bytes" and row.get("target") == "edge"):
             continue
         value = int(raw) if field.endswith("_bytes") else float(raw)
         if value < 0 or not math.isfinite(value):
@@ -183,6 +197,22 @@ def accuracy(rows):
         ]
 
 
+def scene_accuracy(rows):
+    """Use one annotated proposal per target, independent of phase splitting."""
+    annotated = [r for r in rows if r["status"] == "200" and r.get("quality")]
+    if annotated:
+        first = min(
+            annotated,
+            key=lambda r: (
+                int(r["repeat"]) if r["repeat"].isdigit() else math.inf,
+                r["run_id"],
+            ),
+        )
+        for detail in accuracy([first]):
+            detail[0] = f"{len(annotated)}/{sum(r['status'] == '200' for r in rows)}"
+            yield detail
+
+
 def iqr(times):
     if len(times) < 2:
         return MISSING
@@ -227,8 +257,24 @@ def public_classes(rows):
 
 def panels(grouped):
     sections = defaultdict(list)
+    sessions = {}
     for key, rows in sorted(grouped.items()):
-        sections[key[:6]].append((key[6:], rows))
+        (
+            source,
+            origin,
+            environment,
+            burst,
+            network,
+            session,
+            version,
+            backend,
+            target,
+            phase,
+        ) = key
+        if session or version:
+            session = sessions.setdefault((source, session, version), len(sessions) + 1)
+        panel = (source, origin, environment, burst, network, session, backend)
+        sections[panel].append(((target, phase), rows))
     return sections
 
 
@@ -269,20 +315,25 @@ def markdown(grouped, duplicates, declared, networks):
         "",
         (
             "La rete è l'etichetta della prova. I target cloud possono essere simulati localmente. "
-            "I byte applicativi non misurano il traffico WAN. Prima indica la prima inferenza del processo."
+            "WAN Edge non misurata nel benchmark. Misurare separatamente il flusso ordinario. "
+            "Prima indica la prima inferenza del processo. Auth include la verifica della membership."
         ),
     ]
     lines.extend(
         [
             "",
-            "Il burst identifica le immagini per ID. Le impronte, dove presenti, confrontano originali e pose. Verificare a parte misure delle stanze, endpoint e condizioni di prova. Il MAE in cm riguarda i soli abbinamenti prima dell’editing.",
+            (
+                "Le impronte identificano gli originali secondo il client. Verificare a parte stanze, endpoint e condizioni. "
+                "L’accuratezza usa la prima serie annotata per target. Il MAE riguarda i soli abbinamenti prima dell’editing. "
+                "Con replay e JPEG già ridotti il totale esclude il resize sul telefono."
+            ),
         ]
     )
     lines.extend(
         [
             "",
             "## Protocollo · "
-            + ("Requisiti CSV soddisfatti" if eligible else "Prove esplorative"),
+            + ("Controlli CSV superati" if eligible else "Prove esplorative"),
             "",
         ]
     )
@@ -298,6 +349,7 @@ def markdown(grouped, duplicates, declared, networks):
         environment,
         burst,
         network,
+        session,
         backend,
     ), entries in sections.items():
         if network not in ("wifi", "hotspot", "loopback", "usb-locale"):
@@ -309,14 +361,17 @@ def markdown(grouped, duplicates, declared, networks):
                 "",
                 f"## {source} · {origin} · {network} · {backend}",
                 "",
-                f"Burst {bursts[burst]} · {environment}",
+                f"Burst {bursts[burst]} · {environment}"
+                + (f" · Sessione {session}" if session else ""),
                 "",
-                "| Target | Fase | Prove | Errori | Prime | Totale | IQR | Resize | Scrittura | Inferenza | B inviati | B ricevuti |",
-                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| Target | Fase | Prove | Errori | Prime | Totale | IQR | Resize | Scrittura | Inferenza | B inviati | B ricevuti | Auth | HTTP 200 |",
+                "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
         details = []
+        series = defaultdict(list)
         for (target, phase), rows in entries:
+            series[target].extend(rows)
             ok, first_label, medians, spread = summarize(rows)
             fields = (
                 "resize_ms",
@@ -338,12 +393,17 @@ def markdown(grouped, duplicates, declared, networks):
                         medians["total_ms"],
                         spread,
                         *(medians[key] for key in fields),
+                        medians["auth_ms"],
+                        f"{len(ok)}/{len(rows)}",
                     ]
                 )
             )
-            for detail in accuracy(ok):
+        for target, rows in series.items():
+            for detail in scene_accuracy(rows):
                 detail[1] = classes[detail[1]]
-                details.append([target, phase, *detail])
+                details.append(
+                    [target if target in TARGETS else "Altro", "Tutte", *detail]
+                )
         if details:
             has_mae = any(row[-1] != MISSING for row in details)
             lines.extend(
@@ -408,11 +468,13 @@ def main():
             print(render(*options))
         else:
             print(markdown(*options), end="")
-        if args.check_protocol:
-            if not audit(flatten(grouped), duplicates, args.deployment, args.networks)[
+        if (
+            args.check_protocol
+            and not audit(flatten(grouped), duplicates, args.deployment, args.networks)[
                 1
-            ]:
-                raise SystemExit(1)
+            ]
+        ):
+            raise SystemExit(1)
     except (OSError, ValueError, TypeError, csv.Error) as exc:
         parser.error(str(exc))
 

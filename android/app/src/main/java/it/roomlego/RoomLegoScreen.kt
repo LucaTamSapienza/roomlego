@@ -7,7 +7,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -16,11 +19,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.abs
@@ -55,7 +70,8 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
     }
     MaterialTheme(colorScheme = palette) {
         Surface(Modifier.fillMaxSize(), color = palette.background) {
-            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+            val signingIn = ui.page == Page.HOME && ui.uid.isEmpty()
+            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (ui.page != Page.HOME) TextButton(back, enabled = !blocked) { Text("‹ Indietro") }
                     Image(painterResource(R.drawable.roomlego), null, Modifier.size(36.dp))
@@ -66,7 +82,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                     }
                 }
                 if (blocked) LinearProgressIndicator(Modifier.fillMaxWidth())
-                ui.message?.let {
+                if (!signingIn) ui.message?.let {
                     Text(it, color = if (ui.conflict) palette.error else mint, modifier = Modifier.padding(vertical = 8.dp))
                 }
                 if (ui.conflict) {
@@ -101,6 +117,12 @@ fun Title(value: String) {
 private fun Home(ui: Ui, model: RoomModel) {
     if (ui.uid.isEmpty()) {
         Title("Accedi")
+        if (model.firebaseReady) {
+            FirebaseLogin(ui.busy, model)
+        } else if (demoUsers.isEmpty()) {
+            Text("Configura Firebase per accedere.")
+        }
+        ui.message?.let { Text(it, color = mint) }
         if (demoUsers.isNotEmpty()) {
             Text("Demo locale", color = mint)
             for (uid in demoUsers) {
@@ -109,20 +131,6 @@ private fun Home(ui: Ui, model: RoomModel) {
                 }
             }
         }
-        if (model.firebaseReady) {
-            var email by remember { mutableStateOf("") }
-            var password by remember { mutableStateOf("") }
-            OutlinedTextField(email, { email = it }, label = { Text("Email") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-            OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-            Button({ model.login(email, password) }, enabled = !ui.busy && email.isNotBlank() && password.isNotBlank()) {
-                Text("Accedi con Firebase")
-            }
-            TextButton({ model.resetPassword(email) }, enabled = !ui.busy && validResetEmail(email)) {
-                Text("Imposta o recupera password")
-            }
-        } else if (demoUsers.isEmpty()) Text("Configura Firebase per accedere.")
         return
     }
     Text("${if (ui.demo) "Demo locale" else "Account"} · ${ui.uid}", color = mint)
@@ -135,6 +143,82 @@ private fun Home(ui: Ui, model: RoomModel) {
         }
     }
     TextButton(model::logout, enabled = !ui.busy) { Text("Cambia account") }
+}
+
+private fun Modifier.onEnter(enabled: Boolean = true, action: () -> Unit) = onPreviewKeyEvent { event ->
+    if (enabled && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+        if (event.type == KeyEventType.KeyUp) action()
+        true
+    } else false
+}
+
+@Composable
+private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var passwordFocused by remember { mutableStateOf(false) }
+    val passwordFocus = remember { FocusRequester() }
+    val passwordGroup = remember { BringIntoViewRequester() }
+    val focus = LocalFocusManager.current
+    val canLogin = !busy && email.isNotBlank() && password.isNotBlank()
+
+    fun next() {
+        passwordFocus.requestFocus()
+    }
+
+    fun login() {
+        if (!canLogin) return
+        focus.clearFocus()
+        model.login(email, password)
+    }
+
+    OutlinedTextField(
+        value = email,
+        onValueChange = { email = it },
+        modifier = Modifier.fillMaxWidth().onEnter(action = ::next),
+        label = { Text("Email") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { next() }, onDone = { next() })
+    )
+    // Ripeti la richiesta se la tastiera ridimensiona la finestra dopo il cambio di focus.
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(passwordFocused, imeBottom) {
+        if (passwordFocused) passwordGroup.bringIntoView()
+    }
+    Column(Modifier.bringIntoViewRequester(passwordGroup), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth()
+                .focusRequester(passwordFocus)
+                .onFocusChanged { passwordFocused = it.isFocused }
+                .onEnter(enabled = passwordFocused, action = ::login),
+            label = { Text("Password") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { login() }),
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                TextButton(onClick = { showPassword = !showPassword }) {
+                    Text(if (showPassword) "Nascondi" else "Mostra")
+                }
+            }
+        )
+        Button(::login, Modifier.fillMaxWidth(), enabled = canLogin) {
+            Text("Accedi con Firebase")
+        }
+    }
+    TextButton(
+        onClick = {
+            focus.clearFocus()
+            model.resetPassword(email)
+        },
+        enabled = !busy && validResetEmail(email)
+    ) {
+        Text("Imposta o recupera password")
+    }
 }
 
 @Composable

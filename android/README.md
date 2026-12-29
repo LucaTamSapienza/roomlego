@@ -1,4 +1,4 @@
-# RoomLego · Android 0.5
+# RoomLego · Android 0.6 (build 6)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,7 +26,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.4 --to-version 0.5 --timeout 3600
+  --model ANE-LX1 --from-version 0.5 --to-version 0.6 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -46,6 +46,23 @@ e tocca **Imposta o recupera password**. La conferma è generica. Se l’app
 segnala un problema di rete, riconnettiti a Internet e riprova. Per gli altri
 errori temporanei, riprova più tardi. Apri il link ricevuto nella tua casella, scegli la prima password
 e torna nell’app per **Accedi con Firebase**. Lo stesso flusso serve per recuperarla.
+
+### Verifica dell’accesso su schermo piccolo
+
+1. Su Android 9 a 360 dp, apri **Accedi** e scrivi l’email. Prova **Avanti** o
+   **OK** sulla tastiera e **Invio** su una tastiera fisica. Il cursore passa
+   a **Password**. Con la tastiera aperta, scorri in verticale per raggiungere
+   **Accedi con Firebase**.
+2. Con la password vuota, verifica che il pulsante sia disattivato e che **Fine**
+   o **Invio** non avvii l’accesso. Digita la password e prova **Mostra** e
+   **Nascondi**. Con entrambi i campi compilati, **Fine** e **Invio** avviano
+   lo stesso accesso del pulsante.
+3. Riapri **Accedi** e prova **Imposta o recupera password** con un indirizzo
+   valido. Controlla il messaggio sotto il modulo. Ripeti senza rete per
+   verificare il messaggio di connessione. Apri **Server** e torna indietro
+   per verificare che la password sia vuota.
+4. In debug scorri fino a **Demo locale**. In una build debug senza Firebase
+   trovi subito le tre identità demo sotto **Accedi**.
 
 ### Edge nativo
 

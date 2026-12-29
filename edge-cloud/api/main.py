@@ -180,6 +180,10 @@ def confirm(b: Id, r: Id, body: Confirmation, uid: str = Depends(user)):
             raise HTTPException(409, "Versione stanza in conflitto")
         if room.sync_status != "SYNCED":
             raise HTTPException(422, "Proposta non sincronizzata")
+        try:
+            room.check_confirmation_geometry()
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
         confirmed = room.model_dump(by_alias=True, exclude_unset=True)
         confirmed.update(
             confirmed=True,

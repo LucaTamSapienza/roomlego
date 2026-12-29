@@ -47,10 +47,14 @@ RoomFloorplan aggiunge `room_name`, `author_uid` e `confirmed` al §3.1. La prop
 
 L’autore conferma una proposta sincronizzata, mantenendo identificatori, autore e versione di partenza. Per lo snap deve confermare anche le singole porte. Il layout include nome e membri dell’edificio e può contenere un sottoinsieme delle stanze confermate. Il server ricalcola l’area totale e controlla rotazioni, sovrapposizioni oltre 1 mm, porte libere, normali opposte, centri entro 1 mm e larghezze entro 2 cm. Per gli aggiornamenti usa la versione salvata come `base_layout_version`.
 
+Alla conferma, aperture sovrapposte sulla stessa parete o arredi oltre il perimetro di più di 1 mm producono 422. La proposta v0 resta modificabile. Per gli arredi il centro è `(x_m, y_m)` e l’ingombro sugli assi x e y è `(w_m, d_m)` su W1 e W3, `(d_m, w_m)` su W2 e W4.
+
 Gli errori usano `detail`. Il codice 401 indica credenziali assenti o errate, 403 accesso negato, 404 stanza assente, 409 conflitto e 422 dati incoerenti.
 
 ## Produzione
 
 Con `ROOMLEGO_DEMO` assente, le rotte dati richiedono HTTPS. Cloud Run disattiva la modalità demo anche in presenza di `ROOMLEGO_DEMO=1`. I client presentano un Firebase ID token del progetto `GOOGLE_CLOUD_PROJECT`. L’Edge presenta un Google ID token con audience `EDGE_TOKEN_AUDIENCE`, email verificata `EDGE_SERVICE_ACCOUNT` e subject `EDGE_SERVICE_ACCOUNT_ID`. Il server ricontrolla l’appartenenza dell’autore all’edificio dentro la transazione.
 
-Vedi [Terraform](../../infra/terraform/README.md) per Firestore, autorizzazioni e configurazione del proxy Cloud Run.
+Sul PC Edge, Vision usa `DEPLOY_MODE=edge`, `FIREBASE_PROJECT_ID`, `CLOUD_API_URL` con l’URL HTTPS dell’API e `GOOGLE_APPLICATION_CREDENTIALS` con il percorso interno del file JSON del service account montato in sola lettura. `IDTokenCredentials.from_service_account_file` usa l’URL API come audience. La build release Android richiede HTTPS anche verso Vision. Il Compose locale è configurato per la demo.
+
+Vedi [Terraform](../../infra/terraform/README.md#edge-in-produzione) per l’avvio di Vision fuori demo, Firestore e la configurazione del proxy Cloud Run.

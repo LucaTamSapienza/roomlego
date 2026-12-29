@@ -21,7 +21,25 @@ docker buildx build --platform linux/amd64 --build-arg VISION_BACKEND="${VISION_
 
 4. Torna in `infra/terraform`, imposta le variabili Terraform con gli URI pubblicati, preferibilmente con digest immutabili, e verifica `terraform plan` prima di `terraform apply`. Per il benchmark usa lo stesso backend e gli stessi pesi su Edge e Cloud. Il valore predefinito di `vision_backend` è `opencv`.
 5. Registra l’app Android in Firebase e crea i due account del gruppo tramite email e password. Esegui il [seed dell’edificio](#edificio-iniziale) con i due UID Firebase. Tieni l’utente di prova estraneo fuori dall’array.
-6. Usa gli output `api_url` e `vision_url` per i client. Configura l’Edge per ottenere un Google ID token come `edge_service_account` con audience esattamente `api_url`, senza slash finale. L’account Edge ha solo il ruolo di identità per le proposte. Per l’impersonificazione assegna all’operatore autorizzato `roles/iam.serviceAccountOpenIdTokenCreator` sul solo account Edge.
+6. Usa `api_url` per l’API delle planimetrie e `vision_url` per il benchmark Cloud. Configura il servizio locale come descritto in [Edge in produzione](#edge-in-produzione).
+
+## Edge in produzione
+
+Terraform crea il service account indicato da `edge_service_account` senza generare chiavi. Il codice Edge usa `IDTokenCredentials.from_service_account_file` con un file JSON del service account già disponibile tramite il processo autorizzato del progetto. L’impersonificazione non è implementata. Conserva il file fuori dal repository e dall’immagine, montandolo in sola lettura.
+
+Da `edge-cloud/vision` usa l’immagine locale con backend e pesi corrispondenti al servizio Cloud. Imposta `PROJECT_ID` al progetto Firebase, `API_URL` all’output HTTPS `api_url` senza slash finale e `EDGE_ACCOUNT_FILE` al percorso assoluto del file sul PC. Usa un volume dedicato per l’outbox di produzione.
+
+```sh
+docker build --build-arg VISION_BACKEND="${VISION_BACKEND:-opencv}" -t roomlego-vision:edge .
+docker run -d --name roomlego-edge -p 127.0.0.1:8000:8000 \
+  --mount type=volume,source=roomlego-edge-data,target=/data \
+  --mount type=bind,source="$EDGE_ACCOUNT_FILE",target=/run/roomlego/edge.json,readonly \
+  -e DEPLOY_MODE=edge -e FIREBASE_PROJECT_ID="$PROJECT_ID" \
+  -e CLOUD_API_URL="$API_URL" -e GOOGLE_APPLICATION_CREDENTIALS=/run/roomlego/edge.json \
+  -e OUTBOX_PATH=/data/outbox.db roomlego-vision:edge
+```
+
+Il container ascolta in HTTP su loopback. Pubblica Vision tramite un proxy HTTPS con certificato attendibile dal dispositivo e imposta l’URL HTTPS del proxy come Edge nell’app release. L’Edge verifica il token Firebase dell’utente e la membership tramite l’API, poi usa un Google ID token con audience `CLOUD_API_URL` per la proposta. Il Compose locale abilita la demo e usa un’API HTTP interna.
 
 ## Edificio iniziale
 

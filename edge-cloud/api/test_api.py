@@ -179,6 +179,69 @@ def test_invalid_room(client):
     assert propose(client, room).status_code == 422
 
 
+@pytest.mark.parametrize("wall", ["W1", "W2", "W3", "W4"])
+def test_overlapping_openings_are_editable_until_confirmation(client, wall):
+    original = floorplan(wall=wall)
+    door = original["openings"][0]
+    window = dict(door, id="WIN1", type="window", offset_m=2.2, width_m=0.6)
+    original["openings"].insert(0, window)
+    proposal = propose(client, original).raise_for_status().json()
+    assert confirm(client, proposal).status_code == 422
+    assert client.get(URL).json()["rooms"] == [proposal]
+
+    # Touching endpoints and equal offsets on different walls are valid.
+    proposal["openings"][0]["offset_m"] = 2.25
+    other_wall = "W2" if wall == "W1" else "W1"
+    proposal["openings"].append(dict(door, id="D2", wall_id=other_wall))
+    confirmed = confirm(client, proposal).raise_for_status().json()
+    assert confirmed["version"] == 1
+    main.storage.cache_clear()
+    assert client.get(URL).json()["rooms"] == [confirmed]
+
+
+@pytest.mark.parametrize(
+    "wall, outside, corrected",
+    [
+        ("W1", (2, 0.298), (2, 0.299)),
+        ("W2", (3.702, 1.5), (3.701, 1.5)),
+        ("W3", (2, 2.702), (2, 2.701)),
+        ("W4", (0.298, 1.5), (0.299, 1.5)),
+    ],
+)
+def test_furniture_footprint_on_confirmation(client, wall, outside, corrected):
+    original = floorplan()
+    original["furniture"] = [
+        {
+            "id": "F1",
+            "type": "desk",
+            "wall_id": wall,
+            "x_m": outside[0],
+            "y_m": outside[1],
+            "w_m": 1.6,
+            "d_m": 0.6,
+            "h_m": 0.75,
+            "confidence": 0.9,
+        }
+    ]
+    proposal = propose(client, original).raise_for_status().json()
+    assert confirm(client, proposal).status_code == 422
+    assert client.get(URL).json()["rooms"] == [proposal]
+
+    item = proposal["furniture"][0]
+    item.update(x_m=corrected[0], y_m=corrected[1])
+    axis = "x_m" if wall in ("W1", "W3") else "y_m"
+    center = item[axis]
+    item[axis] = 0.79
+    assert confirm(client, proposal).status_code == 422
+    item[axis] = center
+    confirmed = confirm(client, proposal).raise_for_status().json()
+    assert confirmed["confirmed"] and confirmed["version"] == 1
+    assert confirmed["furniture"] == [item]
+    main.storage.cache_clear()
+    assert propose(client, original).json()["version"] == 0
+    assert client.get(URL).json()["rooms"] == [confirmed]
+
+
 def test_snap_and_concurrent_layout(client):
     publish(client, floorplan())
     second = floorplan("b", "giovanni", "W1")

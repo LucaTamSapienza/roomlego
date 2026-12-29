@@ -1,3 +1,4 @@
+from itertools import pairwise
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -111,6 +112,25 @@ class RoomFloorplan(Model):
             ):
                 raise ValueError("Apertura fuori parete")
         return self
+
+    def check_confirmation_geometry(self):
+        openings = sorted(self.openings, key=lambda item: (item.wall_id, item.offset_m))
+        for left, right in pairwise(openings):
+            if left.wall_id != right.wall_id:
+                continue
+            distance = right.offset_m - left.offset_m
+            if distance + 1e-9 < (left.width_m + right.width_m) / 2:
+                raise ValueError(f"Aperture sovrapposte sulla parete {left.wall_id}")
+
+        tolerance = 0.001 + 1e-9
+        for item in self.furniture:
+            span_x, span_y = item.w_m, item.d_m
+            if item.wall_id in ("W2", "W4"):
+                span_x, span_y = span_y, span_x
+            clearance_x = min(item.x_m, self.geometry.width_m - item.x_m) - span_x / 2
+            clearance_y = min(item.y_m, self.geometry.depth_m - item.y_m) - span_y / 2
+            if min(clearance_x, clearance_y) < -tolerance:
+                raise ValueError(f"Arredo {item.id} fuori dal perimetro della stanza")
 
 
 class Placement(Model):

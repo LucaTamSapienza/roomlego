@@ -18,7 +18,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 ### Flusso dati end-to-end (con entrambi gli archi Mobile <-> Edge ed Edge <-> Cloud)
 
-1. **Mobile -> Edge (LAN, HTTP `multipart/form-data`)**: il telefono invia un burst di 8 JPEG binari (ogni 45°, tetto applicativo 20 MiB) + metadati di posa (rotazione relativa MEMS, dimensioni confermate in modalità assistita, `request_id` idempotente, token utente).
+1. **Mobile -> Edge (LAN, HTTP in demo e HTTPS in produzione, `multipart/form-data`)**: il telefono invia un burst di 8 JPEG binari (ogni 45°, tetto applicativo 20 MiB) + metadati di posa (rotazione relativa MEMS, dimensioni confermate in modalità assistita, `request_id` idempotente, token utente).
 2. **Elaborazione locale sull'Edge**:
    - Decodifica i JPEG in memoria, esegue OpenCV o YOLO-World, proietta le rilevazioni sulle 4 pareti e costruisce la proposta di `RoomFloorplan` in JSON. La geometria usa le dimensioni dichiarate. L'uso della depth per la geometria resta in valutazione.
    - Salva la proposta nella propria outbox SQLite locale **prima** di inviare la risposta al telefono.
@@ -158,6 +158,13 @@ Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** si
 ```
 
 L'offset indica il centro dell'apertura misurato dall'inizio della parete in senso orario. `needs_review` può comparire su aperture o arredi a cavallo di un angolo. OpenCV propone aperture da contorni rettangolari. Gli arredi richiedono YOLO.
+
+**Geometria alla conferma.** L'origine della stanza è in alto a sinistra, con x verso destra e y verso il basso. Le pareti W1, W2, W3 e W4 sono rispettivamente in alto, a destra, in basso e a sinistra. Tutte le misure sono in metri.
+
+- Un'apertura occupa l'intervallo da `offset_m - width_m/2` a `offset_m + width_m/2`. Sulla stessa parete porte e finestre possono toccarsi agli estremi. Una sovrapposizione impedisce la conferma.
+- Per gli arredi `x_m` e `y_m` indicano il centro della pianta. `w_m` è la misura lungo la parete e `d_m` quella perpendicolare. L'ingombro lungo gli assi (x, y) è quindi `(w_m, d_m)` su W1 e W3 e `(d_m, w_m)` su W2 e W4. Il rettangolo centrato in `(x_m, y_m)` deve rientrare nella stanza, con tolleranza di 1 mm per lato per gli arrotondamenti.
+
+Una proposta v0 può contenere aperture sovrapposte o arredi fuori perimetro. La conferma restituisce 422 per questi difetti e conserva la proposta. L'autore può correggere la geometria e riprovare con `base_version=0`. L'elenco degli arredi può essere vuoto.
 
 **ACK e retry.** L'Edge salva il JSON in outbox e invia `PUT /v1/buildings/{b}/proposals/{request_id}` con `demo-edge` in locale o Google ID token del service account in produzione. L'API restituisce la proposta diretta con `sync_status=SYNCED`. Il JSON trasmesso ha `server_cloud_sync_ms=0` perché precede l'ACK. La risposta locale misura il tentativo e indica `PENDING_SYNC` se la consegna fallisce. Vision ritenta ogni 5 secondi. Il client può aggiornare lo stato con `GET /v1/buildings/{b}`. Il replay dello stesso contenuto conserva la proposta originale, anche dopo la conferma. Un ID riutilizzato per contenuto diverso produce 409.
 

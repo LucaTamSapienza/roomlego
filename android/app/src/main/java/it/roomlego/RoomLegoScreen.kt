@@ -153,7 +153,9 @@ private fun Settings(ui: Ui, model: RoomModel) {
 private fun BuildingScreen(ui: Ui, model: RoomModel) {
     val detail = ui.detail!!
     Title(detail.name)
-    Text("${detail.rooms.count { it.confirmed }} stanze confermate · Pianta v${detail.layout?.version ?: 0}",
+    val confirmed = detail.rooms.count { it.confirmed }
+    val count = if (confirmed == 1) "1 stanza confermata" else "$confirmed stanze confermate"
+    Text("$count · Pianta v${detail.layout?.version ?: 0}",
         color = palette.onSurfaceVariant)
     ui.remoteUpdate?.let { Text(it, color = mint) }
     Button({ model.go(Page.NEW) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Nuova stanza") }

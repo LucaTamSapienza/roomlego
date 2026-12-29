@@ -46,7 +46,7 @@ data class Floorplan(
     val version: Int = 0,
     val processedOn: String = "edge",
     val syncStatus: String = "SYNCED",
-    val furniture: List<JsonObject> = emptyList(),
+    val furniture: List<Furniture> = emptyList(),
     val telemetry: JsonObject? = null
 )
 
@@ -78,7 +78,12 @@ data class Opening(
     val needsReview: Boolean = false
 )
 
-fun Floorplan.edited(width: Double, depth: Double, apertures: List<Opening>): Floorplan {
+fun Floorplan.edited(
+    width: Double,
+    depth: Double,
+    apertures: List<Opening>,
+    items: List<Furniture> = furniture
+): Floorplan {
     require(width > 0 && depth > 0 && (width * depth).isFinite()) { "Controlla le dimensioni." }
     val shape = Geometry(width, depth, geometry.ceilingHeightM, geometry.estimationMode)
     for (opening in apertures) {
@@ -92,7 +97,10 @@ fun Floorplan.edited(width: Double, depth: Double, apertures: List<Opening>): Fl
                 abs(it.offsetM - opening.offsetM) < (it.widthM + opening.widthM) / 2 - 1e-9
         }) { "Due aperture si sovrappongono sulla parete ${opening.wallId}." }
     }
-    return copy(geometry = shape, openings = apertures.map { it.copy(confirmed = true, needsReview = false) })
+    val adjusted = items.map { it.rebase(geometry, shape) }
+    for (item in adjusted) item.validate(shape)
+    return copy(geometry = shape, furniture = adjusted,
+        openings = apertures.map { it.copy(confirmed = true, needsReview = false) })
 }
 
 data class Layout(
@@ -127,13 +135,23 @@ data class Placement(
 ) {
     fun world(point: Point) = Point(originXM, originYM) + point.rotate(rotationDeg)
     fun bounds(g: Geometry): Bounds {
-        val a = world(Point(0.0, 0.0))
-        val b = world(Point(g.widthM, g.depthM))
+        return bounds(Point(0.0, 0.0), Point(g.widthM, g.depthM))
+    }
+
+    fun bounds(start: Point, end: Point): Bounds {
+        val a = world(start)
+        val b = world(end)
         return Bounds(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y))
     }
 }
 
 data class Bounds(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    val width get() = right - left
+    val depth get() = bottom - top
+
+    fun union(other: Bounds) = Bounds(min(left, other.left), min(top, other.top),
+        max(right, other.right), max(bottom, other.bottom))
+
     fun overlaps(b: Bounds) =
         min(right, b.right) - max(left, b.left) > 0.001 + 1e-10 &&
             min(bottom, b.bottom) - max(top, b.top) > 0.001 + 1e-10

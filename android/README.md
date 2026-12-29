@@ -1,4 +1,4 @@
-# RoomLego · Android
+# RoomLego · Android 0.4
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -62,6 +62,31 @@ Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salv
 Le correzioni dell’editor si conservano con **Salva modifiche locali**. Se una
 pubblicazione concorrente precede la conferma, il confronto con la bozza resta
 accessibile dalla stanza pubblicata.
+
+## Editor 2D e arredi
+
+L’autore può correggere una proposta prima della pubblicazione. Le stanze confermate
+e le proposte degli altri utenti sono in sola lettura. **Aggiungi finestra** inserisce
+un’apertura inizialmente al centro di W1. Scegli la parete e indica la larghezza
+misurata. Le finestre appaiono in azzurro e le porte in verde.
+
+Il pannello **Arredi** raggruppa i suggerimenti per parete e li ordina per distanza
+dall’inizio del muro. La larghezza segue il muro. La profondità si estende verso
+l’interno. Vision stima la posizione e la larghezza, mentre profondità e altezza
+iniziali sono convenzionali. Il contorno ambra segnala `needs_review` presso un angolo.
+Con **Modifica** verifica il tipo, la parete, la distanza del centro e le tre misure
+in metri. **Applica** registra la revisione e **Rimuovi arredo** scarta un falso positivo.
+
+Con **Aggiungi arredo** scegli il tipo e inserisci le misure senza valori precompilati.
+Il campo `confidence` vale zero per gli inserimenti manuali, che non hanno un punteggio
+del detector. Le correzioni delle quote della stanza conservano le distanze dalle
+pareti di riferimento. Se un ingombro esce dalla stanza, correggilo prima di salvare.
+**Salva modifiche locali** conserva gli arredi in Room. **Conferma e pubblica v1**
+invia i centri `x_m`, `y_m`, le dimensioni `w_m`, `d_m`, `h_m` e i campi previsti dall’API.
+
+La planimetria ruota gli arredi insieme alle stanze. Le quote esterne indicano
+l’ingombro complessivo, mentre l’area somma le stanze. Due tratti verdi delimitano
+il varco fra porte agganciate. Usa due dita per ingrandire gli ingombri.
 
 ## Benchmark Lab
 

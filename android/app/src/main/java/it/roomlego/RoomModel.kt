@@ -257,7 +257,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             room.authorUid == ui.uid && room.syncStatus in setOf("SYNCED", "PENDING_SYNC") &&
             room.roomId.isNotBlank() && room.roomName.isNotBlank() && !room.confirmed && room.version == 0 &&
             room.geometry.widthM > 0 && room.geometry.depthM > 0 &&
-            room.openings.all { it.wallId in setOf("W1", "W2", "W3", "W4") }) {
+            room.openings.all { it.wallId in setOf("W1", "W2", "W3", "W4") } &&
+            room.furniture.all { it.wallId in setOf("W1", "W2", "W3", "W4") }) {
             "Risposta dell’Edge incoerente. Bozza conservata."
         }
         val detail = ui.detail!!.withRoom(room)

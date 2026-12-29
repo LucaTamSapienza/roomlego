@@ -36,9 +36,15 @@ Per usare l’app con dati reali, completa il piano e l’applicazione senza tar
 
 ## Edge in produzione
 
-Per predisporre l’accesso senza chiavi, imposta `edge_operator_email` con l’indirizzo dell’account utente dell’operatore. Terraform assegna a quell’utente il ruolo `roles/iam.serviceAccountOpenIdTokenCreator` sul solo service account Edge, così può richiedere ID token OpenID Connect per conto dell’Edge. Il valore predefinito `null` omette il binding. Questa opzione riguarda solo IAM. L’avvio del servizio continua a usare il file JSON descritto di seguito.
+Per predisporre l’accesso senza chiavi, imposta `edge_operator_email` con l’indirizzo dell’account utente dell’operatore. Terraform assegna a quell’utente il ruolo `roles/iam.serviceAccountOpenIdTokenCreator` sul solo service account Edge, così può richiedere ID token OpenID Connect per conto dell’Edge. Il valore predefinito `null` omette il binding.
 
-Terraform crea il service account indicato da `edge_service_account` senza generare chiavi. Il codice Edge usa `IDTokenCredentials.from_service_account_file` con un file JSON del service account già disponibile tramite il processo autorizzato del progetto. L’impersonificazione non è implementata. Conserva il file fuori dal repository e dall’immagine, montandolo in sola lettura.
+### Avvio nativo su Mac con ADC
+
+Con le Application Default Credentials dell’operatore già attive, segui [l’avvio nativo con uv](../../edge-cloud/vision/README.md#edge-in-produzione-su-mac-senza-chiavi-statiche). Esporta `EDGE_SERVICE_ACCOUNT` con l’email dell’output `edge_service_account`, distinta dall’email utente `edge_operator_email`. Imposta anche `FIREBASE_PROJECT_ID` e `CLOUD_API_URL` con il progetto Firebase e l’output HTTPS `api_url`. L’Edge usa l’impersonificazione per ottenere l’ID token senza chiavi statiche. Non montare mai le ADC utente in Docker e non includerle nell’immagine.
+
+### Avvio con file del service account
+
+Terraform crea il service account indicato da `edge_service_account` senza generare chiavi. Se `EDGE_SERVICE_ACCOUNT` è assente, l’Edge usa `IDTokenCredentials.from_service_account_file` con un file JSON del service account già disponibile tramite il processo autorizzato del progetto. Conserva il file fuori dal repository e dall’immagine, montandolo in sola lettura.
 
 Da `edge-cloud/vision` usa l’immagine locale con backend e pesi corrispondenti al servizio Cloud. Imposta `PROJECT_ID` al progetto Firebase, `API_URL` all’output HTTPS `api_url` senza slash finale e `EDGE_ACCOUNT_FILE` al percorso assoluto del file sul PC. Usa un volume dedicato per l’outbox di produzione.
 
@@ -52,7 +58,9 @@ docker run -d --name roomlego-edge -p 127.0.0.1:8000:8000 \
   -e OUTBOX_PATH=/data/outbox.db roomlego-vision:edge
 ```
 
-Il container ascolta in HTTP su loopback. Pubblica Vision tramite un proxy HTTPS con certificato attendibile dal dispositivo e imposta l’URL HTTPS del proxy come Edge nell’app release. L’Edge verifica il token Firebase dell’utente e la membership tramite l’API, poi usa un Google ID token con audience `CLOUD_API_URL` per la proposta. Il Compose locale abilita la demo e usa un’API HTTP interna.
+### Collegamento all’app
+
+In entrambi i casi Vision ascolta in HTTP su loopback. Pubblica Vision tramite un proxy HTTPS con certificato attendibile dal dispositivo e imposta l’URL HTTPS del proxy come Edge nell’app release. L’Edge verifica il token Firebase dell’utente e la membership tramite l’API, poi usa un Google ID token con audience `CLOUD_API_URL` per la proposta. Il Compose locale abilita la demo e usa un’API HTTP interna.
 
 ## Edificio iniziale
 

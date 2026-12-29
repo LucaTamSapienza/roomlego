@@ -11,6 +11,27 @@ from fastapi import HTTPException
 from google.auth.exceptions import GoogleAuthError
 
 
+def edge_credentials(audience):
+    principal = os.getenv("EDGE_SERVICE_ACCOUNT")
+    if principal:
+        import google.auth
+        from google.auth import impersonated_credentials
+
+        source, _ = google.auth.default()
+        target = impersonated_credentials.Credentials(
+            source_credentials=source, target_principal=principal, target_scopes=[]
+        )
+        return impersonated_credentials.IDTokenCredentials(
+            target_credentials=target, target_audience=audience, include_email=True
+        )
+
+    from google.oauth2.service_account import IDTokenCredentials
+
+    return IDTokenCredentials.from_service_account_file(
+        os.environ["GOOGLE_APPLICATION_CREDENTIALS"], target_audience=audience
+    )
+
+
 class Cloud:
     def __init__(self):
         self.demo = os.getenv("ROOMLEGO_DEMO") == "1"
@@ -38,7 +59,6 @@ class Cloud:
         self.credentials = None
         if not self.demo:
             import firebase_admin
-            from google.oauth2.service_account import IDTokenCredentials
 
             if os.getenv("FIREBASE_AUTH_EMULATOR_HOST"):
                 raise ValueError("Firebase emulator disabled")
@@ -47,10 +67,7 @@ class Cloud:
                 options={"projectId": project, "httpTimeout": 3}
             )
             if self.mode == "edge":
-                self.credentials = IDTokenCredentials.from_service_account_file(
-                    os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
-                    target_audience=self.url,
-                )
+                self.credentials = edge_credentials(self.url)
 
     def verify(self, token):
         if self.demo:

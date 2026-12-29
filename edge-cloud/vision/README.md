@@ -24,10 +24,26 @@ Per Compose con API sullo stesso network aggiungere `CLOUD_API_URL=http://api:80
 | `OUTBOX_PATH` | File SQLite, default `outbox.db`. La directory deve esistere. |
 | `CLOUD_API_URL` | URL base di roomlego-api. Obbligatorio e HTTPS in produzione. |
 | `FIREBASE_PROJECT_ID` | Progetto Firebase richiesto in produzione. |
-| `GOOGLE_APPLICATION_CREDENTIALS` | In produzione Edge, percorso del file del service account montato in sola lettura fuori dall'immagine. |
+| `EDGE_SERVICE_ACCOUNT` | Solo Edge in produzione. Email del service account Edge del progetto per ottenere ID token tramite ADC e impersonificazione. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Se manca `EDGE_SERVICE_ACCOUNT`, in produzione Edge indica il file JSON del service account Edge. |
 | `ROOMLEGO_BENCHMARK` | `1` abilita il replay esplicito, obbligatorio per `cloud`. |
 
 Auth demo con `Authorization: Bearer demo-luca` oppure `demo-giovanni` per `bldg_casa_demo`. `demo-outsider` riceve 403. In produzione il servizio verifica l'ID token Firebase e controlla i membri con GET sull'API. Per l'Edge la membership già verificata resta in memoria fino a un'ora se il trasporto fallisce. Serve un token valido e certificati Firebase disponibili nella cache SDK durante il distacco WAN. Il PUT usa `demo-edge` in demo o un Google ID token con audience uguale all'URL base dell'API.
+
+## Edge in produzione su Mac senza chiavi statiche
+
+Usa le Application Default Credentials (ADC) già attive sul Mac. L’operatore deve avere il ruolo `roles/iam.serviceAccountOpenIdTokenCreator` sul solo service account Edge. Vedi [provisioning IAM](../../infra/terraform/README.md#edge-in-produzione). L’SDK usa le ADC per richiedere un ID token con l’email del service account e l’URL HTTPS dell’API come audience. Il token si rinnova quando necessario.
+
+Imposta `FIREBASE_PROJECT_ID` al progetto Firebase, `CLOUD_API_URL` all’output Terraform `api_url` e, separatamente, `EDGE_SERVICE_ACCOUNT` all’email dell’output `edge_service_account`. Lascia `ROOMLEGO_DEMO` e `GOOGLE_APPLICATION_CREDENTIALS` assenti per usare le ADC utente locali. Non montare mai le ADC utente in un container Docker e non copiarle in un’immagine.
+
+```sh
+uv sync --frozen --python 3.11
+mkdir -p "$HOME/Library/Application Support/RoomLego/edge"
+DEPLOY_MODE=edge OUTBOX_PATH="$HOME/Library/Application Support/RoomLego/edge/outbox.db" \
+  uv run --no-sync uvicorn app:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Il servizio ascolta su loopback. Per l’app release usa un proxy HTTPS come descritto nella guida Terraform. Per avviare l’Edge con il file JSON del service account, lascia `EDGE_SERVICE_ACCOUNT` assente e imposta `GOOGLE_APPLICATION_CREDENTIALS` al percorso del file.
 
 ## Contratto
 

@@ -15,6 +15,7 @@ services:
       retries: 10
 
   vision:
+    image: ${COMPOSE_PROJECT_NAME}-vision
     build:
       context: ./vision
       args:
@@ -30,7 +31,7 @@ services:
       VISION_BACKEND: ${VISION_BACKEND:-opencv}
     volumes:
       - vision-data:/data
-    healthcheck:
+    healthcheck: &vision-healthcheck
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 5s
       timeout: 3s
@@ -38,6 +39,23 @@ services:
       start_period: 30s
     depends_on:
       api:
+        condition: service_healthy
+
+  benchmark:
+    profiles: [benchmark]
+    image: ${COMPOSE_PROJECT_NAME}-vision
+    pull_policy: never
+    ports:
+      - "127.0.0.1:8001:8000"
+    environment:
+      ROOMLEGO_DEMO: "1"
+      ROOMLEGO_BENCHMARK: "1"
+      DEPLOY_MODE: cloud
+      CLOUD_API_URL: http://api:8080
+      VISION_BACKEND: ${VISION_BACKEND:-opencv}
+    healthcheck: *vision-healthcheck
+    depends_on:
+      vision:
         condition: service_healthy
 
 volumes:

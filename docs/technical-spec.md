@@ -2,6 +2,8 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
+Il §3 descrive il contratto attuale. Le funzionalità previste dal piano, tra cui listener, notifiche e vista 3D, restano obiettivi. La demo usa aggiornamenti manuali via API, geometria assistita e due database SQLite locali. Il profilo `benchmark` avvia una seconda istanza di Vision sulla stessa macchina.
+
 ---
 
 ## 1. Architettura 3-Tier (Continuum On-device <-> Edge <-> Cloud)
@@ -18,13 +20,13 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 1. **Mobile -> Edge (LAN, HTTP `multipart/form-data`)**: il telefono invia un burst di 8 JPEG binari (ogni 45°, tetto applicativo 20 MiB) + metadati di posa (rotazione relativa MEMS, dimensioni confermate in modalità assistita, `request_id` idempotente, token utente).
 2. **Elaborazione locale sull'Edge**:
-   - Decodifica i JPEG e li elimina in un blocco `finally` al termine della richiesta (niente foto su disco persistente o nei log), esegue YOLO-World (e la depth se validata nello Spike), proietta le rilevazioni sulle 4 pareti e costruisce la proposta di `RoomFloorplan` in JSON (~2-20 KB).
+   - Decodifica i JPEG in memoria, esegue OpenCV o YOLO-World, proietta le rilevazioni sulle 4 pareti e costruisce la proposta di `RoomFloorplan` in JSON. La geometria usa le dimensioni dichiarate. L'uso della depth per la geometria resta in valutazione.
    - Salva la proposta nella propria outbox SQLite locale **prima** di inviare la risposta al telefono.
 3. **Edge -> Cloud (`roomlego-api`, WAN HTTPS JSON)**: l'Edge invia la proposta JSON via `PUT /v1/buildings/{b}/proposals/{request_id}` (usando un Service Account locale fuori da Git/Docker). Se la WAN è spenta, risponde subito `sync_status: "PENDING_SYNC"` al telefono e ritenta idempotentemente al ritorno della rete.
 4. **Edge -> Mobile (LAN, JSON)**: il telefono riceve la proposta modificabile, la salva in Room e la mostra nell'editor 2D.
-5. **Conferma & Lego Builder (`Mobile -> roomlego-api`, online)**: l'autore corregge/conferma la stanza via `POST /v1/buildings/{b}/rooms/{r}/confirm` (pubblicando v1 su Firestore); il secondo account la legge in sola lettura via listener Firestore e aggancia le stanze "tipo Lego" via `PUT /v1/buildings/{b}/layout` (`409` su modifica concorrente).
+5. **Conferma & Lego Builder (`Mobile -> roomlego-api`, online)**: l'autore corregge e conferma la stanza via `POST /v1/buildings/{b}/rooms/{r}/confirm` (pubblicando v1 su Firestore in produzione); il secondo account la legge tramite `GET /v1/buildings/{b}` e aggancia le stanze via `PUT /v1/buildings/{b}/layout` (`409` su modifica concorrente).
 
-> **Nota importante sui due archi**: solo l'**invio diretto di foto** al Cloud è riservato al Benchmark Mode (`roomlego-vision`). Auth, listener Firestore in sola lettura e conferme/layout JSON usano `roomlego-api` anche in produzione.
+> L'invio diretto di foto al Cloud è riservato al benchmark (`roomlego-vision`). Le conferme e i layout passano da `roomlego-api`. Le regole Firestore consentono la lettura diretta ai membri dell'edificio.
 
 ---
 
@@ -76,7 +78,7 @@ Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** si
 
 - **Firebase**:
   - **Firebase Authentication** (utenti del gruppo e verifica accesso estraneo).
-  - **Cloud Firestore**: persistenza di `buildings`, `rooms`, `connections` e versioni (per JSON da pochi KB non serve uno storage binario esterno a pagamento; se si usasse Cloud Storage for Firebase va tenuto conto che richiede piano Blaze).
+  - **Cloud Firestore**: documento `buildings/{b}` con layout, connessioni e versione. Le sottocollezioni `rooms` e `proposals` contengono le stanze e le proposte originali per il retry.
 - **GCP (con crediti studenti del corso)**:
   - **Cloud Run (Serverless + Autoscaling)**: espone le API di gestione/versioning delle stanze e l'endpoint `/v1/reconstruct` usato nel benchmark Cloud.
   - **Terraform**: definisce in modo riproducibile il servizio Cloud Run, i ruoli IAM e le configurazioni GCP effettivamente usate.
@@ -88,7 +90,7 @@ Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** si
 
 ### 3.1 `POST /v1/reconstruct` (Edge PC e Cloud Run)
 
-**Request**: `multipart/form-data`
+**Request**: `multipart/form-data` con `Authorization: Bearer <token>`. La demo accetta `demo-luca` e `demo-giovanni`. In produzione serve un Firebase ID token.
 - `metadata` (JSON string):
   ```json
   {
@@ -99,20 +101,29 @@ Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** si
     "declared_dimensions_m": { "width": 4.2, "depth": 3.5 },
     "capture_fov_deg": 62.0,
     "frames": [
-      { "index": 0, "filename": "f0.jpg", "azimuth_deg": 0.0, "pitch_deg": -2.1, "wall_hint": "W1" },
-      { "index": 1, "filename": "f1.jpg", "azimuth_deg": 60.0, "pitch_deg": -1.4, "wall_hint": "W1" }
+      { "index": 0, "filename": "f0.jpg", "azimuth_deg": 0, "pitch_deg": 0 },
+      { "index": 1, "filename": "f1.jpg", "azimuth_deg": 45, "pitch_deg": 0 },
+      { "index": 2, "filename": "f2.jpg", "azimuth_deg": 90, "pitch_deg": 0 },
+      { "index": 3, "filename": "f3.jpg", "azimuth_deg": 135, "pitch_deg": 0 },
+      { "index": 4, "filename": "f4.jpg", "azimuth_deg": 180, "pitch_deg": 0 },
+      { "index": 5, "filename": "f5.jpg", "azimuth_deg": 225, "pitch_deg": 0 },
+      { "index": 6, "filename": "f6.jpg", "azimuth_deg": 270, "pitch_deg": 0 },
+      { "index": 7, "filename": "f7.jpg", "azimuth_deg": 315, "pitch_deg": 0 }
     ]
   }
   ```
-- `files`: array di file binari `image/jpeg` (`f0.jpg`, `f1.jpg`, ...).
+- `files` è una parte binaria `image/jpeg` per frame, con nome corrispondente. Limite 20 MiB per l'intero multipart e 24 megapixel per frame. Vision accetta 6–8 frame con indici consecutivi. Gli angoli dell'esempio sono gli obiettivi della guida, mentre l'acquisizione reale invia gli azimut misurati. `roll_deg` è facoltativo e `wall_hint` viene ignorato.
 
-**Response**: `200 OK` (`application/json`, esempio sintetico illustrativo)
+**Response**: `200 OK` (`application/json`, esempio sintetico con valori segnaposto per la telemetria)
 ```json
 {
   "request_id": "550e8400-e29b-41d4-a716-446655440000",
-  "room_id": "room_studio_01",
+  "room_id": "room_550e8400-e29b-41d4-a716-446655440000",
   "building_id": "bldg_casa_demo",
-  "version": 1,
+  "room_name": "Studio",
+  "author_uid": "luca",
+  "confirmed": false,
+  "version": 0,
   "processed_on": "edge",
   "sync_status": "SYNCED",
   "geometry": {
@@ -129,44 +140,54 @@ Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** si
     ]
   },
   "openings": [
-    { "id": "D1", "type": "door", "wall_id": "W3", "offset_m": 2.9, "width_m": 0.9, "confidence": 0.91, "confirmed": false },
-    { "id": "WIN1", "type": "window", "wall_id": "W1", "offset_m": 1.3, "width_m": 1.5, "confidence": 0.87, "confirmed": false }
+    { "id": "D1", "type": "door", "wall_id": "W2", "offset_m": 1.5, "width_m": 0.9, "confidence": 0.91, "confirmed": false },
+    { "id": "WIN1", "type": "window", "wall_id": "W1", "offset_m": 1.3, "width_m": 1.5, "confidence": 0.87, "confirmed": false, "needs_review": true }
   ],
   "furniture": [
-    { "id": "F1", "type": "desk", "wall_id": "W1", "x_m": 2.0, "y_m": 0.5, "w_m": 1.6, "d_m": 0.8, "h_m": 0.75, "confidence": 0.90 }
+    { "id": "F1", "type": "desk", "wall_id": "W1", "x_m": 2.0, "y_m": 0.325, "w_m": 1.6, "d_m": 0.65, "h_m": 0.75, "confidence": 0.90 }
   ],
   "telemetry": {
-    "input_bytes": 16420110,
-    "cloud_json_bytes": 1890,
-    "server_decode_ms": 95,
-    "server_inference_ms": 620,
-    "server_fusion_ms": 38,
-    "server_cloud_sync_ms": 140
+    "input_bytes": 0,
+    "cloud_json_bytes": 0,
+    "server_decode_ms": 0,
+    "server_inference_ms": 0,
+    "server_fusion_ms": 0,
+    "server_cloud_sync_ms": 0
   }
 }
 ```
 
+L'offset indica il centro dell'apertura misurato dall'inizio della parete in senso orario. `needs_review` può comparire su aperture o arredi a cavallo di un angolo. OpenCV propone aperture da contorni rettangolari. Gli arredi richiedono YOLO.
+
+**ACK e retry.** L'Edge salva il JSON in outbox e invia `PUT /v1/buildings/{b}/proposals/{request_id}` con `demo-edge` in locale o Google ID token del service account in produzione. L'API restituisce la proposta diretta con `sync_status=SYNCED`. Il JSON trasmesso ha `server_cloud_sync_ms=0` perché precede l'ACK. La risposta locale misura il tentativo e indica `PENDING_SYNC` se la consegna fallisce. Vision ritenta ogni 5 secondi. Il client può aggiornare lo stato con `GET /v1/buildings/{b}`. Il replay dello stesso contenuto conserva la proposta originale, anche dopo la conferma. Un ID riutilizzato per contenuto diverso produce 409.
+
+**Benchmark.** `ROOMLEGO_BENCHMARK=1` abilita la richiesta con `X-RoomLego-Benchmark: 1`. In modalità `cloud` l'header è obbligatorio. La risposta usa `processed_on=edge` o `cloud`, `version=0`, `confirmed=false`, `sync_status=PENDING_SYNC` e `cloud_json_bytes=0`. La prova salta outbox, scrittura e retry. Gli header `X-RoomLego-Backend` e `X-RoomLego-First-Inference` identificano backend e prima inferenza del processo. In Compose gli URL sono `http://127.0.0.1:8000` per Edge e `http://127.0.0.1:8001` per il profilo `benchmark`. Per Cloud Run usa l'URL HTTPS del servizio Vision.
+
 ### 3.2 Schema di Assemblaggio Lego (`BuildingLayout` su Firestore)
+
+`GET /v1/buildings` restituisce `{"buildings":[...]}` con ID, nome e membri. Il dettaglio aggiunge `rooms` e `layout`, inizialmente nullo. Solo l'autore può pubblicare la stanza tramite `POST /v1/buildings/{b}/rooms/{r}/confirm` con `{"base_version":0,"room":...}`. La risposta è la stanza diretta con `confirmed=true` e `version=1`. I membri inviano `PUT /v1/buildings/{b}/layout` con `{"base_layout_version":0,"layout":...}` al primo salvataggio. L'API incrementa la versione, ricalcola l'area e restituisce il layout. Base obsoleta o conferma ripetuta producono 409.
+
+Esempio dopo il primo salvataggio, con la porta D1 dello Studio confermata e la porta D1 della cucina su W4. La cucina misura 3 × 3,5 m e il centro della porta dista 2 m dall'inizio di W4.
 
 ```json
 {
   "building_id": "bldg_casa_demo",
   "name": "Appartamento Demo",
-  "members": ["uid_luca", "uid_compagno"],
-  "version": 4,
+  "members": ["luca", "giovanni"],
+  "version": 1,
   "rooms": [
-    { "room_id": "room_salotto", "origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_deg": 0 },
-    { "room_id": "room_cucina",  "origin_x_m": 5.0, "origin_y_m": 0.0, "rotation_deg": 0 }
+    { "room_id": "room_550e8400-e29b-41d4-a716-446655440000", "origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_deg": 0 },
+    { "room_id": "room_cucina",  "origin_x_m": 4.2, "origin_y_m": 0.0, "rotation_deg": 0 }
   ],
   "connections": [
     {
-      "from_room_id": "room_salotto",
+      "from_room_id": "room_550e8400-e29b-41d4-a716-446655440000",
       "from_door_id": "D1",
       "to_room_id": "room_cucina",
       "to_door_id": "D1"
     }
   ],
-  "total_area_m2": 34.0
+  "total_area_m2": 25.2
 }
 ```
 

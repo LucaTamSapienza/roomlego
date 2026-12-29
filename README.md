@@ -1,72 +1,79 @@
 # RoomLego
 
-**3-Tier Mobile-Edge-Cloud Collaborative 2D/3D Floorplan Builder**  
-Course project for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome (A.Y. 2026-2027).
+Collaborative 2D floorplans for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
-## Overview
+RoomLego is a Type A project. Android captures eight JPEGs and relative poses, then sends a multipart request to a PC running Vision. The user supplies the room dimensions. Vision proposes openings, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
 
-RoomLego lets two users scan individual rooms with an Android smartphone, refine each room into a structured 2D floorplan (and optional extruded 3D view) via a local PC Edge node, and assemble multiple rooms into a full apartment or building layout by snapping shared doors together ("Lego-style").
+The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-The project implements a **Type A (3-Tier)** architecture along the **On-device <-> On-premises Edge <-> Cloud** continuum:
+## Local demo
 
-```text
-+---------------------------+        LAN (HTTP/multipart)        +-------------------------------+
-|   Tier 1: Mobile Android  |  --- 6-8 JPEG frames + poses --->  |     Tier 2: PC Edge Node      |
-|  CameraX + MEMS + OpenCV  |  <-- structured JSON (~2-20 KB) -  |  Docker + FastAPI + Vision    |
-|  Room (offline) + 2D/3D   |                                    |  (Depth/Detection + Fusion)   |
-+---------------------------+                                    +---------------+---------------+
-              |                                                                  |
-              |  Auth + Realtime sync (shared buildings)                         |  WAN HTTPS (JSON only,
-              |                                                                  |  no raw room photos)
-              v                                                                  v
-+------------------------------------------------------------------------------------------------+
-|                         Tier 3: Cloud Backend (GCP + Firebase)                                 |
-|   Firebase Auth + Firestore (shared buildings/versions) + Cloud Run (API & Cloud benchmark)    |
-|   Provisioned with Terraform                                                                   |
-+------------------------------------------------------------------------------------------------+
+Use Docker Compose 2.24.4+, Android SDK 35, JDK 21 and an Android 8+ device with USB debugging. Run the following from the repository root.
+
+```sh
+cd edge-cloud
+docker compose up --build -d --wait
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS -H 'Authorization: Bearer demo-luca' http://127.0.0.1:8080/v1/buildings
 ```
 
-### Core Capabilities
+OpenCV is the default backend. To run YOLO and the optional local benchmark, prepare the weights with [Vision](edge-cloud/vision/README.md) and run this command from `edge-cloud/`.
 
-1. **Guided 360° Room Capture (Android)**: CameraX + relative rotation MEMS (compass/gyroscope/inclinometer) + OpenCV blur guard guide the user to capture clean room walls, while Room stores drafts and offline sync queues.
-2. **Assisted Floorplan Reconstruction on Edge (PC)**: A containerized FastAPI service processes the high-resolution image burst locally (open-vocabulary detection with YOLO-World + metric depth estimation, with an assisted-dimensions fallback), merges views into an editable 2D room JSON, discards raw images locally for privacy, and forwards only the lightweight JSON to the Cloud.
-3. **Lego Door-Snapping & Collaborative Multi-Room Sync**: Two teammates can scan different rooms on separate devices, sync through Firestore, receive notifications when a new room arrives, and snap rooms together door-to-door on a 2D canvas (90° rotation + overlap validation + total area + room connectivity graph).
-4. **3-Tier Experimental Evaluation**: The exact same vision/reconstruction container runs on both the local PC Edge and GCP Cloud Run, enabling controlled benchmarks on end-to-end latency (cold/warm, WAN vs LAN), WAN bandwidth reduction (raw vs resized-on-mobile vs Edge-aggregated JSON), and detection/geometry accuracy.
-
-## Repository Structure
-
-```text
-roomlego/
-├── android/          # Kotlin Android app (MVVM, Coroutines/Flow, CameraX, Room, 2D/3D UI)
-├── edge-cloud/       # Shared Docker + FastAPI vision/reconstruction service (Edge & Cloud Run)
-├── infra/terraform/  # Terraform IaC for GCP Cloud Run, IAM, and supporting cloud resources
-├── benchmarks/       # Reproducible benchmark scripts, aggregated CSVs, and plots
-└── docs/
-    ├── implementation-plan.md             # Full implementation blueprint (UI, stack, DB, auth, algorithms, DoD)
-    ├── roadmap.md                         # Phased roadmap, Day 1-2 spike, 2-person parallel split
-    ├── technical-spec.md                  # Architecture, API/JSON contract, Edge/Cloud design, metrics
-    └── classroom/
-        ├── README.md                      # Index of course & Classroom references for the project
-        ├── exam-requirements.md           # Grading formula, Type A/B rules, 5 requirements, oral exam
-        └── self-assessment-checklist.md   # Official "Project description" form items mapped to RoomLego
+```sh
+ROOMLEGO_BENCHMARK=1 VISION_BACKEND=yolo docker compose --profile benchmark up --build -d --wait
+curl -fsS http://127.0.0.1:8001/health
 ```
 
-## Documentation
+For the same profile with OpenCV, set `VISION_BACKEND=opencv`. Both instances share the same image. The benchmark instance runs in cloud mode on loopback with no persistent volume. It requires `X-RoomLego-Benchmark: 1`. The [replay guide](benchmarks/README.md) explains how to use authorized captures. On one PC the replay measures local execution and loopback transport.
 
-- [Full Implementation Plan](docs/implementation-plan.md)
-- [Project Roadmap & Parallel Split](docs/roadmap.md)
-- [Technical Specification](docs/technical-spec.md)
-- [Course & Classroom Requirements](docs/classroom/README.md)
+### Android over USB
 
-## Team
+From `edge-cloud/` on macOS, with the device connected and authorized.
 
-- **Luca Tam**
-- **Giovanni Fiore**
+```sh
+cd ../android
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+./gradlew assembleDebug testDebugUnitTest
+adb reverse tcp:8000 tcp:8000
+adb reverse tcp:8080 tcp:8080
+adb reverse tcp:8001 tcp:8001
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
-## Quick Start
+In **Server**, set Edge to `http://127.0.0.1:8000` and Cloud to `http://127.0.0.1:8080`. Port 8001 is for benchmark replay only. For a private LAN use `ROOMLEGO_BIND` as described in the [Compose guide](edge-cloud/README.md).
 
-> Status: **Setup & Spike phase**. Setup commands will be populated as `android/`, `edge-cloud/`, and `infra/terraform/` are implemented.
+1. Choose **Luca**, open **Casa demo**, create a room and tap **Prova con 8 immagini di test**. Use 4 × 3 m and tap **Invia all’Edge**.
+2. In the editor, remove unwanted detections and add a door on W2 with center 1.5 m and width 0.9 m. Tap **Conferma e pubblica v1**.
+3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door on W4. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m².
+4. Switch to **Outsider** and refresh. The building list should be empty. See the [Android guide](android/README.md) for camera capture, offline drafts and conflict handling.
 
-1. **Edge node (local PC)**: `docker compose up` inside `edge-cloud/` (details to follow in Milestone 1).
-2. **Cloud backend (GCP)**: `terraform apply` inside `infra/terraform/` and deploy `edge-cloud/` to Cloud Run.
-3. **Android app**: open `android/` in Android Studio, configure Edge LAN IP / Firebase config, and run on a physical Android device or emulator.
+To demonstrate retry, stop the API with `docker compose stop api` from `edge-cloud/` before sending a new room. Vision returns `PENDING_SYNC`. Run `docker compose start --wait api` and refresh the building after the automatic retry. Use `docker compose --profile benchmark down` to stop the stack while keeping the two SQLite volumes.
+
+## Tests
+
+From the repository root in an isolated Python 3.11 environment with Docker running.
+
+```sh
+python -m pip install -r edge-cloud/api/requirements.txt pytest httpx2 httpx Pillow
+python -m pytest -q edge-cloud/api
+ROOMLEGO_E2E=1 python -m pytest -q edge-cloud/tests/test_compose.py
+```
+
+The Docker test uses isolated ports, synthetic JPEGs and a temporary project. It checks both benchmark modes, offline reconciliation, author permissions, door alignment and version conflicts. For [Firebase emulator setup](edge-cloud/README.md#emulatori-firebase) and the separate rules test, use the local Auth and Firestore emulators with the repository rules.
+
+```sh
+ROOMLEGO_FIREBASE_E2E=1 python -m pytest -q edge-cloud/api/test_firebase_emulators.py
+```
+
+## Scope and deployment
+
+The current workflow uses assisted dimensions and manual refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is experimental and the decision on automatic geometry awaits measured rooms. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
+
+The release app uses Firebase ID tokens and HTTPS. The production Edge verifies membership and sends proposals with a Google ID token for the API audience. Firestore rules grant members read access and restrict writes to the backend. See [Terraform and initial building setup](infra/terraform/README.md) for provisioning and [the API guide](edge-cloud/api/README.md) for the contract.
+
+- [Technical specification](docs/technical-spec.md)
+- [Implementation plan](docs/implementation-plan.md)
+- [Roadmap](docs/roadmap.md)
+- [Course requirements](docs/classroom/README.md)

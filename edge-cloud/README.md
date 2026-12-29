@@ -16,10 +16,13 @@ curl -fsS -H 'Authorization: Bearer demo-luca' http://127.0.0.1:8080/v1/building
 Il backend predefinito è `opencv`. Per YOLO prepara prima i pesi e il vocabolario in `vision/weights/` seguendo le istruzioni di Vision. Poi esegui
 
 ```sh
-VISION_BACKEND=yolo docker compose up --build -d --wait
+ROOMLEGO_BENCHMARK=1 VISION_BACKEND=yolo docker compose --profile benchmark up --build -d --wait
+curl -fsS http://127.0.0.1:8001/health
 ```
 
-Compose passa lo stesso valore al Dockerfile e al container. Per cambiare backend ricostruisci l’immagine con `--build`. Per consentire i benchmark locali imposta `ROOMLEGO_BENCHMARK=1` all’avvio, mantenendo la scelta di `VISION_BACKEND`. Solo le richieste multipart con header `X-RoomLego-Benchmark: 1` saltano la sincronizzazione e l’outbox. Il valore predefinito è `0` e queste richieste ricevono 403. Per Cloud Run consulta [Terraform](../infra/terraform/README.md).
+Compose passa lo stesso valore al Dockerfile e ai container. Per cambiare backend ricostruisci l’immagine con `--build`. Il profilo `benchmark` avvia una seconda istanza della stessa immagine con `DEPLOY_MODE=cloud`, priva di volumi e raggiungibile solo su `http://127.0.0.1:8001`, anche se `ROOMLEGO_BIND` espone l’Edge in LAN. Imposta `ROOMLEGO_BENCHMARK=1` per abilitare anche il replay sull’Edge. Il profilo funziona anche con `VISION_BACKEND=opencv`.
+
+Le richieste multipart con header `X-RoomLego-Benchmark: 1` saltano la sincronizzazione e l’outbox. In modalità cloud l’header è obbligatorio. Sull’Edge con il valore predefinito `ROOMLEGO_BENCHMARK=0` queste richieste ricevono 403. Per le prove consulta [Replay](../benchmarks/README.md) e per Cloud Run [Terraform](../infra/terraform/README.md).
 
 ## Persistenza e prova offline
 
@@ -32,7 +35,7 @@ docker compose start --wait api
 # Controlla il dettaglio dell’edificio dopo il retry automatico.
 ```
 
-`docker compose down` conserva i dati. `docker compose down -v` elimina entrambi i volumi del progetto. Per i formati JSON e i permessi vedi [API](api/README.md).
+`docker compose --profile benchmark down` ferma tutti i servizi e conserva i dati. Aggiungere `-v` elimina entrambi i volumi del progetto. Per i formati JSON e i permessi vedi [API](api/README.md).
 
 ## Test end-to-end isolato
 
@@ -44,3 +47,36 @@ ROOMLEGO_E2E=1 python -m pytest -q tests/test_compose.py
 ```
 
 Il test crea un progetto Compose con nome casuale, porte temporanee su loopback e volumi dedicati. Usa OpenCV e genera in memoria otto JPEG per richiesta. Verifica l’isolamento dell’estraneo, il campo `needs_review`, la sincronizzazione di Luca, l’arresto dell’API e la proposta offline di Giovanni. Attende la riconciliazione automatica prima del replay, conferma manualmente una porta per stanza e salva il layout. Controlla i conflitti 409 e il numero di stanze. Alla fine rimuove container, volumi e immagini locali del solo progetto di test.
+
+## Emulatori Firebase
+
+Per la prova Auth e Firestore usa Firebase CLI 16 e JDK 25. Da `edge-cloud/` prepara una directory temporanea e copia le regole del repository. Su macOS puoi usare il runtime di Android Studio se è JDK 25.
+
+```sh
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+emulators=$(mktemp -d)
+cp ../infra/terraform/firestore.rules "$emulators/firestore.rules"
+cd "$emulators"
+cat > firebase.json <<'JSON'
+{
+  "firestore": {"rules": "firestore.rules"},
+  "emulators": {
+    "auth": {"host": "127.0.0.1", "port": 19099},
+    "firestore": {"host": "127.0.0.1", "port": 18787},
+    "ui": {"enabled": false}
+  }
+}
+JSON
+firebase emulators:start --project demo-roomlego --only auth,firestore
+```
+
+In un secondo terminale, da `edge-cloud/` con Python 3.11, esegui
+
+```sh
+python -m pip install -r api/requirements.txt pytest httpx2
+ROOMLEGO_FIREBASE_E2E=1 python -m pytest -q api/test_firebase_emulators.py
+```
+
+La fixture usa solo gli endpoint loopback indicati e il progetto `demo-roomlego`. Crea tre utenti anonimi e un edificio univoco. Verifica prima che l’app rifiuti i token emulati, poi abilita il verificatore Firebase Admin solo nel TestClient HTTPS. Inserisce le proposte con l’SDK amministrativo e verifica conferma, layout, conflitti, lettura diretta dei membri e diniego delle scritture client via REST. Alla fine elimina i propri dati e utenti. Per fermare gli emulatori avviati per questa prova usa Ctrl+C nel primo terminale.

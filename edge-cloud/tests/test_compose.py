@@ -28,6 +28,9 @@ def compose(tmp_path):
   vision:
     ports: !override
       - "127.0.0.1::8000"
+  benchmark:
+    ports: !override
+      - "127.0.0.1::8000"
 """)
     project = "roomlego-e2e-" + uuid4().hex[:12]
     command = [
@@ -37,6 +40,8 @@ def compose(tmp_path):
         "/dev/null",
         "-p",
         project,
+        "--profile",
+        "benchmark",
         "-f",
         str(ROOT / "compose.yaml"),
         "-f",
@@ -45,7 +50,7 @@ def compose(tmp_path):
     env = dict(
         os.environ,
         VISION_BACKEND="opencv",
-        ROOMLEGO_BENCHMARK="0",
+        ROOMLEGO_BENCHMARK="1",
         ROOMLEGO_BIND="127.0.0.1",
     )
 
@@ -69,7 +74,7 @@ def headers(user):
     return {"Authorization": f"Bearer demo-{user}"}
 
 
-def capture(client, vision, user, request_id):
+def capture(client, vision, user, request_id, *, benchmark=False):
     from PIL import Image, ImageDraw
 
     frames, files = [], []
@@ -99,9 +104,12 @@ def capture(client, vision, user, request_id):
         "capture_fov_deg": 62,
         "frames": frames,
     }
+    auth = headers(user)
+    if benchmark:
+        auth["X-RoomLego-Benchmark"] = "1"
     return client.post(
         vision + "/v1/reconstruct",
-        headers=headers(user),
+        headers=auth,
         files=files,
         data={"metadata": json.dumps(metadata)},
     )
@@ -115,6 +123,7 @@ def test_two_users_offline_reconciliation_and_layout(compose):
 
     api = address("api", "8080")
     vision = address("vision", "8000")
+    cloud = address("benchmark", "8000")
     with httpx.Client(timeout=20, trust_env=False) as client:
         assert client.get(api + "/health").json()["status"] == "ok"
         assert client.get(vision + "/health").json() == {
@@ -122,6 +131,19 @@ def test_two_users_offline_reconciliation_and_layout(compose):
             "backend": "opencv",
             "mode": "edge",
         }
+        assert client.get(cloud + "/health").json() == {
+            "status": "ok",
+            "backend": "opencv",
+            "mode": "cloud",
+        }
+        assert capture(client, cloud, "luca", "replay").status_code == 403
+        for endpoint, mode in [(vision, "edge"), (cloud, "cloud")]:
+            response = capture(client, endpoint, "luca", "replay", benchmark=True)
+            result = response.raise_for_status().json()
+            assert result["processed_on"] == mode
+            assert result["sync_status"] == "PENDING_SYNC"
+            assert result["telemetry"]["cloud_json_bytes"] == 0
+        assert client.get(api + URL, headers=headers("luca")).json()["rooms"] == []
         assert client.get(api + URL, headers=headers("outsider")).status_code == 403
         assert capture(client, vision, "outsider", "forbidden").status_code == 403
         first = capture(client, vision, "luca", "studio").raise_for_status().json()

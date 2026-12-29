@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -25,7 +24,7 @@ import kotlin.math.min
 fun number(n: Double) = String.format(Locale.ITALY, "%.2f", n)
 
 @Composable
-private fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: List<Link> = emptyList()) {
+internal fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: List<Link> = emptyList()) {
     if (placements.isEmpty()) return
     val rooms = placements.mapNotNull { p -> plans.find { it.roomId == p.roomId }?.let { p to it } }
     if (rooms.isEmpty()) return
@@ -135,164 +134,6 @@ private fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: Lis
         drawLine(Color.White, start, end, 2.dp.toPx())
         for (p in listOf(start, end)) drawLine(Color.White, p, p - Offset(0f, 5.dp.toPx()))
         native.drawText("${number(meters)} m", end.x + 32.dp.toPx(), end.y + 3.dp.toPx(), measure)
-    }
-}
-
-private data class Entry(val opening: Opening, val center: String, val width: String)
-
-@Composable
-fun Editor(ui: Ui, model: RoomModel) {
-    val room = ui.room!!
-    val editable = !room.confirmed && ui.uid == room.authorUid
-    Title(room.roomName)
-    ui.archivedEdit?.let { local ->
-        var reviewing by remember { mutableStateOf(false) }
-        Text("Questa stanza è già pubblicata. La tua bozza locale è conservata.")
-        TextButton({ reviewing = true }) { Text("Confronta bozza locale") }
-        if (reviewing) AlertDialog(
-            onDismissRequest = { reviewing = false },
-            title = { Text("Bozza locale · v${local.version}") },
-            text = {
-                Column {
-                    Plan(listOf(Placement(local.roomId)), listOf(local))
-                    Text("${number(local.geometry.widthM)} × ${number(local.geometry.depthM)} m")
-                    Text("${local.openings.size} aperture · ${local.furniture.size} arredi")
-                }
-            },
-            confirmButton = { TextButton({ reviewing = false }) { Text("Conserva") } },
-            dismissButton = { TextButton({ reviewing = false; model.discardArchivedEdit() }) { Text("Elimina bozza") } }
-        )
-    }
-    val status = if (room.confirmed) "Confermata" else if (editable) "Pianta assistita" else "Sola lettura"
-    Text("$status · v${room.version} · ${room.authorUid}", color = MaterialTheme.colorScheme.primary)
-    if (room.syncStatus == "PENDING_SYNC") {
-        Text("In attesa del Cloud. Salva le modifiche e aggiorna l’edificio prima di pubblicare.")
-    }
-    var w by remember(room.requestId) { mutableStateOf(room.geometry.widthM.toString()) }
-    var d by remember(room.requestId) { mutableStateOf(room.geometry.depthM.toString()) }
-    var entries by remember(room.requestId) {
-        mutableStateOf(room.openings.map { Entry(it, it.offsetM.toString(), it.widthM.toString()) })
-    }
-    var allItems by remember(room.requestId) { mutableStateOf(room.furniture) }
-    var removedIds by remember(room.requestId) { mutableStateOf(emptySet<String>()) }
-    val items = allItems.filterNot { it.id in removedIds }
-    val width = meters(w)
-    val depth = meters(d)
-    val shape = if (width != null && depth != null) Geometry(width, depth) else room.geometry
-    val openings = entries.map {
-        it.opening.copy(offsetM = meters(it.center) ?: 0.0, widthM = meters(it.width) ?: 0.0)
-    }
-    val result = runCatching {
-        require(openings.all { it.offsetM > 0 }) { "Inserisci il centro di ogni apertura." }
-        require(openings.all { it.widthM > 0 }) { "Inserisci la larghezza di ogni apertura." }
-        room.edited(requireNotNull(width) { "Controlla la larghezza." },
-            requireNotNull(depth) { "Controlla la profondità." }, openings, items)
-    }
-    val preview = result.getOrNull()
-    val display = if (editable) preview ?: room.copy(
-        geometry = shape,
-        openings = openings.filter { it.widthM > 0 && it.offsetM >= it.widthM / 2 &&
-            it.offsetM + it.widthM / 2 <= shape.length(it.wallId) },
-        furniture = items.map { it.rebase(room.geometry, shape) }
-    ) else room
-    val placement = listOf(Placement(room.roomId))
-    View3DButton(placement, listOf(display), room.roomName)
-    Plan(placement, listOf(display))
-    Text("Porte in verde · Finestre in azzurro", style = MaterialTheme.typography.bodyMedium)
-    room.telemetry?.let { telemetry ->
-        var show by remember { mutableStateOf(false) }
-        TextButton({ show = !show }) { Text(if (show) "Nascondi telemetria" else "Telemetria Edge") }
-        if (show) {
-            fun value(key: String) = telemetry[key]?.asDouble?.let(::number) ?: "—"
-            Text("Ingresso ${value("input_bytes")} B · Cloud ${value("cloud_json_bytes")} B")
-            Text("Decodifica ${value("server_decode_ms")} ms · Inferenza ${value("server_inference_ms")} ms")
-            Text("Fusione ${value("server_fusion_ms")} ms · Sync ${value("server_cloud_sync_ms")} ms")
-        }
-    }
-    if (!editable) {
-        for (opening in room.openings) {
-            Text("${opening.id} · ${opening.wallId} · Centro ${number(opening.offsetM)} m · ${number(opening.widthM)} m")
-        }
-        FurniturePanel(room.geometry, room.furniture, false) {}
-        return
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Dimension("Larghezza", w, Modifier.weight(1f)) { w = it }
-        Dimension("Profondità", d, Modifier.weight(1f)) { d = it }
-    }
-    fun insert(wall: String, type: String = "door") {
-        val prefix = if (type == "door") "D" else "WIN"
-        val id = generateSequence(1) { it + 1 }.map { "$prefix$it" }.first { candidate ->
-            entries.none { it.opening.id == candidate }
-        }
-        val center = (if (wall == "W1") meters(w) else meters(d))?.div(2) ?: return
-        val span = if (type == "door") 0.9 else 0.0
-        val field = if (type == "door") "0,9" else ""
-        entries = entries + Entry(Opening(id, wall, center, span, type), center.toString(), field)
-    }
-    Text("Porta centrale · 90 cm", style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (wall in listOf("W2", "W4")) {
-            OutlinedButton({ insert(wall) }, Modifier.weight(1f), enabled = !ui.busy && (meters(d) ?: 0.0) >= 0.9) {
-                Text(if (wall == "W2") "W2 · Destra" else "W4 · Sinistra")
-            }
-        }
-    }
-    if (room.roomName.startsWith("TEST ·") && entries.isNotEmpty()) {
-        var clear by remember { mutableStateOf(false) }
-        TextButton({ clear = true }) { Text("Rimuovi tutte le aperture") }
-        if (clear) AlertDialog(
-            onDismissRequest = { clear = false }, title = { Text("Ripulire la proposta?") },
-            text = { Text("Rimuovi ${entries.size} aperture dalla bozza di test.") },
-            confirmButton = { TextButton({ entries = emptyList(); clear = false }) { Text("Rimuovi") } },
-            dismissButton = { TextButton({ clear = false }) { Text("Annulla") } }
-        )
-    }
-    Text("Pareti in senso orario, da W1 in alto. Misura il centro dall’inizio della parete.")
-    for ((index, entry) in entries.withIndex()) {
-        key(entry.opening.id) {
-            val opening = entry.opening
-            fun replace(value: Entry) {
-                entries = entries.toMutableList().apply { set(index, value) }
-            }
-            HorizontalDivider()
-            if (opening.needsReview) Text("Da verificare · vicino a un angolo", color = MaterialTheme.colorScheme.error)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${if (opening.type == "door") "Porta" else "Finestra"} ${opening.id}", Modifier.weight(1f))
-                TextButton({ entries = entries - entry }) { Text("Elimina") }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (wall in listOf("W1", "W2", "W3", "W4")) {
-                    FilterChip(wall == opening.wallId,
-                        { replace(entry.copy(opening = opening.copy(wallId = wall))) }, { Text(wall) })
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Dimension("Centro", entry.center, Modifier.weight(1f)) { replace(entry.copy(center = it)) }
-                Dimension("Larghezza", entry.width, Modifier.weight(1f)) { replace(entry.copy(width = it)) }
-            }
-        }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({ insert("W1") }, Modifier.weight(1f), enabled = !ui.busy && (meters(w) ?: 0.0) >= 0.9) {
-            Text("Aggiungi porta")
-        }
-        OutlinedButton({ insert("W1", "window") }, Modifier.weight(1f), enabled = !ui.busy && meters(w) != null) {
-            Text("Aggiungi finestra")
-        }
-    }
-    FurniturePanel(shape, display.furniture, !ui.busy, removedIds,
-        onRemoveDuplicates = { removedIds = removedIds + it },
-        onUndoReview = { removedIds = emptySet() }
-    ) { updated ->
-        allItems = mergeFurnitureEdits(allItems, updated, removedIds, room.geometry, shape)
-    }
-    result.exceptionOrNull()?.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    OutlinedButton({ model.saveRoom(preview!!, false) }, Modifier.fillMaxWidth(),
-        enabled = preview != null && !ui.busy) { Text("Salva modifiche locali") }
-    Button({ model.saveRoom(preview!!, true) }, Modifier.fillMaxWidth(),
-        enabled = preview != null && !ui.busy && room.syncStatus == "SYNCED" && !ui.conflict) {
-        Text("Conferma e pubblica v1")
     }
 }
 

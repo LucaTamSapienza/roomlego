@@ -75,18 +75,22 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
         Surface(Modifier.fillMaxSize(), color = palette.background) {
             val signingIn = ui.page == Page.HOME && ui.uid.isEmpty()
             Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
-                Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (ui.page != Page.HOME) TextButton(back, enabled = !blocked) { Text("‹ Indietro") }
-                    Image(painterResource(R.drawable.roomlego), null, Modifier.size(36.dp))
-                    Text("RoomLego", color = mint, style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                    if (ui.page == Page.HOME) {
-                        TextButton({ model.go(Page.SETTINGS) }, enabled = !blocked) { Text("Server") }
+                if (ui.page != Page.EDIT) {
+                    Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (ui.page != Page.HOME) TextButton(back, enabled = !blocked) { Text("‹ Indietro") }
+                        Image(painterResource(R.drawable.roomlego), null, Modifier.size(36.dp))
+                        Text("RoomLego", color = mint, style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        if (ui.page == Page.HOME) {
+                            TextButton({ model.go(Page.SETTINGS) }, enabled = !blocked) { Text("Server") }
+                        }
                     }
                 }
                 if (blocked) LinearProgressIndicator(Modifier.fillMaxWidth())
                 key(ui.page, ui.selected) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                    if (ui.page == Page.EDIT) {
+                        Editor(ui, model, back)
+                    } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!signingIn) ui.message?.let {
                             Text(it, color = if (ui.conflict) palette.error else mint)
@@ -94,22 +98,13 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                         if (ui.conflict) {
                             OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
                         }
-                        if (ui.page == Page.EDIT) ui.remoteUpdate?.let { Text(it, color = mint) }
                         when (ui.page) {
                             Page.HOME -> Home(ui, model)
                             Page.SETTINGS -> Settings(ui, model)
                             Page.BUILDING -> BuildingScreen(ui, model)
                             Page.NEW -> RoomForm(ui.canUseTestImages, model::start)
                             Page.CAPTURE -> camera()
-                            Page.EDIT -> {
-                                val room = ui.room!!
-                                if (room.authorUid == ui.uid && !room.confirmed) {
-                                    for (line in room.reconstructionSummary()) {
-                                        Text(line, style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                }
-                                Editor(ui, model)
-                            }
+                            Page.EDIT -> Unit
                             Page.LAYOUT -> Builder(ui, model)
                             Page.LAB -> Lab(ui, model)
                         }
@@ -303,7 +298,8 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
         OutlinedButton({ model.edit(room) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Text(room.roomName, fontWeight = FontWeight.Bold)
-                Text("${room.authorUid} · $status", style = MaterialTheme.typography.bodyMedium)
+                val owner = if (room.authorUid == ui.uid) "La tua stanza" else "Altro membro"
+                Text("$owner · $status", style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

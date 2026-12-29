@@ -228,8 +228,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    Altrimenti tocca di nuovo **Invia all’Edge** per ritentare con lo stesso UUID.
    Se l’Edge ha risposto con una proposta in attesa del Cloud, salva le modifiche
    locali e usa **Aggiorna e sincronizza** nell’edificio quando torna la rete.
-4. Nell’editor verifica le quote. Scegli **W2 · Destra** per aggiungere una porta centrale da 90 cm.
-   Per ripulire le vecchie proposte sintetiche usa **Rimuovi tutte le aperture**. Tocca **Conferma e pubblica v1**. Solo l’autore può pubblicare.
+4. Nell’editor scegli **Stanza** per verificare le quote. Tocca la parete destra
+   sulla pianta o scegli **Parete · Destra** in **Elenco**. Con **+ Porta** inserisci
+   una porta da 90 cm al centro della parete libera. Per ripulire le vecchie proposte
+   sintetiche usa **Elenco** e **Rimuovi tutte le aperture**. Scegli **Pubblica**
+   e conferma con **Pubblica v1**. Solo l’autore può pubblicare.
 5. Torna a **Edifici**, scegli **Cambia account** e accedi come **Giovanni**.
    Ripeti con una seconda stanza e una porta su W4 di uguali misure.
    Aggiorna l’edificio per leggere le stanze pubblicate.
@@ -243,47 +246,54 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Le bozze e la cache Room sono indicizzate per modalità, utente e URL Cloud.
 Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salvato in Room.
-Le correzioni dell’editor si conservano con **Salva modifiche locali**. Se una
+Le correzioni dell’editor si conservano con **Salva**. Se una
 pubblicazione concorrente precede la conferma, il confronto con la bozza resta
 accessibile dalla stanza pubblicata.
 
 ## Editor 2D e arredi
 
-All’apertura della proposta l’autore vede il numero di aperture e arredi.
-Quando disponibili, il riepilogo mostra i byte dell’intero multipart verso
-l’Edge, la dimensione del JSON destinato al Cloud e i tempi di decodifica,
-inferenza, fusione e tentativo di sincronizzazione. Quest’ultimo misura il
-tentativo durante la richiesta, anche se la consegna avviene più tardi.
+Tocca una parete, un’apertura o un arredo sulla pianta. La selezione si evidenzia
+e i comandi sotto la pianta cambiano in base all’elemento. **Elenco** permette di
+raggiungere gli stessi elementi anche quando si sovrappongono. Pizzica per
+ingrandire e usa due dita per spostare la pianta. **Vista 3D** mostra la stanza
+con le modifiche correnti.
 
-L’autore può correggere una proposta prima della pubblicazione. Le stanze confermate
-e le proposte degli altri utenti sono in sola lettura. **Aggiungi finestra** inserisce
-un’apertura inizialmente al centro di W1. Scegli la parete e indica la larghezza
-misurata. Le finestre appaiono in azzurro e le porte in verde.
+- **Stanza** modifica larghezza e profondità. Gli arredi conservano la distanza
+  dalle pareti di riferimento. Se un elemento esce dal perimetro o due aperture
+  si sovrappongono, l’app li segnala in rosso sulla pianta e in **Elenco**.
+  Correggili prima di salvare.
+- Seleziona una parete per usare **+ Porta**, **+ Finestra** o **+ Arredo**.
+  Le pareti in senso orario sono Alto (W1), Destra (W2), Basso (W3) e Sinistra (W4).
+  Le porte sono verdi e le finestre azzurre. La porta parte da 90 cm e la finestra
+  da 120 cm, ridotti alla lunghezza della parete per le finestre più strette.
+  L’app cerca lo spazio disponibile più vicino al centro.
+- Trascina un’apertura o un arredo per spostarlo lungo la parete o su un’altra
+  parete. L’app orienta gli arredi in base alla parete e limita il centro
+  all’intervallo disponibile. **Misure** permette di indicare la parete e la
+  distanza del centro dal suo inizio in senso orario. Per gli arredi controlla
+  anche tipo, larghezza, profondità e altezza. **Elimina** rimuove l’elemento.
+- **Annulla** ripristina fino a 24 modifiche nella sessione corrente. Un trascinamento
+  conta come una modifica. **Doppioni** propone arredi dello stesso tipo con punteggio
+  positivo e almeno l’80% di sovrapposizione rispetto all’ingombro più piccolo.
+  L’app suggerisce il punteggio maggiore e, a parità, il primo ID in ordine
+  lessicografico. Esamina le coppie o usa **Seleziona tutti i suggerimenti**,
+  controlla le rimozioni e scegli **Applica**. **Ripristina doppioni** recupera
+  gli arredi rimossi in questo modo prima del salvataggio.
+- **Dettagli** mostra lo stato e, se disponibile, la telemetria Edge con conteggi,
+  byte del multipart e del JSON Cloud, tempi di decodifica, inferenza, fusione
+  e tentativo di sincronizzazione. Quest’ultimo riguarda la richiesta iniziale.
 
-Il pannello **Arredi** raggruppa i suggerimenti per parete e li ordina per distanza
-dall’inizio del muro. La larghezza segue il muro. La profondità si estende verso
-l’interno. Vision stima la posizione e la larghezza, mentre profondità e altezza
-iniziali sono convenzionali. Il contorno ambra segnala `needs_review` presso un angolo.
-Con **Modifica** verifica il tipo, la parete, la distanza del centro e le tre misure
-in metri. **Applica** registra la revisione e **Rimuovi arredo** scarta un falso positivo.
+Vision stima posizione e larghezza degli arredi. Profondità e altezza iniziali
+sono convenzionali. Il contorno ambra segnala un elemento da verificare
+perché vicino a uno spigolo, sovrapposto o ambiguo tra più scatti. Gli arredi manuali hanno `confidence` pari a zero. App e API ammettono
+una sporgenza fino a 1 mm più un margine numerico di `1e-9` m per lato.
 
-**Rivedi possibili doppioni** confronta una coppia alla volta. Cerca arredi dello
-stesso tipo con punteggio positivo e almeno l’80% dell’ingombro più piccolo in
-comune, anche su pareti diverse. Suggerisce di tenere il punteggio maggiore
-(a parità, il primo ID in ordine lessicografico). Ogni confronto usa un arredo
-che resta. Scegli **Tieni entrambi** o **Rimuovi** e verifica gli ID prima di
-**Applica alla bozza**. **Annulla** scarta la selezione. Dopo l’applicazione,
-**Annulla rimozioni dei doppioni** ripristina gli arredi fino al salvataggio
-e conserva le altre modifiche.
-
-Con **Aggiungi arredo** scegli il tipo e inserisci le misure senza valori precompilati.
-Il campo `confidence` vale zero per gli inserimenti manuali, che non hanno un punteggio
-del detector. Le correzioni delle quote della stanza conservano le distanze dalle
-pareti di riferimento. Per gli arrotondamenti, app e API ammettono una sporgenza
-fino a 1 mm più un margine numerico di `1e-9` m per lato. Oltre questa tolleranza,
-correggi l’ingombro prima di salvare.
-**Salva modifiche locali** conserva gli arredi in Room. **Conferma e pubblica v1**
-invia i centri `x_m`, `y_m`, le dimensioni `w_m`, `d_m`, `h_m` e i campi previsti dall’API.
+**Salva** conserva le modifiche in Room. Con una proposta in attesa del Cloud,
+salva e aggiorna l’edificio prima di pubblicare. In caso di conflitto usa
+**Ricarica dal Cloud**. **Pubblica** richiede la conferma esplicita con
+**Pubblica v1**. La versione 1 blocca le modifiche anche per l’autore. Le stanze
+pubblicate e le proposte degli altri membri sono in sola lettura. Se un’altra
+pubblicazione precede la tua, usa **Confronta bozza locale** sulla stanza pubblicata.
 
 La planimetria ruota gli arredi insieme alle stanze. Le quote esterne indicano
 l’ingombro complessivo, mentre l’area somma le stanze. Due tratti verdi delimitano

@@ -163,7 +163,7 @@ class WorkflowTest {
             addProperty("server_fusion_ms", "invalid")
             addProperty("server_cloud_sync_ms", 0)
         }
-        assertEquals(listOf("Edge · 1 aperture · 0 arredi", "Invio 45812 byte · JSON Cloud 3241 byte",
+        assertEquals(listOf("Pianta · 1 apertura · 0 arredi", "Invio 45812 byte · JSON Cloud 3241 byte",
             "Inferenza 121,5 ms"), original.copy(telemetry = data).reconstructionSummary())
     }
 

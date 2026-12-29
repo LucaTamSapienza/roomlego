@@ -50,8 +50,14 @@ data class Floorplan(
     val telemetry: JsonObject? = null
 )
 
+fun Floorplan.objectCounts(): String {
+    val gaps = if (openings.size == 1) "1 apertura" else "${openings.size} aperture"
+    val items = if (furniture.size == 1) "1 arredo" else "${furniture.size} arredi"
+    return "$gaps · $items"
+}
+
 fun Floorplan.reconstructionSummary(): List<String> = buildList {
-    add("Edge · ${openings.size} aperture · ${furniture.size} arredi")
+    add("Pianta · ${objectCounts()}")
     val data = telemetry ?: return@buildList
     fun value(key: String) = runCatching { data.get(key)?.asDouble }.getOrNull()
         ?.takeIf { it.isFinite() && it >= 0 }

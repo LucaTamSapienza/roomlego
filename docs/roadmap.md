@@ -2,17 +2,19 @@
 
 Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a benchmark difendibili all'orale, dividendo il lavoro in modo pulito fra 2 persone.
 
-## Stato al 29/12/2026
+## Stato al 29/12/2026 su main `3c46e13`
+
+Sul Huawei abbiamo installato la **0.7 via Wi-Fi** e verificato l’accesso Firebase del primo membro. La scansione reale del salotto ha prodotto una **proposta v0 su Firestore** da confermare. Al primo invio il cold start di Cloud Run ha causato un HTTP 503 durante la verifica dei membri. Il secondo tentativo ha sincronizzato 3.241 byte di JSON con una sola proposta. Sul Mac abbiamo aumentato il timeout di lettura per questa verifica.
 
 | Ambito | Riscontro | Da completare |
 |---|---|---|
-| Android | La 0.4 è stata provata via USB e Wi-Fi locale. La 0.5 con revisione facoltativa dei doppioni e annullamento delle rimozioni ha superato il collaudo su emulatore Android 15. Il 29/12 sul Huawei ANE-LX1 con Android 9 abbiamo installato e avviato la 0.5 (build 5) dalla 0.4, conservando la stanza locale. **Verifica connessione** ha mostrato Edge online, Cloud online e Vision online. | Provare l’hotspot per la demo in aula. |
-| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. Creati i due account del gruppo e l’edificio condiviso. | Ogni membro deve impostare la prima password con **Imposta o recupera password**. |
-| Test | Nelle prime prove locali, build debug e release riuscite, 23 test JVM per variante, 17 test tra API, emulatori Auth e Firestore e Compose, 8 Vision e 6 sull’aggregazione dei report. Con la 0.5 e Firebase, debug e release hanno superato 35 test JVM ciascuna. Lint con 0 errori e 20 avvisi per variante. Sul Mac con i pesi YOLO e Depth, Vision ha superato tutti i 22 test, zero saltati. | Da verificare sul telefono fisico l’accesso con gli account del gruppo e le notifiche. |
-| Vision | YOLO e Depth misurati sui due panorami pubblici. Provata localmente anche l’immagine `linux/amd64`. Dopo il ripristino USB, gli otto scatti della prima stanza reale sono arrivati a YOLO sul Mac. La proposta conteneva arredi ripetuti. | Due stanze misurate per decidere sulla geometria automatica. Per ora si usano quote assistite. |
+| Android | Dalla 0.4 su USB e Wi-Fi alla 0.5 con revisione dei doppioni e annullamento delle rimozioni. La 0.6 ha conservato la sessione Firebase. Sull’emulatore Android 15 con la 0.7 abbiamo verificato il recupero delle bozze e il controllo di nitidezza con anteprima e scelta tra **Ripeti** e **Usa comunque**. | Provare l’hotspot in aula. |
+| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. Creati i due account del gruppo e l’edificio condiviso. | Verificare il login del secondo membro e la collaborazione su due stanze reali. |
+| Test | Con la 0.7 sono passati 40 test JVM per variante, 26 Vision con i pesi e 6 sui report. Nelle prime prove locali sono passati anche 17 test tra API, emulatori Auth e Firestore e Compose. | Ripetere le suite sulla versione finale e provare le notifiche sul Huawei. |
+| Vision | YOLO e Depth misurati sui due panorami pubblici. Provata localmente anche l’immagine `linux/amd64`. Dopo il ripristino USB, gli otto scatti della prima stanza reale sono arrivati a YOLO sul Mac. La proposta conteneva arredi ripetuti e porte mancanti. | Due stanze misurate per decidere sulla geometria automatica. Per ora si usano quote assistite. |
 | Esperimenti | [30 richieste su Mac](../benchmarks/results/local/README.md) e [15 dal Huawei via USB](../benchmarks/results/huawei-local/README.md) con Android 0.3 e resize sul telefono. [Aggregazione dei CSV](../benchmarks/report.py). | Confronto su WAN e Cloud Run, tempi di pubblicazione e accuratezza su stanze annotate. |
 
-Dopo l’interruzione dell’invio USB standard, abbiamo limitato il trasferimento a 3,8 MB/s e verificato lo SHA-256 dell’APK prima di eseguire `pm install -r`. Vedi la [guida Android](../android/README.md).
+Durante il passaggio alla 0.5, dopo l’interruzione dell’invio USB standard, abbiamo limitato il trasferimento a 3,8 MB/s e verificato lo SHA-256 dell’APK prima di eseguire `pm install -r`. Vedi la [guida Android](../android/README.md).
 
 Il 29/12 sull’emulatore Android 15 due utenti provvisori hanno effettuato l’accesso con Firebase e letto un edificio temporaneo. Un evento simulato ha attivato il listener Firestore e una notifica Android. Una caduta di ADB ha lasciato intatta la bozza. Alla ripetizione l’app ha inviato 8 JPEG sintetici a YOLO sul Mac via HTTPS e ADB reverse. L’Edge ha sincronizzato un JSON da 790 byte tramite Cloud Run su Firestore. Il primo utente ha confermato la stanza nell’app e il secondo l’ha riletta. Dati e account temporanei sono stati rimossi.
 
@@ -24,14 +26,13 @@ Una seconda prova dal Mac ha usato Vision YOLO nativa nel TestClient FastAPI, du
 
 La [guida di deploy](../infra/terraform/README.md#prova-di-integrazione-gcp) descrive come ripetere la prova. Restano lo stacco WAN reale in aula, le acquisizioni misurate e le ripetizioni controllate del benchmark.
 
-## Regola d'oro sul tempo
+## Priorità operative
 
-- **Prime 2 giornate**: spike tecnico reale su geometria, modelli vision e limiti Cloud Run, prima di scrivere l'intera app.
-- **Primi 2/3 del tempo**: MVP 3-Tier funzionante (Mobile <-> Edge <-> Cloud + Lego 2D a due stanze + resilienza WAN spenta).
-- **Ultimo 1/3 del tempo**: benchmark ripetibili, unit test, rifinitura demo, preparazione orale, badge GCP e ripasso *summary handout*.
-- **Vista 3D estrusa**: extra ad alto impatto da fare **solo dopo** che 2D, sync e misure sono stabili.
-
----
+1. **Due stanze reali e due account.** Misurare le stanze, una ingombra, e annotare le pose. Confrontare le proposte con le misure prima delle correzioni. Ogni membro corregge e conferma la propria stanza. Agganciare le porte e verificare che l’altro account rilegga il layout.
+2. **Rete e notifiche.** Provare Wi-Fi e hotspot sul Huawei. Verificare l’IP del Mac e adeguare il certificato TLS dell’Edge se cambia. Interrompere la WAN mantenendo la LAN, controllare `PENDING_SYNC`, ripresa automatica e assenza di duplicati. Provare anche il recupero della bozza con Edge irraggiungibile e le notifiche di nuova stanza e sync.
+3. **3D facoltativo.** La vista estrusa è ancora da implementare. È un extra del progetto, fuori dai requisiti del docente. Procedere solo con 2D, sync e misure stabili, a partire dalla pianta 2D validata.
+4. **Benchmark e verifica finale.** Completare le 90 prove della fase 4 oltre alle 45 locali già svolte. Preparare i burst durante le acquisizioni reali.
+5. **UI/UX e orale.** Solo dopo le prove pratiche rendere più intuitivo l’editor, poi verificare la demo finale e preparare l’orale.
 
 ## Divisione in 2 Track Paralleli
 
@@ -46,8 +47,9 @@ La [guida di deploy](../infra/terraform/README.md#prova-di-integrazione-gcp) des
 
 ## Fasi e Milestone
 
+I giorni indicati sono le stime del [piano iniziale](implementation-plan.md). Per le attività ancora aperte seguire le priorità operative sopra.
+
 ### Fase 0: Spike di Fattibilità (Giorni 1-2) [Insieme]
-Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
 
 - [x] Confermare disponibilità di almeno un Android fisico e connettività LAN diretta telefono <-> PC.
 - [ ] Provare anche l’hotspot del telefono per l'aula.
@@ -55,8 +57,8 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
 - [x] Testare sul PC Edge **YOLO-World** (`yolov8s-worldv2`) sulle classi congelate (`door`, `window`, `desk`, `chair`, `table`, `sofa`, `bed`, `bookshelf`, `cabinet`, `person`) e **Depth Anything V2 Metric Indoor** sui panorami pubblici.
 - [x] Distribuire `roomlego-vision` su **GCP Cloud Run** e verificare un upload multipart con otto JPEG sintetici.
 - [ ] Verificare il limite di **20 MiB** per l’upload multipart binario (limite HTTP/1 32 MiB), il consumo RAM/CPU e i tempi di cold/warm start.
-- [ ] **Decision Gate (fine Giorno 2)**:
-  - Se Depth + fusione automatica tiene l'errore sulle pareti accettabile e stabile su entrambe le stanze: si mantiene la stima automatica con conferma umana.
+- [ ] **Decisione sulla geometria**:
+  - Verificare le quote assistite col metro e valutare Depth come diagnostica. Considerare la stima automatica solo con errori accettabili e stabili in entrambe le stanze.
   - Se la geometria automatica è instabile: si congela subito la **modalità pianta assistita** (l'utente inserisce/conferma larghezza e lunghezza stanza, l'Edge rileva e posiziona aperture e mobili per parete con conferma umana).
 
 ### Fase 1: Fondamenta & Contratto (Giorni 3-5) [Parallelo]
@@ -70,7 +72,7 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
   - Progetto **Terraform** minimale in `infra/terraform/` per Cloud Run + IAM/servizi GCP e setup Firestore.
 
 ### Fase 2: Flusso 3-Tier Completo & Lego Builder 2D (Giorni 6-11) [Parallelo -> Integrazione]
-- [ ] **Track A (Mobile)**: editor, modifica degli arredi e assemblaggio 2D provati in demo. Listener Firestore e notifica verificati su emulatore Android 15. Sul Huawei restano da verificare l’accesso con gli account del gruppo e le notifiche.
+- [ ] **Track A (Mobile)**: editor, modifica degli arredi e assemblaggio 2D provati in demo. Listener Firestore e notifica verificati su emulatore Android 15. Sul Huawei restano da verificare il secondo login e le notifiche.
   - Visualizzatore ed editor **2D** della singola stanza (conferma/correzione pareti, porte, mobili).
   - **Lego Builder 2D**: aggancio magnetico porta-su-porta (rotazioni 0°/90°/180°/270°, controllo non-sovrapposizione a **1 mm**, larghezza porta coerente, area totale, grafo di connettività tra stanze).
   - Storage locale in **Room** (bozze `DRAFT` + cache) e listener Firestore in sola lettura + **Notifications** locali Android su sync/nuova stanza (FCM resta opzionale post-MVP).
@@ -87,11 +89,13 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
   - Stacco WAN mantenendo LAN attiva (Edge funziona, sync differito senza duplicati).
   - Stacco Edge (app salva bozza locale in Room).
 - [ ] **Unit test**: suite su snap Lego, collisioni rettangoli, rotazioni 90°, transizioni offline/retry idempotente, parsing JSON e ViewModel. I test JVM di geometria e workflow e i test API sono già disponibili.
-- [ ] **Extra (solo se 2D e sync sono già stabili)**: toggle **Vista 3D estrusa** dal JSON della casa/stanza (altezze convenzionali dichiarate, es. Three.js in WebView).
+- [ ] **Extra (solo se 2D, sync e misure sono stabili)**: toggle **Vista 3D estrusa** dal JSON 2D validato della casa o stanza (altezze convenzionali dichiarate, es. Three.js in WebView).
 
 ### Fase 4: Benchmark, Documentazione & Preparazione Orale (Giorni 16-20)
-- [ ] Eseguire il **protocollo sperimentale completo** (3 stanze reali misurate col metro, 5 ripetizioni automatizzate su 2 condizioni di rete, cold vs warm start, baseline JPEG ridimensionati sul telefono, separazione inferenza pura vs commit Cloud).
+- [ ] Selezionare le foto per il benchmark **prima dell’upload ordinario**. Preparare burst autorizzati senza persone fuori dal repository. Verificare la disponibilità degli scatti e ripeterli se necessario. Inviare JPEG al cloud solo con consenso esplicito.
+- [ ] Eseguire il [protocollo sperimentale](../benchmarks/README.md) con gli stessi burst su Wi-Fi e hotspot. Tre stanze misurate × tre target (Edge, Cloud Run originale e ridimensionato sul telefono) × cinque ripetizioni × due reti = **90 prove** con ID distinti. Separare cold e warm start, inferenza e conferma di pubblicazione. Misurare il traffico WAN effettivo separatamente dai byte HTTP.
 - [ ] Generare CSV aggregati e grafici chiari in `benchmarks/` (latenza scomposta, byte WAN, precision/recall per classe, errore assoluto in cm prima dell'editing, confronto casi in cui conviene Edge vs Cloud).
 - [ ] Aggiornare `README.md` con comandi esatti di avvio e risultati sperimentali. Sono già documentati avvio locale e risultati su Mac e Huawei. Aggiungere i risultati del protocollo completo.
-- [ ] Preparare demo live + fallback video/replay dichiarato, verificare accesso al repo GitHub, compilare e inviare il **form di autovalutazione** qualche giorno prima dell'appello.
-- [ ] **Individuale (entrambi)**: completare i **badge Google Cloud** su `skills.google`, verificare stato della flipped classroom e studiare il **summary handout**.
+- [ ] Dopo le prove, semplificare la selezione delle pareti, la correzione di porte e arredi e la conferma della stanza. Ripetere il flusso con entrambi gli account.
+- [ ] Preparare demo live + fallback video/replay dichiarato, verificare l’accesso del docente al repository GitHub, compilare e inviare il **form di autovalutazione** qualche giorno prima dell'appello.
+- [ ] **Individuale (entrambi)**: completare i **badge Google Cloud** su `skills.google`, verificare l’esito della flipped classroom, preparare il paper se necessario e studiare il **summary handout**.

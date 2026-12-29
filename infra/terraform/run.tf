@@ -103,8 +103,7 @@ resource "google_cloud_run_v2_service" "roomlego" {
     }
   }
   depends_on = [
-    google_identity_platform_config.auth,
-    google_firebaserules_release.firestore,
+    google_project_service.enabled,
     google_project_iam_member.database
   ]
 }

@@ -19,9 +19,20 @@ docker buildx build --platform linux/amd64 --push -t "$API_IMAGE" edge-cloud/api
 docker buildx build --platform linux/amd64 --build-arg VISION_BACKEND="${VISION_BACKEND:-opencv}" --push -t "$VISION_IMAGE" edge-cloud/vision
 ```
 
-4. Torna in `infra/terraform`, imposta le variabili Terraform con gli URI pubblicati, preferibilmente con digest immutabili, e verifica `terraform plan` prima di `terraform apply`. Per il benchmark usa lo stesso backend e gli stessi pesi su Edge e Cloud. Il valore predefinito di `vision_backend` è `opencv`.
+4. Torna in `infra/terraform` e imposta le variabili Terraform con gli URI pubblicati, preferibilmente con digest immutabili. Per il benchmark usa lo stesso backend e gli stessi pesi su Edge e Cloud. Il valore predefinito di `vision_backend` è `opencv`. Prima del provisioning Firebase, verifica nella console Firebase che l’account utente usato da Terraform abbia accettato i termini di servizio. Se la verifica è in corso, puoi [provare i soli servizi Cloud Run](#prova-dei-servizi-cloud-run). Per rendere operativo il progetto, esamina il piano completo con `terraform plan` e applicalo con `terraform apply` senza target. Il piano completo include Firebase, Auth, Firestore e le regole di accesso.
 5. Registra l’app Android in Firebase e crea i due account del gruppo tramite email e password. Esegui il [seed dell’edificio](#edificio-iniziale) con i due UID Firebase. Tieni l’utente di prova estraneo fuori dall’array.
 6. Usa `api_url` per l’API delle planimetrie e `vision_url` per il benchmark Cloud. Configura il servizio locale come descritto in [Edge in produzione](#edge-in-produzione).
+
+## Prova dei servizi Cloud Run
+
+Con le immagini già pubblicate, `terraform plan -target=google_cloud_run_v2_service_iam_member.invoke` seleziona i due servizi e i rispettivi invoker. Verifica nel piano anche le dipendenze necessarie, tra cui le API di progetto, gli account di servizio e i ruoli database. Dopo l’applicazione del piano mirato puoi verificare l’avvio e il controllo degli accessi prima del provisioning Firebase.
+
+Su entrambi gli URL HTTPS verifica che `GET /health` restituisca 200. Senza header `Authorization` e senza corpo, verifica che entrambe le richieste seguenti restituiscano 401.
+
+- API su `api_url` con `GET /v1/buildings`.
+- Vision su `vision_url` con `POST /v1/reconstruct` e header `X-RoomLego-Benchmark: 1`.
+
+Per usare l’app con dati reali, completa il piano e l’applicazione senza target e prosegui con la registrazione degli utenti e il seed dell’edificio.
 
 ## Edge in produzione
 

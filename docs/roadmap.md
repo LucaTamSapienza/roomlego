@@ -6,12 +6,13 @@ Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a 
 
 | Ambito | Riscontro | Da completare |
 |---|---|---|
-| Android | APK 0.3 sul Huawei ANE-LX1 con Android 9. App provata via USB e Wi-Fi locale. | Hotspot, acquisizione privata di stanze reali e verifica di pose e nitidezza. |
-| Collaborazione | Test API, conferma delle stanze e assemblaggio 2D con utenti demo. Auth e Firestore provati con emulatori locali. | Account reali, servizi Cloud, listener e notifiche con Firebase configurato. |
+| Android | APK 0.4 installato sul Huawei ANE-LX1 con Android 9. App provata via USB e Wi-Fi locale. L’editor gestisce finestre e arredi. | Hotspot, acquisizione privata di stanze reali e verifica di pose e nitidezza. |
+| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. | Account reali, servizi Cloud, listener e notifiche con Firebase configurato. |
+| Test | Build debug e release riuscite, 23 test JVM superati per variante, lint con 0 errori e 19 avvisi per variante. Superati 17 test tra API, emulatori Auth e Firestore e Compose, 8 Vision e 6 sull’aggregazione dei report. | Verifiche sul deployment reale. |
 | Vision | YOLO e Depth misurati sui due panorami pubblici. Provata localmente anche l’immagine `linux/amd64`. | Due stanze misurate per decidere sulla geometria automatica. Per ora si usano quote assistite. |
-| Esperimenti | [30 richieste su Mac](../benchmarks/results/local/README.md) e [15 dal Huawei via USB](../benchmarks/results/huawei-local/README.md), con resize sul telefono nella seconda prova. | Confronto su WAN e Cloud Run, tempi di pubblicazione e accuratezza su stanze annotate. |
+| Esperimenti | [30 richieste su Mac](../benchmarks/results/local/README.md) e [15 dal Huawei via USB](../benchmarks/results/huawei-local/README.md) con Android 0.3 e resize sul telefono. [Aggregazione dei CSV](../benchmarks/report.py). | Confronto su WAN e Cloud Run, tempi di pubblicazione e accuratezza su stanze annotate. |
 
-Le prove finora hanno usato servizi locali. Le caselle sotto indicano le attività del piano ancora aperte, comprese quelle verificate solo in parte.
+Le prove hanno usato immagini sintetiche o panorami pubblici e servizi locali. Restano da provare le acquisizioni private, la WAN e GCP. Le caselle aperte includono le attività verificate solo in parte.
 
 ## Regola d'oro sul tempo
 
@@ -58,7 +59,7 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
   - Progetto **Terraform** minimale in `infra/terraform/` per Cloud Run + IAM/servizi GCP e setup Firestore.
 
 ### Fase 2: Flusso 3-Tier Completo & Lego Builder 2D (Giorni 6-11) [Parallelo -> Integrazione]
-- [ ] **Track A (Mobile)**: editor e assemblaggio 2D provati in demo. Restano da verificare la gestione degli arredi e gli aggiornamenti con Firebase reale.
+- [ ] **Track A (Mobile)**: editor, modifica degli arredi e assemblaggio 2D provati in demo. Restano da verificare gli aggiornamenti con Firebase reale.
   - Visualizzatore ed editor **2D** della singola stanza (conferma/correzione pareti, porte, mobili).
   - **Lego Builder 2D**: aggancio magnetico porta-su-porta (rotazioni 0°/90°/180°/270°, controllo non-sovrapposizione a **1 mm**, larghezza porta coerente, area totale, grafo di connettività tra stanze).
   - Storage locale in **Room** (bozze `DRAFT` + cache) e listener Firestore in sola lettura + **Notifications** locali Android su sync/nuova stanza (FCM resta opzionale post-MVP).

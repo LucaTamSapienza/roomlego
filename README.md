@@ -8,6 +8,8 @@ The local demo runs all services on one PC with demo identities and SQLite. The 
 
 ## Local demo
 
+On 29 December 2026, two demo accounts on one Huawei ANE-LX1 used Android 0.3 to assemble Studio and Salotto, two synthetic 4 × 3 m rooms. The saved 24 m² layout (v1) persisted after the services restarted. In a separate test with 0.4 installed, one account moved a desk from W2 to W1 in the editor and confirmed the room. The other account retrieved the updated position. The editor supports windows and furniture.
+
 On macOS, start Docker and connect one authorized Android 8+ device with USB debugging. Use Docker Compose 2.24.4+, Android SDK 35 and JDK 21. Run these commands from the repository root.
 
 ```sh
@@ -44,9 +46,13 @@ docker compose -p roomlego --env-file /dev/null -f edge-cloud/compose.yaml start
 
 The [local report](benchmarks/results/local/README.md) records 30 successful HTTP requests across two public panoramas, with YOLO running in two containers on the same Mac. The second container simulated the cloud endpoint. The replay used loopback and resized images on the Mac. WAN, Cloud Run and publication latency remain to be measured. See the [replay guide](benchmarks/README.md) for authorized datasets and the [Android guide](android/README.md) for the separate on-device resize path.
 
-The [Huawei Benchmark Lab report](benchmarks/results/huawei-local/README.md) covers 15 requests from Android over USB to two local YOLO containers. For one synthetic burst, resizing on the phone reduced the median request body by 45.8% and increased median total time by 18.2% compared with the original JPEGs on the same simulated cloud endpoint.
+The [Huawei Benchmark Lab report](benchmarks/results/huawei-local/README.md) covers 15 requests from Android 0.3 over USB to two local YOLO containers. For one synthetic burst, resizing on the phone reduced the median request body by 45.8% and increased median total time by 18.2% compared with the original JPEGs on the same simulated cloud endpoint.
+
+Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs into Markdown. The [report guide](benchmarks/README.md#report-markdown-dai-csv) gives the command for all three CSV files.
 
 ## Tests
+
+On 29 December, both Android variants built successfully and passed 23 JVM tests each. Lint reported 0 errors and 19 warnings per variant. The local suites passed 17 tests across the API, Firebase emulators and Compose, 8 for Vision and 6 for report aggregation.
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
 

@@ -80,7 +80,9 @@ in metri. **Applica** registra la revisione e **Rimuovi arredo** scarta un falso
 Con **Aggiungi arredo** scegli il tipo e inserisci le misure senza valori precompilati.
 Il campo `confidence` vale zero per gli inserimenti manuali, che non hanno un punteggio
 del detector. Le correzioni delle quote della stanza conservano le distanze dalle
-pareti di riferimento. Se un ingombro esce dalla stanza, correggilo prima di salvare.
+pareti di riferimento. Per gli arrotondamenti, app e API ammettono una sporgenza
+fino a 1 mm più un margine numerico di `1e-9` m per lato. Oltre questa tolleranza,
+correggi l’ingombro prima di salvare.
 **Salva modifiche locali** conserva gli arredi in Room. **Conferma e pubblica v1**
 invia i centri `x_m`, `y_m`, le dimensioni `w_m`, `d_m`, `h_m` e i campi previsti dall’API.
 
@@ -183,16 +185,6 @@ Il grafo conta le stanze raggiungibili dalla prima stanza inserita.
 
 ## Recupero via ADB
 
-Per conservare i JPEG per il replay, esportali **prima dell’invio** dalla build debug.
-
-```sh
-adb shell run-as it.roomlego ls files/bursts
-mkdir -p ../benchmarks/raw_photos
-adb exec-out run-as it.roomlego tar -C files -cf - bursts > ../benchmarks/raw_photos/bursts.tar
-tar -xf ../benchmarks/raw_photos/bursts.tar -C ../benchmarks/raw_photos
-```
-
-L’archivio contiene tutte le sessioni ancora locali, anche quelle parziali.
-Per il replay reale scegli una cartella con otto voci in `frames` e verifica
-che ogni `filename` corrisponda a un JPEG della dimensione indicata in `bytes`.
-Escludi gli esempi con `synthetic: true` e i nomi con prefisso `TEST ·`.
+Prima dell’invio, scegli una sola acquisizione completa e autorizzata nella build
+debug. Segui la [procedura di export per UUID](../benchmarks/README.md#spike-offline-su-un-burst-huawei)
+per salvare i JPEG e il manifest in una cartella privata esterna al repository.

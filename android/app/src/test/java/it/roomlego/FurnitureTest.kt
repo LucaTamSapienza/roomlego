@@ -4,6 +4,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.nextUp
 
 class FurnitureTest {
     private val shape = Geometry(4.0, 3.0)
@@ -67,6 +68,27 @@ class FurnitureTest {
         assertThrows(IllegalArgumentException::class.java) { plan.edited(4.0, 1.5, emptyList()) }
         assertThrows(IllegalArgumentException::class.java) {
             plan.edited(4.0, 3.0, emptyList(), listOf(item("W4").copy(dM = -0.5)))
+        }
+    }
+
+    @Test
+    fun perimeterAllowsOneMillimeterPlusEpsilonButRejectsLargerOverhangs() {
+        val tolerance = 0.001 + 1e-9
+        val desk = item("W2").copy(wM = 1.0, dM = 0.5)
+        fun atEdges(overhang: Double) = listOf(
+            desk.copy(xM = 0.25 - overhang),
+            desk.copy(xM = shape.widthM - 0.25 + overhang),
+            desk.copy(yM = 0.5 - overhang),
+            desk.copy(yM = shape.depthM - 0.5 + overhang)
+        )
+        for (furniture in atEdges(0.001)) furniture.validate(shape)
+        val boundary = desk.copy(xM = 0.0, dM = 2 * tolerance)
+        boundary.validate(shape)
+        assertThrows(IllegalArgumentException::class.java) {
+            boundary.copy(dM = boundary.dM.nextUp()).validate(shape)
+        }
+        for (furniture in atEdges(tolerance + 1e-8)) {
+            assertThrows(IllegalArgumentException::class.java) { furniture.validate(shape) }
         }
     }
 

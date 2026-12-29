@@ -52,9 +52,13 @@ data class Furniture(
 
     fun validate(shape: Geometry) {
         require(listOf(wM, dM, hM).all { it > 0 && it <= 10000 }) { "$name · Controlla le dimensioni." }
-        val box = footprint(Placement(""))
-        require(box.left >= -1e-8 && box.top >= -1e-8 &&
-            box.right <= shape.widthM + 1e-8 && box.bottom <= shape.depthM + 1e-8) {
+        val tolerance = 0.001 + 1e-9
+        val sideWall = wallId == "W2" || wallId == "W4"
+        val spanX = if (sideWall) dM else wM
+        val spanY = if (sideWall) wM else dM
+        val clearanceX = minOf(xM, shape.widthM - xM) - spanX / 2
+        val clearanceY = minOf(yM, shape.depthM - yM) - spanY / 2
+        require(minOf(clearanceX, clearanceY) >= -tolerance) {
             "$name · $wallId esce dalla stanza. Correggi centro o dimensioni."
         }
     }

@@ -4,6 +4,34 @@
 
 [Benchmark Lab su Huawei](results/huawei-local/README.md) con 15 richieste su USB, un burst sintetico e resize sul telefono. Entrambi i percorsi usano container locali sul Mac.
 
+## Report Markdown dai CSV
+
+Dalla radice del repository, con Python 3.11 e la sola libreria standard. L'esempio stampa le 45 prove locali già disponibili. Per salvare il report aggiungere `> report.md` scegliendo un percorso esterno ai dati grezzi.
+
+```sh
+python3.11 benchmarks/report.py \
+  --android usb-locale benchmarks/results/huawei-local/huawei.csv \
+  --replay panorama benchmarks/results/local/lebombo.csv \
+  --replay panorama benchmarks/results/local/artist_workshop.csv
+python3.11 -m unittest discover -s benchmarks -v
+```
+
+Ripetere `--android RETE CSV` per ogni export. La CLI usa `synthetic` per distinguere le acquisizioni reali dai test e la rete indicata quando manca la colonna `network`. Gli export Android sono cumulativi. Per ciascuna rete selezionare le righe della sessione corretta in una copia di lavoro, conservando l'intestazione. Ripetere `--replay ORIGINE CSV` per i file di replay, che riportano già la rete. Dichiarare l'origine come `reale`, `sintetico`, `panorama` o `ignoto`. Il report scarta le copie identiche di uno stesso `run_id` e segnala conflitti di dati o etichette.
+
+Ogni gruppo distingue fonte, origine, burst, rete, backend e target. Le mediane usano i successi HTTP 200. L'IQR del tempo totale richiede almeno due campioni. I campi mancanti restano vuoti nel calcolo e compaiono come `—` nel report. Con `--split-first` separare prima inferenza del processo, successive e fase ignota. Per le righe annotate, precision e recall usano i conteggi TP, FP e FN sommati per classe.
+
+Per l'aula usare tre stanze misurate, una ingombra, e gli stessi burst su Wi-Fi e hotspot. Eseguire cinque ripetizioni per ciascuno dei tre target su entrambe le reti. Attendersi 90 identificativi unici per una serie completa. Annotare hardware, endpoint effettivi, build, pesi e condizioni. Un esempio con due export Android già separati per rete e due replay della stessa stanza è
+
+```sh
+python3.11 benchmarks/report.py --split-first \
+  --android wifi /percorso/android-wifi.csv --android hotspot /percorso/android-hotspot.csv \
+  --replay reale /percorso/stanza1-wifi.csv --replay reale /percorso/stanza1-hotspot.csv
+```
+
+I target `cloud_raw` e `cloud_resized` indicano il percorso richiesto. Per una prova su container locali usare etichette di rete esplicite come `usb-locale` o `loopback`. I byte del report sono i corpi HTTP. Misurare separatamente il traffico WAN effettivo, l'avvio del servizio e l'ACK di pubblicazione.
+
+## Eseguire il replay
+
 Usare solo burst autorizzati senza persone. Tenere JPEG, manifest e annotazioni in una directory privata esterna al repository. L'invio richiede `--authorize-upload` e gli URL espliciti. La demo accetta solo loopback. Per la prova con Firebase, omettere `--demo` e usare HTTPS per il Cloud. Il token è richiesto interattivamente, senza registrarlo nel CSV.
 
 Per un test locale avviare due container dalla stessa immagine con `ROOMLEGO_DEMO=1` e `ROOMLEGO_BENCHMARK=1`. Pubblicare la porta 8000 su loopback alle porte 8000 e 8001 rispettivamente con `DEPLOY_MODE=edge` e `DEPLOY_MODE=cloud`. Dalla directory `edge-cloud/vision` eseguire

@@ -41,6 +41,9 @@ resource "google_firebase_project" "roomlego" {
 resource "google_identity_platform_config" "auth" {
   provider = google-beta
   project  = var.project_id
+  multi_tenant {
+    allow_tenants = false
+  }
   sign_in {
     email {
       enabled           = true
@@ -48,6 +51,10 @@ resource "google_identity_platform_config" "auth" {
     }
     anonymous {
       enabled = false
+    }
+    phone_number {
+      enabled            = false
+      test_phone_numbers = {}
     }
   }
   depends_on = [google_firebase_project.roomlego]

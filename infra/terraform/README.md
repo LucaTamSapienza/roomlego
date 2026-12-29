@@ -36,6 +36,8 @@ Per usare l’app con dati reali, completa il piano e l’applicazione senza tar
 
 ## Edge in produzione
 
+Per predisporre l’accesso senza chiavi, imposta `edge_operator_email` con l’indirizzo dell’account utente dell’operatore. Terraform assegna a quell’utente il ruolo `roles/iam.serviceAccountOpenIdTokenCreator` sul solo service account Edge, così può richiedere ID token OpenID Connect per conto dell’Edge. Il valore predefinito `null` omette il binding. Questa opzione riguarda solo IAM. L’avvio del servizio continua a usare il file JSON descritto di seguito.
+
 Terraform crea il service account indicato da `edge_service_account` senza generare chiavi. Il codice Edge usa `IDTokenCredentials.from_service_account_file` con un file JSON del service account già disponibile tramite il processo autorizzato del progetto. L’impersonificazione non è implementata. Conserva il file fuori dal repository e dall’immagine, montandolo in sola lettura.
 
 Da `edge-cloud/vision` usa l’immagine locale con backend e pesi corrispondenti al servizio Cloud. Imposta `PROJECT_ID` al progetto Firebase, `API_URL` all’output HTTPS `api_url` senza slash finale e `EDGE_ACCOUNT_FILE` al percorso assoluto del file sul PC. Usa un volume dedicato per l’outbox di produzione.

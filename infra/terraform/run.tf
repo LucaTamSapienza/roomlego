@@ -10,6 +10,14 @@ resource "google_service_account" "runtime" {
   depends_on = [google_project_service.enabled]
 }
 
+resource "google_service_account_iam_member" "edge_operator" {
+  provider           = google-beta
+  count              = var.edge_operator_email == null ? 0 : 1
+  service_account_id = google_service_account.runtime["edge"].name
+  role               = "roles/iam.serviceAccountOpenIdTokenCreator"
+  member             = "user:${var.edge_operator_email}"
+}
+
 resource "google_project_iam_member" "database" {
   provider = google-beta
   for_each = {
@@ -63,6 +71,10 @@ resource "google_cloud_run_v2_service" "roomlego" {
   location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL"
   deletion_protection = true
+  scaling {
+    manual_instance_count = 0
+    min_instance_count    = 0
+  }
   lifecycle {
     postcondition {
       condition     = each.key != "api" || contains(self.urls, local.api_url)

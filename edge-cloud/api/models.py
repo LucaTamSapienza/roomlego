@@ -1,0 +1,147 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Id = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,128}$", max_length=128)]
+Name = Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")]
+Uid = Annotated[str, Field(min_length=1, max_length=128)]
+Length = Annotated[float, Field(gt=0, le=10000)]
+Coordinate = Annotated[float, Field(ge=-1000000, le=1000000)]
+Version = Annotated[int, Field(ge=0, lt=2**63 - 1)]
+WallId = Literal["W1", "W2", "W3", "W4"]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class Wall(Model):
+    id: WallId
+    start: list[Coordinate] = Field(alias="from", min_length=2, max_length=2)
+    to: list[Coordinate] = Field(min_length=2, max_length=2)
+
+
+class Geometry(Model):
+    estimation_mode: Literal["assisted"]
+    width_m: Length
+    depth_m: Length
+    ceiling_height_m: Length
+    area_m2: float = Field(gt=0)
+    walls: list[Wall] = Field(min_length=4, max_length=4)
+
+    @model_validator(mode="after")
+    def check_rectangle(self):
+        w, d = self.width_m, self.depth_m
+        corners = [[0, 0], [w, 0], [w, d], [0, d]]
+        for i, wall in enumerate(self.walls):
+            if (
+                wall.id != f"W{i + 1}"
+                or wall.start != corners[i]
+                or wall.to != corners[(i + 1) % 4]
+            ):
+                raise ValueError("Pareti incoerenti con le dimensioni")
+        if abs(self.area_m2 - w * d) > 0.005000001:
+            raise ValueError("Area incoerente")
+        self.area_m2 = w * d
+        return self
+
+
+class Opening(Model):
+    id: Id
+    type: Literal["door", "window"]
+    wall_id: WallId
+    offset_m: Length
+    width_m: Length
+    confidence: float = Field(ge=0, le=1)
+    confirmed: bool
+    needs_review: bool = False
+
+
+class Furniture(Model):
+    id: Id
+    type: Name
+    wall_id: WallId
+    x_m: Coordinate
+    y_m: Coordinate
+    w_m: Length
+    d_m: Length
+    h_m: Length
+    confidence: float = Field(ge=0, le=1)
+    needs_review: bool = False
+
+
+class Telemetry(Model):
+    input_bytes: int = Field(ge=0, le=20 * 1024 * 1024)
+    cloud_json_bytes: int = Field(ge=0, le=1024 * 1024)
+    server_decode_ms: float = Field(ge=0)
+    server_inference_ms: float = Field(ge=0)
+    server_fusion_ms: float = Field(ge=0)
+    server_cloud_sync_ms: float = Field(ge=0)
+
+
+class RoomFloorplan(Model):
+    request_id: Id
+    room_id: Id
+    building_id: Id
+    room_name: Name
+    author_uid: Uid
+    confirmed: bool
+    version: Version
+    processed_on: Literal["edge", "cloud"]
+    sync_status: Literal["SYNCED", "PENDING_SYNC"]
+    geometry: Geometry
+    openings: list[Opening] = Field(max_length=256)
+    furniture: list[Furniture] = Field(max_length=512)
+    telemetry: Telemetry
+
+    @model_validator(mode="after")
+    def check_objects(self):
+        for items in (self.openings, self.furniture):
+            if len({item.id for item in items}) != len(items):
+                raise ValueError("Identificatore duplicato")
+        for opening in self.openings:
+            length = (
+                self.geometry.width_m
+                if opening.wall_id in ("W1", "W3")
+                else self.geometry.depth_m
+            )
+            if (
+                min(opening.offset_m, length - opening.offset_m) + 1e-8
+                < opening.width_m / 2
+            ):
+                raise ValueError("Apertura fuori parete")
+        return self
+
+
+class Placement(Model):
+    room_id: Id
+    origin_x_m: Coordinate
+    origin_y_m: Coordinate
+    rotation_deg: Literal[0, 90, 180, 270]
+
+
+class Connection(Model):
+    from_room_id: Id
+    from_door_id: Id
+    to_room_id: Id
+    to_door_id: Id
+
+
+class BuildingLayout(Model):
+    building_id: Id
+    name: Name
+    members: list[Uid] = Field(max_length=256)
+    version: Version
+    rooms: list[Placement] = Field(max_length=256)
+    connections: list[Connection] = Field(max_length=512)
+    total_area_m2: float = Field(ge=0)
+
+
+class Confirmation(Model):
+    base_version: Version
+    room: RoomFloorplan
+
+
+class LayoutUpdate(Model):
+    base_layout_version: Version
+    layout: BuildingLayout

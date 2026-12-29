@@ -1,0 +1,56 @@
+# roomlego-api
+
+FastAPI su Python 3.11. Le planimetrie in modalità assistita seguono [le specifiche §3](../../docs/technical-spec.md). L’API riceve solo JSON. Vision gestisce gli scatti e l’outbox.
+
+## Demo locale con Compose
+
+Dalla radice del repository, con Docker Compose v2 o successivo.
+
+```sh
+cd edge-cloud
+docker compose up --build -d --wait api
+curl -fsS http://127.0.0.1:8080/health
+curl -fsS -H 'Authorization: Bearer demo-luca' http://127.0.0.1:8080/v1/buildings
+```
+
+Per avviare anche Vision, con il suo Dockerfile in `edge-cloud/vision`, esegui `docker compose up --build -d --wait`. Vision ascolta sulla porta 8000, usa `http://api:8080` sulla rete interna e salva l’outbox in `/data/outbox.db`. Vedi [la guida Compose](../README.md) per selezionare il backend, abilitare i benchmark e verificare la sincronizzazione.
+
+Le due porte sono pubblicate su loopback. Per provare da Android su una LAN privata, imposta `ROOMLEGO_BIND` all’IPv4 del PC sulla rete scelta e ricrea i container con `docker compose up -d`. Il telefono usa l’IP del PC sulle porte 8000 e 8080. I token demo sono pubblici e la modalità demo usa HTTP, quindi usa solo dati di prova.
+
+`docker compose down` conserva i volumi `api-data` e `vision-data`. Il primo contiene `/data/roomlego.db` e il secondo l’outbox. Il comando `docker compose down -v` elimina entrambi e azzera la demo.
+
+## Test e avvio senza Docker
+
+Da `edge-cloud/api` in un ambiente Python 3.11 isolato.
+
+```sh
+python -m pip install -r requirements.txt pytest httpx2
+python -m pytest -q
+ROOMLEGO_DEMO=1 ROOMLEGO_DB_PATH="$TMPDIR/roomlego.db" python -m uvicorn main:app --port 8080
+```
+
+I test usano database temporanei e dati sintetici. Verificano accessi, conferme, retry, persistenza, geometria e conflitti concorrenti. Le verifiche dei token di produzione usano risposte simulate.
+
+## Contratto
+
+`GET /health` restituisce `{"status":"ok"}`. Per le altre rotte usa `Authorization: Bearer <token>`. In demo, `demo-luca` e `demo-giovanni` sono membri di `bldg_casa_demo` con UID `luca` e `giovanni`. `demo-outsider` ha UID `outsider` e vede una lista vuota. Solo `demo-edge` può inviare proposte.
+
+| Metodo e percorso | Corpo | Risposta |
+|---|---|---|
+| GET /v1/buildings | — | Oggetto con array `buildings` di riepiloghi `building_id`, `name`, `members` |
+| GET /v1/buildings/{b} | — | Riepilogo con `rooms` e `layout` inizialmente nullo |
+| PUT /v1/buildings/{b}/proposals/{request_id} | RoomFloorplan | Proposta diretta con `sync_status=SYNCED` |
+| POST /v1/buildings/{b}/rooms/{r}/confirm | `{"base_version":0,"room":...}` | RoomFloorplan confermata v1 |
+| PUT /v1/buildings/{b}/layout | `{"base_layout_version":0,"layout":...}` | BuildingLayout con versione incrementata |
+
+RoomFloorplan aggiunge `room_name`, `author_uid` e `confirmed` al §3.1. La proposta Edge parte da v0, `confirmed=false`, con stato `PENDING_SYNC` o `SYNCED`. Il server conserva la prima proposta per edificio e request ID. Il replay restituisce la proposta originale anche dopo la pubblicazione. Le durate del retry possono cambiare. Il riuso con dati diversi o lo stesso room ID per un’altra proposta produce 409.
+
+L’autore conferma una proposta sincronizzata, mantenendo identificatori, autore e versione di partenza. Per lo snap deve confermare anche le singole porte. Il layout include nome e membri dell’edificio e può contenere un sottoinsieme delle stanze confermate. Il server ricalcola l’area totale e controlla rotazioni, sovrapposizioni oltre 1 mm, porte libere, normali opposte, centri entro 1 mm e larghezze entro 2 cm. Per gli aggiornamenti usa la versione salvata come `base_layout_version`.
+
+Gli errori usano `detail`. Il codice 401 indica credenziali assenti o errate, 403 accesso negato, 404 stanza assente, 409 conflitto e 422 dati incoerenti.
+
+## Produzione
+
+Con `ROOMLEGO_DEMO` assente, le rotte dati richiedono HTTPS. Cloud Run disattiva la modalità demo anche in presenza di `ROOMLEGO_DEMO=1`. I client presentano un Firebase ID token del progetto `GOOGLE_CLOUD_PROJECT`. L’Edge presenta un Google ID token con audience `EDGE_TOKEN_AUDIENCE`, email verificata `EDGE_SERVICE_ACCOUNT` e subject `EDGE_SERVICE_ACCOUNT_ID`. Il server ricontrolla l’appartenenza dell’autore all’edificio dentro la transazione.
+
+Vedi [Terraform](../../infra/terraform/README.md) per Firestore, autorizzazioni e configurazione del proxy Cloud Run.

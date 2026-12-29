@@ -1,0 +1,264 @@
+from concurrent.futures import ThreadPoolExecutor
+
+import main
+import pytest
+from fastapi.testclient import TestClient
+
+B = "bldg_casa_demo"
+URL = f"/v1/buildings/{B}"
+
+
+def headers(user):
+    return {"Authorization": f"Bearer demo-{user}"}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "demo", True)
+    monkeypatch.setenv("ROOMLEGO_DB_PATH", str(tmp_path / "demo.db"))
+    main.storage.cache_clear()
+    with TestClient(main.app, headers=headers("luca")) as session:
+        yield session
+    main.storage.cache_clear()
+
+
+def floorplan(name="a", author="luca", wall="W2"):
+    corners = [[0, 0], [4, 0], [4, 3], [0, 3]]
+    return {
+        "building_id": B,
+        "request_id": "req_" + name,
+        "room_id": name,
+        "room_name": name,
+        "author_uid": author,
+        "version": 0,
+        "confirmed": False,
+        "processed_on": "edge",
+        "sync_status": "PENDING_SYNC",
+        "geometry": {
+            "estimation_mode": "assisted",
+            "width_m": 4,
+            "depth_m": 3,
+            "ceiling_height_m": 2.8,
+            "area_m2": 12,
+            "walls": [
+                {"id": f"W{i + 1}", "from": point, "to": corners[(i + 1) % 4]}
+                for i, point in enumerate(corners)
+            ],
+        },
+        "openings": [
+            {
+                "id": "D1",
+                "type": "door",
+                "wall_id": wall,
+                "offset_m": 1.5,
+                "width_m": 0.9,
+                "confirmed": False,
+                "confidence": 0.8,
+            }
+        ],
+        "furniture": [],
+        "telemetry": {
+            "input_bytes": 0,
+            "cloud_json_bytes": 0,
+            "server_decode_ms": 0,
+            "server_inference_ms": 0,
+            "server_fusion_ms": 0,
+            "server_cloud_sync_ms": 0,
+        },
+    }
+
+
+def propose(client, room, user="edge"):
+    return client.put(
+        f"{URL}/proposals/{room['request_id']}", json=room, headers=headers(user)
+    )
+
+
+def confirm(client, room, user="luca"):
+    return client.post(
+        f"{URL}/rooms/{room['room_id']}/confirm",
+        json={"room": room, "base_version": 0},
+        headers=headers(user),
+    )
+
+
+def publish(client, room):
+    result = propose(client, room)
+    assert result.status_code == 200
+    edited = result.json()
+    edited["openings"][0]["confirmed"] = True
+    result = confirm(client, edited, room["author_uid"])
+    assert result.status_code == 200
+    assert result.json()["confirmed"] and result.json()["version"] == 1
+
+
+def layout():
+    return {
+        "base_layout_version": 0,
+        "layout": {
+            "building_id": B,
+            "name": "Appartamento Demo",
+            "members": ["luca", "giovanni"],
+            "version": 0,
+            "total_area_m2": 0,
+            "rooms": [
+                {"room_id": "a", "origin_x_m": 0, "origin_y_m": 0, "rotation_deg": 0},
+                {"room_id": "b", "origin_x_m": 4, "origin_y_m": 3, "rotation_deg": 270},
+            ],
+            "connections": [
+                {
+                    "from_room_id": "a",
+                    "from_door_id": "D1",
+                    "to_room_id": "b",
+                    "to_door_id": "D1",
+                }
+            ],
+        },
+    }
+
+
+def test_isolation(client):
+    assert client.get("/health").status_code == 200
+    assert client.get("/v1/buildings").json()["buildings"][0]["building_id"] == B
+    assert client.get("/v1/buildings", headers=headers("outsider")).json() == {
+        "buildings": []
+    }
+    assert client.get(URL, headers=headers("outsider")).status_code == 403
+    assert client.get(URL, headers=headers("edge")).status_code == 401
+    assert client.get(URL, headers={"Authorization": "Basic wrong"}).status_code == 401
+    assert client.get("/v1/buildings/missing").status_code == 403
+    assert propose(client, floorplan(), "luca").status_code == 401
+    assert propose(client, floorplan(author="outsider")).status_code == 403
+    assert (
+        client.put(
+            URL + "/layout", json=layout(), headers=headers("outsider")
+        ).status_code
+        == 403
+    )
+    room = propose(client, floorplan()).json()
+    assert confirm(client, room, "giovanni").status_code == 403
+    assert (
+        confirm(client, dict(room, author_uid="giovanni"), "giovanni").status_code
+        == 403
+    )
+    assert confirm(client, dict(room, author_uid="giovanni")).status_code == 403
+    assert confirm(client, dict(room, request_id="other")).status_code == 422
+
+
+def test_replay_and_restart(client):
+    original = floorplan()
+    synced = propose(client, original).json()
+    assert synced["sync_status"] == "SYNCED"
+    assert client.get(URL, headers=headers("giovanni")).json()["rooms"] == [synced]
+    assert propose(client, dict(original, room_id="other")).status_code == 409
+    assert propose(client, dict(original, request_id="other")).status_code == 409
+    edited = dict(synced, room_name="Studio")
+    confirmed = confirm(client, edited).json()
+    assert confirmed["version"] == 1
+    assert confirm(client, edited).status_code == 409
+    main.storage.cache_clear()
+    assert propose(client, original).json() == synced
+    assert client.get(URL).json()["rooms"] == [confirmed]
+
+
+def test_invalid_room(client):
+    for changes in (
+        {"version": 1},
+        {"confirmed": True},
+        {"building_id": "other"},
+        {"room_id": ".."},
+        {"extra": 1},
+        {"processed_on": "cloud"},
+    ):
+        assert propose(client, dict(floorplan(), **changes)).status_code == 422
+    room = floorplan()
+    room["geometry"]["walls"][1]["to"] = [5, 3]
+    assert propose(client, room).status_code == 422
+    room = floorplan()
+    room["openings"][0]["offset_m"] = 0.1
+    assert propose(client, room).status_code == 422
+
+
+def test_snap_and_concurrent_layout(client):
+    publish(client, floorplan())
+    second = floorplan("b", "giovanni", "W1")
+    propose(client, second)
+    assert client.put(URL + "/layout", json=layout()).status_code == 422
+    publish(client, second)
+    for change in (
+        {"origin_x_m": 3.998},
+        {"origin_y_m": 3.1},
+        {"rotation_deg": 45},
+        {"rotation_deg": 90},
+        {"room_id": "a"},
+        {"room_id": "unknown"},
+    ):
+        body = layout()
+        body["layout"]["rooms"][1].update(change)
+        assert client.put(URL + "/layout", json=body).status_code == 422
+    body = layout()
+    body["layout"]["connections"] *= 2
+    assert client.put(URL + "/layout", json=body).status_code == 422
+    body = layout()
+    body["layout"]["members"].append("outsider")
+    assert client.put(URL + "/layout", json=body).status_code == 422
+    with ThreadPoolExecutor(2) as pool:
+        results = list(
+            pool.map(
+                lambda uid: client.put(
+                    URL + "/layout", json=layout(), headers=headers(uid)
+                ),
+                ["luca", "giovanni"],
+            )
+        )
+    assert sorted(result.status_code for result in results) == [200, 409]
+    main.storage.cache_clear()
+    saved = client.get(URL).json()["layout"]
+    assert saved["total_area_m2"] == 24 and saved["version"] == 1
+    body = layout()
+    body["base_layout_version"] = 1
+    body["layout"]["rooms"][1]["origin_x_m"] = 3.999
+    assert client.put(URL + "/layout", json=body).json()["version"] == 2
+
+
+def test_door_constraints(client):
+    publish(client, floorplan())
+    second = floorplan("b", "giovanni", "W1")
+    second["openings"][0]["width_m"] = 0.93
+    publish(client, second)
+    assert client.put(URL + "/layout", json=layout()).status_code == 422
+
+
+def test_production_denies_demo_and_http(monkeypatch):
+    monkeypatch.setattr(main, "demo", False)
+    with TestClient(
+        main.app, base_url="https://testserver", headers=headers("luca")
+    ) as session:
+        assert session.get(URL).status_code == 401
+        assert propose(session, floorplan()).status_code == 401
+        assert session.get("http://testserver/v1/buildings").status_code == 403
+
+
+def test_production_identities(monkeypatch):
+    monkeypatch.setattr(main, "demo", False)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test")
+    monkeypatch.setenv("EDGE_SERVICE_ACCOUNT", "edge@example.invalid")
+    monkeypatch.setenv("EDGE_SERVICE_ACCOUNT_ID", "123")
+    monkeypatch.setenv("EDGE_TOKEN_AUDIENCE", "https://api.example.invalid")
+    monkeypatch.setattr(main, "firebase_app", lambda: None)
+    monkeypatch.setattr(
+        main.auth, "verify_id_token", lambda token, app: {"uid": "luca"}
+    )
+    claims = {"email": "edge@example.invalid", "email_verified": True, "sub": "123"}
+
+    def verify(token, request, audience):
+        assert audience == "https://api.example.invalid"
+        return claims
+
+    monkeypatch.setattr(main.id_token, "verify_oauth2_token", verify)
+    assert main.user("mock") == "luca"
+    main.edge("mock")
+    claims["sub"] = "654"
+    with pytest.raises(main.HTTPException) as error:
+        main.edge("mock")
+    assert error.value.status_code == 401

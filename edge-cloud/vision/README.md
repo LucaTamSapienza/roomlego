@@ -54,3 +54,5 @@ docker run --rm --network none roomlego-vision:yolo python -c 'from models impor
 I modelli usano CPU e file locali. YOLO esegue inferenza a 640 px con soglia 0,15. Il test sintetico riporta le rilevazioni sulla porta disegnata anche quando sono vuote. Depth produce una mappa metrica mascherando persone e arredi. La decisione sull'uso della profondità per la geometria resta sospesa fino allo spike con stanze reali.
 
 Fonti dei pesi [YOLO-World](https://docs.ultralytics.com/models/yolo-world/) e [Depth Anything V2 Metric Indoor Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf).
+
+Per eseguire `spike.py` in Docker offline su otto JPEG, seguire la [procedura Huawei](../../benchmarks/README.md#spike-offline-su-un-burst-huawei). La [prova locale sui panorami pubblici](../../benchmarks/results/local/README.md) contiene i risultati e i comandi di replay.

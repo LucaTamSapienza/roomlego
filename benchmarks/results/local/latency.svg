@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="570" viewBox="0 0 1040 570" role="img" aria-labelledby="title desc">
+<title id="title">Tempo totale di ricostruzione su loopback</title>
+<desc id="desc">Cinque richieste per gruppo. I punti mostrano le singole prove, i rombi le mediane e il cerchio arancione la prima inferenza.</desc>
+<rect width="1040" height="570" fill="#ffffff"/>
+<g font-family="Arial, sans-serif" fill="#15293c" font-size="16">
+<text x="32" y="46" font-weight="bold" font-size="26">RoomLego · Ricostruzione locale</text>
+<text x="32" y="76" fill="#486078">YOLO-World v2 Small · Docker arm64 · loopback · 8 JPEG per richiesta</text>
+<text x="1008" y="115" text-anchor="end" font-weight="bold">Mediana (ms)</text>
+<path d="M270.00 129V475" stroke="#dbe4eb"/>
+<text x="270.00" y="115" text-anchor="middle" fill="#486078">0</text>
+<path d="M352.86 129V475" stroke="#dbe4eb"/>
+<text x="352.86" y="115" text-anchor="middle" fill="#486078">500</text>
+<path d="M435.71 129V475" stroke="#dbe4eb"/>
+<text x="435.71" y="115" text-anchor="middle" fill="#486078">1000</text>
+<path d="M518.57 129V475" stroke="#dbe4eb"/>
+<text x="518.57" y="115" text-anchor="middle" fill="#486078">1500</text>
+<path d="M601.43 129V475" stroke="#dbe4eb"/>
+<text x="601.43" y="115" text-anchor="middle" fill="#486078">2000</text>
+<path d="M684.29 129V475" stroke="#dbe4eb"/>
+<text x="684.29" y="115" text-anchor="middle" fill="#486078">2500</text>
+<path d="M767.14 129V475" stroke="#dbe4eb"/>
+<text x="767.14" y="115" text-anchor="middle" fill="#486078">3000</text>
+<path d="M850.00 129V475" stroke="#dbe4eb"/>
+<text x="850.00" y="115" text-anchor="middle" fill="#486078">3500</text>
+<text x="32" y="155" font-size="19" font-weight="bold">Lebombo</text>
+<text x="32" y="192">Edge locale · HD</text>
+<circle cx="694.04" cy="172" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="537.09" cy="177" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="542.60" cy="182" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="519.19" cy="187" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="542.64" cy="192" r="4.5" fill="#167c84" stroke="white"/>
+<path d="M542.60 193l7 7 -7 7 -7 -7z" fill="#15293c" stroke="white"/>
+<text x="1008" y="192" text-anchor="end" font-weight="bold">1645.0</text>
+<text x="32" y="236">Cloud simulato · HD</text>
+<circle cx="804.88" cy="216" r="4.5" fill="#c55316" stroke="white"/>
+<circle cx="538.90" cy="221" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="517.10" cy="226" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="521.21" cy="231" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="566.41" cy="236" r="4.5" fill="#167c84" stroke="white"/>
+<path d="M538.90 237l7 7 -7 7 -7 -7z" fill="#15293c" stroke="white"/>
+<text x="1008" y="236" text-anchor="end" font-weight="bold">1622.7</text>
+<text x="32" y="280">Cloud simulato · resize</text>
+<circle cx="538.47" cy="260" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="529.34" cy="265" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="536.90" cy="270" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="544.47" cy="275" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="573.57" cy="280" r="4.5" fill="#167c84" stroke="white"/>
+<path d="M538.47 281l7 7 -7 7 -7 -7z" fill="#15293c" stroke="white"/>
+<text x="1008" y="280" text-anchor="end" font-weight="bold">1620.1</text>
+<text x="32" y="342" font-size="19" font-weight="bold">Artist Workshop</text>
+<text x="32" y="379">Edge locale · HD</text>
+<circle cx="591.42" cy="359" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="573.93" cy="364" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="559.78" cy="369" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="673.18" cy="374" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="620.01" cy="379" r="4.5" fill="#167c84" stroke="white"/>
+<path d="M591.42 380l7 7 -7 7 -7 -7z" fill="#15293c" stroke="white"/>
+<text x="1008" y="379" text-anchor="end" font-weight="bold">1939.6</text>
+<text x="32" y="423">Cloud simulato · HD</text>
+<circle cx="585.35" cy="403" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="576.51" cy="408" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="562.47" cy="413" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="710.88" cy="418" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="606.11" cy="423" r="4.5" fill="#167c84" stroke="white"/>
+<path d="M585.35 424l7 7 -7 7 -7 -7z" fill="#15293c" stroke="white"/>
+<text x="1008" y="423" text-anchor="end" font-weight="bold">1903.0</text>
+<text x="32" y="467">Cloud simulato · resize</text>
+<circle cx="574.56" cy="447" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="576.90" cy="452" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="596.87" cy="457" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="699.99" cy="462" r="4.5" fill="#167c84" stroke="white"/>
+<circle cx="604.48" cy="467" r="4.5" fill="#167c84" stroke="white"/>
+<path d="M596.87 468l7 7 -7 7 -7 -7z" fill="#15293c" stroke="white"/>
+<text x="1008" y="467" text-anchor="end" font-weight="bold">1972.5</text>
+<circle cx="40" cy="514" r="5" fill="#167c84"/><text x="54" y="519">Singola prova</text>
+<path d="M220 506l7 8 -7 8 -7 -8z"/><text x="236" y="519">Mediana</text>
+<circle cx="362" cy="514" r="5" fill="#c55316"/><text x="376" y="519">Prima inferenza del processo</text>
+<text x="32" y="551" fill="#486078">Due container sullo stesso Mac. Il tempo include il resize sul Mac per il terzo target.</text>
+</g></svg>

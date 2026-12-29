@@ -1,0 +1,77 @@
+"""Offline YOLO and masked center depth for a single eight-frame burst."""
+
+import argparse
+import json
+import sys
+import time
+from collections import Counter
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import numpy as np
+
+from app import Metadata, decode
+from models import Depth, Yolo
+
+
+def center(depth):
+    height, width = depth.shape
+    crop = depth[height * 2 // 5 : height * 3 // 5, width * 2 // 5 : width * 3 // 5]
+    valid = crop[np.isfinite(crop)]
+    return {
+        "median_center_m": round(float(np.median(valid)), 3) if valid.size else None,
+        "valid_center_pixels": valid.size,
+        "center_pixels": crop.size,
+    }
+
+
+def burst_frames(directory):
+    raw = json.loads((directory / "metadata.json").read_text())
+    meta = Metadata.model_validate(raw)
+    frames = sorted(meta.frames, key=lambda frame: frame.index)
+    sources = {frame["index"]: frame for frame in raw["frames"]}
+    if [frame.index for frame in frames] != list(range(8)):
+        raise ValueError("Servono otto frame, con indici 0–7")
+    for frame in frames:
+        path = directory / frame.filename
+        if path.name != f"f{frame.index}.jpg" or path.is_symlink():
+            raise ValueError("Nome JPEG non valido")
+        source = sources[frame.index]
+        if "bytes" in source and source["bytes"] != path.stat().st_size:
+            raise ValueError(f"Dimensione errata per {path.name}")
+        yield frame, decode(path.read_bytes())
+
+
+def diagnose(directory):
+    yolo, depth = Yolo(), Depth()
+    rows = []
+    for frame, image in burst_frames(directory):
+        start = time.monotonic()
+        detections = yolo(image)
+        detected = time.monotonic()
+        meters = depth(image, detections)
+        end = time.monotonic()
+        rows.append(
+            {
+                "index": frame.index,
+                "angle": frame.azimuth_deg,
+                "pitch_deg": frame.pitch_deg,
+                "roll_deg": frame.roll_deg,
+                "width_px": image.shape[1],
+                "height_px": image.shape[0],
+                "objects": Counter(item.label for item in detections),
+                **center(meters),
+                "yolo_ms": round((detected - start) * 1000),
+                "depth_ms": round((end - detected) * 1000),
+            }
+        )
+    return rows
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("burst", type=Path)
+    args = parser.parse_args()
+    with redirect_stdout(sys.stderr):
+        rows = diagnose(args.burst)
+    print(json.dumps(rows, indent=2, allow_nan=False))

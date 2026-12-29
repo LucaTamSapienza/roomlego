@@ -72,7 +72,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     }
                 }
                 CaptureScreen(session, preview, pose, sensorReady, capture != null,
-                    busy || ui.busy, error, ::bindCamera, ::shoot)
+                    busy || ui.busy, error, ::bindCamera, ::shoot, ui.reference, ui.review,
+                    ::align, model::repeatShot, model::accept)
             }
         }
     }
@@ -88,6 +89,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         sensors.unregisterListener(this)
         pose = null
         super.onPause()
+    }
+
+    override fun onStop() {
+        model.repeatShot()
+        super.onStop()
     }
 
     override fun onSensorChanged(event: SensorEvent) {
@@ -125,7 +131,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     .setJpegQuality(90)
                     .build()
                 val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, photo)
-                burst?.fov = horizontalFov(bound.cameraInfo, photo)
+                burst?.takeIf { it.count == 0 }?.fov = horizontalFov(bound.cameraInfo, photo)
                 capture = photo
             } catch (failure: Exception) {
                 error = "Fotocamera posteriore indisponibile. Riprova."
@@ -133,10 +139,25 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }, callbacks)
     }
 
+    private fun align() {
+        if (preview.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+            error = "Attendi la comparsa dell’immagine in diretta."
+            return
+        }
+        val current = currentPose()
+        if (current == null) {
+            error = "Posa assente. Tieni il telefono verticale e riprova."
+            return
+        }
+        error = null
+        model.align(current)
+    }
+
     private fun shoot() {
         val session = burst ?: return
         val camera = capture ?: return
-        if (busy || session.count >= FRAME_COUNT) return
+        val ui = model.state.value
+        if (busy || ui.busy || ui.review != null || ui.reference != null || session.count >= FRAME_COUNT) return
         val tap = currentPose()
         if (tap == null) {
             error = "Posa assente. Tieni il telefono verticale e riprova."
@@ -161,14 +182,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
 
                 override fun onImageSaved(result: ImageCapture.OutputFileResults) {
-                    model.capture {
-                        try {
-                            checkPhoto(pending)
-                            session.save(pending, atStart ?: tap, if (atStart != null) "capture_start" else "tap")
-                        } finally {
-                            pending.delete()
-                        }
-                    }
+                    val shot = Shot(pending, atStart ?: tap, if (atStart != null) "capture_start" else "tap")
+                    model.capture(session, shot)
                     busy = false
                 }
 

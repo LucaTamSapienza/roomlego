@@ -1,5 +1,6 @@
 package it.roomlego
 
+import android.graphics.Bitmap
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -24,6 +25,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -61,7 +64,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
     val back = {
         model.go(when (ui.page) {
             Page.SETTINGS, Page.BUILDING -> Page.HOME
-            Page.CAPTURE -> Page.NEW
+            Page.CAPTURE -> if (ui.burst?.count == 0) Page.NEW else Page.BUILDING
             else -> Page.BUILDING
         })
     }
@@ -260,6 +263,8 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (draft.count == FRAME_COUNT) {
                 Button({ model.upload(draft) }, enabled = !ui.busy) { Text("Invia all’Edge") }
+            } else if (draft.resumable) {
+                Button({ model.resume(draft) }, enabled = !ui.busy) { Text("Riprendi") }
             } else Text("Incompleta")
             TextButton({ discard = true }, enabled = !ui.busy) { Text("Elimina") }
         }
@@ -294,8 +299,21 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
 @Composable
 fun CaptureScreen(
     burst: Burst, preview: PreviewView, pose: Pose?, sensorReady: Boolean,
-    ready: Boolean, busy: Boolean, error: String?, retry: () -> Unit, shoot: () -> Unit
+    ready: Boolean, busy: Boolean, error: String?, retry: () -> Unit, shoot: () -> Unit,
+    reference: Bitmap?, review: Review?, align: () -> Unit, repeat: () -> Unit, accept: (Review) -> Unit
 ) {
+    val number = "Foto ${burst.count + 1}/$FRAME_COUNT"
+    if (review != null) {
+        Title("$number · Nitidezza bassa")
+        Text("La foto potrebbe essere mossa o mostrare una parete uniforme. Controlla i dettagli.")
+        Image(review.image.asImageBitmap(), "Scatto da controllare",
+            Modifier.fillMaxWidth().height(220.dp).background(Color.Black), contentScale = ContentScale.Fit)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(repeat, enabled = !busy) { Text("Ripeti") }
+            Button({ accept(review) }, Modifier.weight(1f), enabled = !busy) { Text("Usa comunque") }
+        }
+        return
+    }
     Title(burst.name)
     if (!sensorReady) {
         Text("Sensore di rotazione indisponibile.")
@@ -307,11 +325,31 @@ fun CaptureScreen(
         else Button(retry) { Text("Riprova") }
         return
     }
+    if (reference != null) {
+        Text("$number · Obiettivo ${targetAngle(burst.count)}°", fontWeight = FontWeight.Bold)
+        Text("Torna nello stesso punto e riallinea la fotocamera alla prima inquadratura.")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Prima foto")
+                Image(reference.asImageBitmap(), "Prima inquadratura",
+                    Modifier.fillMaxWidth().height(200.dp).background(Color.Black), contentScale = ContentScale.Fit)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("In diretta")
+                AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(200.dp)
+                    .background(Color.Black))
+            }
+        }
+        Button(align, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Allinea e continua")
+        }
+        return
+    }
     Guide(burst, pose)
     AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(300.dp)
         .clip(RoundedCornerShape(18.dp)).background(Color.Black))
     Button(shoot, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-        Text(if (busy) "Controllo nitidezza…" else "Scatta foto ${burst.count + 1} di 8")
+        Text(if (busy) "$number · Controllo nitidezza…" else "Scatta foto ${burst.count + 1}/$FRAME_COUNT")
     }
 }
 

@@ -1,6 +1,7 @@
 package it.roomlego
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,9 @@ import kotlinx.coroutines.withContext
 
 enum class Page { HOME, SETTINGS, BUILDING, NEW, CAPTURE, EDIT, LAYOUT, LAB }
 
+data class Shot(val file: File, val pose: Pose, val source: String)
+data class Review(val shot: Shot, val image: Bitmap)
+
 data class Ui(
     val uid: String,
     val demo: Boolean,
@@ -30,6 +34,8 @@ data class Ui(
     val selected: String? = null,
     val layout: Layout? = null,
     val burst: Burst? = null,
+    val reference: Bitmap? = null,
+    val review: Review? = null,
     val busy: Boolean = false,
     val message: String? = null,
     val conflict: Boolean = false,
@@ -218,8 +224,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun go(page: Page) {
         if (ui.busy) return
+        ui.review?.shot?.file?.delete()
         val detail = ui.detail
         update(ui.copy(page = page, message = null, conflict = false, burst = null, selected = null,
+            review = null, reference = null,
             detail = if (page == Page.HOME) null else detail,
             layout = if (page == Page.LAYOUT) ui.layoutDraft ?: detail?.layout ?: detail?.emptyLayout() else null,
             layoutDraft = if (page == Page.HOME) null else ui.layoutDraft,
@@ -239,10 +247,72 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         } else update(ui.copy(page = Page.CAPTURE, burst = burst))
     }
 
-    fun capture(action: (Burst) -> Unit) = runTask {
-        val burst = ui.burst ?: return@runTask
-        withContext(Dispatchers.IO) { action(burst) }
-        retain(burst)
+    fun resume(draft: Draft) = runTask {
+        require(draft in ui.drafts)
+        val building = ui.detail!!.buildingId
+        val scope = ui.scope
+        val (burst, reference) = withContext(Dispatchers.IO) {
+            try {
+                val session = Burst.resume(app.filesDir, draft, scope, building)
+                for (frame in session.metadata.frames.drop(1)) {
+                    thumbnail(File(session.directory, frame.filename)).recycle()
+                }
+                session to thumbnail(File(session.directory, "f0.jpg"))
+            } catch (failure: Exception) {
+                throw IllegalArgumentException("Bozza incompleta o danneggiata. Controlla le foto locali.", failure)
+            }
+        }
+        update(ui.copy(page = Page.CAPTURE, burst = burst, reference = reference))
+    }
+
+    fun align(pose: Pose) {
+        if (ui.busy || ui.reference == null) return
+        ui.burst!!.align(pose)
+        update(ui.copy(reference = null, message = null))
+    }
+
+    fun repeatShot() {
+        val review = ui.review ?: return
+        review.shot.file.delete()
+        update(ui.copy(review = null, message = null))
+    }
+
+    override fun onCleared() {
+        ui.review?.shot?.file?.delete()
+        super.onCleared()
+    }
+
+    fun capture(session: Burst, shot: Shot) {
+        if (session !== ui.burst || ui.busy || ui.review != null) {
+            shot.file.delete()
+            return
+        }
+        runTask {
+            try {
+                val preview = withContext(Dispatchers.IO) {
+                    if (checkPhoto(shot.file)) null else thumbnail(shot.file)
+                }
+                if (preview == null) saveShot(session, shot)
+                else update(ui.copy(review = Review(shot, preview)))
+            } finally {
+                if (ui.review?.shot !== shot) shot.file.delete()
+            }
+        }
+    }
+
+    fun accept(review: Review) = runTask {
+        if (ui.review !== review) return@runTask
+        update(ui.copy(review = null))
+        try {
+            saveShot(ui.burst!!, review.shot)
+        } finally {
+            review.shot.file.delete()
+        }
+    }
+
+    private suspend fun saveShot(session: Burst, shot: Shot) {
+        withContext(Dispatchers.IO) { session.save(shot.file, shot.pose, shot.source) }
+        retain(session)
     }
 
     private suspend fun retain(burst: Burst) {

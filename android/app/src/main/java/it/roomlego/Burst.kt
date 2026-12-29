@@ -1,57 +1,126 @@
 package it.roomlego
 
 import android.util.AtomicFile
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-class Burst(
-    filesDir: File,
-    private val buildingId: String,
-    val name: String,
-    width: Double,
-    depth: Double,
-    val synthetic: Boolean = false
-) {
-    val id = UUID.randomUUID().toString()
+class Burst private constructor(filesDir: File, initial: Metadata, val synthetic: Boolean) {
+    constructor(
+        filesDir: File,
+        buildingId: String,
+        name: String,
+        width: Double,
+        depth: Double,
+        synthetic: Boolean = false
+    ) : this(filesDir, Metadata(UUID.randomUUID().toString(), buildingId, name,
+        Dimensions(width, depth), 60.0, emptyList()), synthetic)
+
+    val id = initial.requestId
+    val name = initial.roomName
     val directory = File(filesDir, "bursts/$id")
-    var fov = 60.0
-    private val frames = mutableListOf<Frame>()
-    private val manifest = AtomicFile(File(directory, "metadata.json"))
-    private val dimensions = Dimensions(width, depth)
-    val metadata get() = Metadata(id, buildingId, name, dimensions, fov, frames.toList())
+    var fov = initial.captureFovDeg
+    private val frames = initial.frames.toMutableList()
+    private val manifest by lazy { AtomicFile(File(directory, "metadata.json")) }
+    private val base = initial
+    val metadata get() = base.copy(captureFovDeg = fov, frames = frames.toList())
 
     var origin: Pose? = null
         private set
     val count get() = frames.size
 
+    fun align(pose: Pose) {
+        check(count in 1 until FRAME_COUNT && origin == null)
+        origin = pose
+    }
+
     fun prepare(): File {
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException()
-        return File(directory, "pending.jpg")
+        return File(directory, "pending.jpg").also {
+            if (it.exists() && !it.delete()) throw IOException()
+        }
     }
 
     fun save(pending: File, pose: Pose, source: String) {
+        check(count < FRAME_COUNT && (count == 0 || origin != null))
         val filename = "f$count.jpg"
         val image = File(directory, filename)
-        if (pending.length() == 0L || !pending.renameTo(image)) throw IOException()
         val frame = Frame(count, filename, pose.relativeTo(origin ?: pose), pose.pitch, pose.roll)
         val data = if (count == 0) json.toJsonTree(metadata).asJsonObject
-            else manifest.openRead().use { json.fromJson(it.reader(), com.google.gson.JsonObject::class.java) }
+            else manifest.openRead().use { json.fromJson(it.reader(), JsonObject::class.java) }
         data.addProperty("synthetic", synthetic)
         data.getAsJsonArray("frames").add(json.toJsonTree(frame).asJsonObject.apply {
             addProperty("target_deg", targetAngle(count))
             addProperty("pose_source", source)
-            addProperty("bytes", image.length())
+            addProperty("bytes", pending.length())
         })
-        val stream = manifest.startWrite()
+        if (image.exists() || pending.length() == 0L || !pending.renameTo(image)) throw IOException()
         try {
-            stream.write(data.toString().toByteArray())
-            manifest.finishWrite(stream)
+            val stream = manifest.startWrite()
+            try {
+                stream.write(data.toString().toByteArray())
+                manifest.finishWrite(stream)
+            } catch (error: IOException) {
+                manifest.failWrite(stream)
+                throw error
+            }
         } catch (error: IOException) {
-            manifest.failWrite(stream)
+            image.delete()
             throw error
         }
         frames.add(frame)
         if (origin == null) origin = pose
     }
+
+    companion object {
+        fun resume(filesDir: File, draft: Draft, scope: String, buildingId: String): Burst {
+            require(UUID.fromString(draft.requestId).toString() == draft.requestId)
+            val directory = File(filesDir, "bursts/${draft.requestId}")
+            val file = AtomicFile(File(directory, "metadata.json"))
+            val local = file.openRead().use { JsonParser.parseReader(it.reader()).asJsonObject }
+            return restore(filesDir, draft, scope, buildingId, local)
+        }
+
+        internal fun restore(filesDir: File, draft: Draft, scope: String, buildingId: String, local: JsonObject): Burst {
+            val directory = File(filesDir, "bursts/${draft.requestId}")
+            val metadata = validateDraft(draft, scope, buildingId, local, directory)
+            require(!File(directory, "f${draft.count}.jpg").exists())
+            return Burst(filesDir, metadata, false)
+        }
+    }
+}
+
+val Draft.resumable get() = !synthetic && count in 1 until FRAME_COUNT
+
+private fun validateDraft(
+    draft: Draft, scope: String, buildingId: String, local: JsonObject, directory: File
+): Metadata {
+    require(draft.resumable && draft.scope == scope && draft.buildingId == buildingId)
+    val stored = JsonParser.parseString(draft.manifest)
+    val metadata = json.fromJson(stored, Metadata::class.java)
+    require(metadata.requestId == draft.requestId && metadata.buildingId == buildingId &&
+        metadata.roomName == draft.name && metadata.roomName.isNotBlank() &&
+        metadata.mode == "assisted" && metadata.frames.size == draft.count &&
+        metadata.captureFovDeg in 0.0..180.0 && metadata.captureFovDeg > 0 &&
+        metadata.declaredDimensionsM.run { width > 0 && depth > 0 && width.isFinite() && depth.isFinite() })
+    require(stored == json.toJsonTree(metadata))
+    val comparable = local.deepCopy()
+    require(comparable.remove("synthetic") == JsonPrimitive(false))
+    val entries = comparable.getAsJsonArray("frames")
+    require(entries.size() == draft.count)
+    for ((index, frame) in metadata.frames.withIndex()) {
+        require(frame.index == index && frame.filename == "f$index.jpg" &&
+            frame.azimuthDeg >= 0 && frame.azimuthDeg < 360 &&
+            frame.pitchDeg in -90.0..90.0 && frame.rollDeg in -180.0..180.0)
+        val image = File(directory, frame.filename)
+        val entry = entries[index].asJsonObject
+        require(image.isFile && image.length() > 0 && entry.remove("bytes") == JsonPrimitive(image.length()))
+        require(entry.remove("target_deg") == JsonPrimitive(targetAngle(index)))
+        require(entry.remove("pose_source").asString in setOf("capture_start", "tap"))
+    }
+    require(comparable == stored)
+    return metadata
 }

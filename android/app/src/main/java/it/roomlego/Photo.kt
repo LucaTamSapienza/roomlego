@@ -54,18 +54,18 @@ fun resizeJpeg(input: File, output: File) {
     }
 }
 
-fun checkPhoto(file: File) {
+fun checkPhoto(file: File): Boolean {
     check(opencvReady) { "OpenCV non disponibile." }
     val gray = Imgcodecs.imread(file.path, Imgcodecs.IMREAD_GRAYSCALE)
     val laplacian = Mat()
     val average = MatOfDouble()
     val deviation = MatOfDouble()
-    try {
+    val sharp = try {
         check(!gray.empty()) { "Foto illeggibile." }
         Imgproc.Laplacian(gray, laplacian, CvType.CV_64F)
         Core.meanStdDev(laplacian, average, deviation)
         val sigma = deviation.toArray().first()
-        require(sigma * sigma >= 80.0) { "Foto poco nitida. Tieni fermo il telefono e riprova." }
+        isSharp(sigma * sigma)
     } finally {
         gray.release()
         laplacian.release()
@@ -73,7 +73,7 @@ fun checkPhoto(file: File) {
         deviation.release()
     }
     val rotation = ExifInterface(file).rotationDegrees
-    if (rotation == 0) return
+    if (rotation == 0) return sharp
     val source = BitmapFactory.decodeFile(file.path) ?: error("Foto illeggibile.")
     val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
     val upright = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
@@ -83,4 +83,18 @@ fun checkPhoto(file: File) {
         upright.recycle()
         source.recycle()
     }
+    return sharp
+}
+
+// I JPEG nella cartella della scansione sono già orientati da checkPhoto.
+fun thumbnail(file: File): Bitmap {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, options)
+    require(options.outMimeType == "image/jpeg") { "Foto illeggibile." }
+    options.inSampleSize = 1
+    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 960) {
+        options.inSampleSize *= 2
+    }
+    options.inJustDecodeBounds = false
+    return requireNotNull(BitmapFactory.decodeFile(file.path, options)) { "Foto illeggibile." }
 }

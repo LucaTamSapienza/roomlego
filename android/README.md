@@ -1,4 +1,4 @@
-# RoomLego · Android 0.6 (build 6)
+# RoomLego · Android 0.7 (build 7)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,7 +26,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.5 --to-version 0.6 --timeout 3600
+  --model ANE-LX1 --from-version 0.6 --to-version 0.7 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -331,11 +331,21 @@ la prima inferenza del processo, separatamente dalla latenza di avvio.
 3. Ruota sul posto verso destra. Per ogni obiettivo da 45° a 315°, fermati e scatta
    quando la guida indica di mantenere la posizione. La tolleranza visiva è ±5°.
    Lo scatto è manuale e registra l’angolo misurato anche fuori tolleranza.
-4. OpenCV misura la varianza del Laplaciano in scala di grigi. Sotto 80 l’app chiede
-   di ripetere lo scatto. La soglia iniziale va calibrata su foto reali. Il campo
-   visivo orizzontale è stimato da sensore, focale e ritaglio, con fallback a 60°.
-5. Dopo l’ottavo scatto trovi la bozza nell’edificio. Una sessione interrotta
-   conserva le foto parziali. Per riprendere la scansione inizia una nuova sessione.
+4. OpenCV misura la varianza del Laplaciano in scala di grigi. Da 80 in su l’app
+   salva subito lo scatto. Sotto 80 mostra la foto orientata. Una parete uniforme
+   può dare un valore basso anche con il telefono fermo. Se la foto è mossa,
+   scegli **Ripeti**. Con **Usa comunque** salvi la foto con la posa dello scatto.
+   Il campo visivo orizzontale è stimato da sensore, focale e ritaglio, con fallback a 60°.
+5. Dopo l’ottavo scatto trovi la bozza nell’edificio. Tocca **Invia all’Edge**
+   per avviare l’upload.
+
+Per continuare una scansione interrotta, apri lo stesso edificio con lo stesso
+account, modalità e URL Cloud. In **Bozze locali** scegli **Riprendi** su una
+bozza reale con 1–7 foto, anche dalla 0.6. L’app verifica i dati della bozza,
+gli indici e i JPEG locali. Torna nello stesso punto e confronta la prima foto
+con la diretta. Quando le inquadrature coincidono, tocca **Allinea e continua**.
+La posa attuale diventa lo zero della guida senza aggiungere uno scatto. Con
+due foto salvate, la guida riparte dalla foto 3/8 a 90°.
 
 Ogni acquisizione crea `files/bursts/<UUID>/` con `f0.jpg` … `f7.jpg` e
 `metadata.json`. Il manifest si aggiorna dopo ogni salvataggio. L’app normalizza

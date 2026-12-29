@@ -6,6 +6,8 @@ import kotlin.math.hypot
 
 const val FRAME_COUNT = 8
 
+fun isSharp(variance: Double) = variance >= 80.0
+
 data class Pose(val heading: Double, val pitch: Double, val roll: Double) {
     fun relativeTo(origin: Pose) = (heading - origin.heading + 360.0) % 360.0
 

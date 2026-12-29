@@ -503,3 +503,67 @@ def test_furniture_limit_keeps_strongest_and_stable_ids():
     assert min(i["confidence"] for i in items) == round(9 / 520, 4)
     check_bounds(items, 20, 20)
     assert items == plan((scene[0], scene[1], scene[2][::-1]), width=20, depth=20)[2]
+
+
+@pytest.mark.parametrize("yaw", [0, 90, 180, 270])
+@pytest.mark.parametrize("label", ["student_desk", "lecture_seat"])
+def test_occluded_rows_use_shared_top_height(yaw, label):
+    width = 0.8 if label == "student_desk" else 0.55
+    # The nearest row is visible. The others have feet hidden by another row.
+    objects = [(label, x, r, width, 0) for r in (2.6, 3.8, 5.0) for x in (-0.9, 0, 0.9)]
+    scene = synthetic(yaw, 0, 0, 60, *objects)
+    meta = SimpleNamespace(
+        declared_dimensions_m=SimpleNamespace(width=12, depth=12), capture_fov_deg=60
+    )
+    items = fuse(meta, [scene])[2]
+    check_bounds(items, 12, 12)
+    assert len(items) == 9
+    for _, x, r, _, _ in objects:
+        angle = radians(yaw)
+        r += SIZES[label][0] / 2
+        expected_x = 6 + x * cos(angle) + r * sin(angle)
+        expected_y = 6 + x * sin(angle) - r * cos(angle)
+        assert any(
+            abs(item["x_m"] - expected_x) < 0.06
+            and abs(item["y_m"] - expected_y) < 0.06
+            for item in items
+        )
+
+
+def test_row_inference_requires_consistent_scale():
+    scene = synthetic(
+        0, 0, 0, 80, ("student_desk", 0, 2.6, 1.3, 0), ("student_desk", 0, 3.8, 0.55, 0)
+    )
+    items = plan(scene, width=12, depth=12)[2]
+    assert len(items) == 2
+    assert min(i["y_m"] for i in items) == 0.25
+
+
+def test_slight_heading_error_in_overlapping_frames():
+    first = synthetic(0, 0, 0, 80, ("chair", 0, 4, 0.5, 0))
+    second = synthetic(4, 0, 0, 80, ("chair", 0, 4, 0.5, 0))
+    assert len(plan(first, second, width=12, depth=12)[2]) == 1
+    adjacent = synthetic(8, 0, 0, 80, ("chair", 0, 4, 0.5, 0))
+    assert len(plan(first, adjacent, width=12, depth=12)[2]) == 2
+
+
+def test_seam_sliver_in_adjacent_frame_does_not_make_a_wall_ghost():
+    whole = synthetic(0, 0, 0, 80, ("chair", 0.10, 3, 0.5, 0))
+    # Project the two visible edges at 5° (left frame boundary) and 6.65°.
+    frame = SimpleNamespace(azimuth_deg=45, pitch_deg=0, roll_deg=0)
+    focal = 400 / tan(radians(40))
+    z = 3 * cos(radians(45)) + 0.31 * sin(radians(45))
+    right = 400 + focal * tan(radians(6.65 - 45))
+    fragment = (
+        frame,
+        (1000, 800),
+        [
+            Detection(
+                "chair", 0.6, (0, 500 + focal * 0.55 / z, right, 500 + focal * 1.45 / z)
+            )
+        ],
+    )
+    assert (
+        plan(whole, fragment, width=12, depth=12)[2]
+        == plan(whole, width=12, depth=12)[2]
+    )

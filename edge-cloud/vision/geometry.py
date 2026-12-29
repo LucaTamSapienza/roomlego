@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from math import atan2, cos, floor, hypot, isfinite, pi, radians, remainder, sin, tan
 from statistics import median
@@ -329,6 +329,60 @@ def _base_plane(det, detections):
     return candidates.pop() if len(candidates) == 1 else None
 
 
+ROW_ITEMS = {"student_desk", "lecture_seat", "chair", "desk"}
+
+
+def _row_position(view, visible, w, d):
+    """Estimate a hidden base from the tops of matching, visible front-row items.
+
+    In one image of a flat floor, equally high tops share -r * tan(elevation).
+    Require a reference in the same direction and check its physical width.
+    A full view from another angle always outranks this estimate.
+    """
+    top = view.levels[1]
+    if top >= radians(-3):
+        return None
+    references = [
+        v
+        for v in visible
+        if v.label == view.label
+        and v.wall == view.wall
+        and v.levels[1] < top - radians(1)
+        and abs(remainder(v.azimuth - view.azimuth, 2 * pi)) < radians(20)
+    ]
+    if not references:
+        return None
+    drop = median(-v.distance * tan(v.levels[1]) for v in references)
+    if abs(CAMERA_HEIGHT_M - drop - SIZES[view.label][1]) > 0.18:
+        return None
+    radius = drop / -tan(top)
+    span = radius * (sin(view.sides[1]) - sin(view.sides[0]))
+    ref_span = median(v.footprint[view.wall % 2 + 2] for v in references)
+    # A hidden base must be below the visible part of the box and behind
+    # the foreground. Reject excessive extrapolation or different scales.
+    if not (
+        0.70 * ref_span <= span <= 1.30 * ref_span
+        and radius >= min(v.distance for v in references) + SIZES[view.label][0]
+        and radius * -tan(view.levels[0]) <= CAMERA_HEIGHT_M + 0.15
+    ):
+        return None
+    footprint, distance = _placement(
+        view.label,
+        view.wall,
+        view.offset,
+        view.span,
+        view.sides,
+        view.levels,
+        (view.azimuth, atan2(-CAMERA_HEIGHT_M, radius)),
+        0,
+        w,
+        d,
+    )
+    if distance is not None:
+        return replace(view, footprint=footprint, distance=distance)
+    return None
+
+
 def _views(observations, fov, w, d):
     for index, (frame, shape, detections) in enumerate(observations):
         height, width = shape[:2]
@@ -341,6 +395,7 @@ def _views(observations, fov, w, d):
             and det.box[0] < det.box[2]
             and det.box[1] < det.box[3]
         ]
+        observed, hidden = [], []
         for det in detections:
             if det.label not in SIZES and det.label not in ("door", "window"):
                 continue
@@ -357,7 +412,17 @@ def _views(observations, fov, w, d):
             clipped = box[0] <= 3 or box[2] >= width - 3
             partial = clipped or box[1] <= 3 or box[3] >= height - 3
             if det.label in SIZES:
-                partial = partial or _base_obscured(det, detections)
+                blocked = _base_obscured(det, detections)
+                if (
+                    not partial
+                    and blocked
+                    and det.label in ROW_ITEMS
+                    and _base_obscured(
+                        det, [o for o in detections if o.label == det.label]
+                    )
+                ):
+                    hidden.append(len(observed))
+                partial = partial or blocked
                 plane = None if partial else _base_plane(det, detections)
                 base = ray((box[0] + box[2]) / 2, box[3])
                 footprint, distance = _placement(
@@ -365,22 +430,29 @@ def _views(observations, fov, w, d):
                 )
             elif span < MIN_SPAN_M:
                 continue
-            yield _View(
-                det.label,
-                det.confidence,
-                getattr(frame, "index", index),
-                clipped,
-                azimuth,
-                sides,
-                levels,
-                wall,
-                offset,
-                span,
-                corner,
-                footprint,
-                distance,
-                partial,
+            observed.append(
+                _View(
+                    det.label,
+                    det.confidence,
+                    getattr(frame, "index", index),
+                    clipped,
+                    azimuth,
+                    sides,
+                    levels,
+                    wall,
+                    offset,
+                    span,
+                    corner,
+                    footprint,
+                    distance,
+                    partial,
+                )
             )
+        if hidden:
+            visible = [v for v in observed if not v.partial and v.distance is not None]
+            for i in hidden:
+                observed[i] = _row_position(observed[i], visible, w, d) or observed[i]
+        yield from observed
 
 
 def _overlap(a, b, shift=0):
@@ -416,6 +488,35 @@ def _similarity(a, b):
         )
     ):
         return None
+    if a.frame != b.frame and not alternative and a.footprint is not None:
+        if a.clipped != b.clipped:
+            # One frame can contain just the last sliver of an object.
+            fragment, whole = (a, b) if a.clipped else (b, a)
+            if (
+                whole.distance is not None
+                and not whole.partial
+                and horizontal >= 0.80 * _extent(fragment.sides)
+                and vertical >= 0.80 * max(heights)
+                and abs(fragment.levels[0] - whole.levels[0]) <= 0.15 * min(heights)
+            ):
+                return (0, horizontal / _extent(fragment.sides))
+        elif (
+            a.distance is not None
+            and b.distance is not None
+            and not (a.partial or b.partial)
+            and abs(shift) <= radians(5)
+            and abs(a.distance - b.distance) <= 0.15
+            and vertical >= 0.80 * max(heights)
+            and min(widths) >= 0.8 * max(widths)
+        ):
+            # Allow modest compass drift at a seam, while preserving adjacent
+            # chairs where the centers are a full seat width apart.
+            gap = hypot(
+                a.footprint[0] - b.footprint[0], a.footprint[1] - b.footprint[1]
+            )
+            width = min(a.footprint[a.wall % 2 + 2], b.footprint[b.wall % 2 + 2])
+            if gap < min(0.35, 0.65 * width):
+                return (0, 1 - gap / width)
     if 2 * horizontal > max(widths) and 2 * vertical > max(heights):
         shared = horizontal * vertical
         iou = shared / (widths[0] * heights[0] + widths[1] * heights[1] - shared)

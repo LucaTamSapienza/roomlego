@@ -1,10 +1,10 @@
 from itertools import pairwise
-from math import radians, tan
+from math import cos, radians, sin, tan
 from types import SimpleNamespace
 
 import pytest
 
-from geometry import Detection, _suppress_furniture, _views, fuse, project
+from geometry import SIZES, Detection, _suppress_furniture, _views, fuse, project
 
 
 def view(yaw, *boxes, fov=80):
@@ -300,3 +300,206 @@ def test_footprints_in_small_room_and_malformed_boxes(yaw):
     for center, size, limit in [(item["x_m"], dx, w), (item["y_m"], dy, d)]:
         assert size > 0
         assert min(center, limit - center) >= size / 2 - 0.001
+
+
+def synthetic(yaw, pitch, roll, fov, *objects):
+    """Project upright front faces from a camera at the center of the room."""
+    frame = SimpleNamespace(azimuth_deg=yaw, pitch_deg=pitch, roll_deg=roll)
+    pitch, roll = radians(pitch), radians(roll)
+    focal = 400 / tan(radians(fov / 2))
+    detections = []
+    for label, lateral, distance, width, base in objects:
+        pixels = []
+        for x in (lateral - width / 2, lateral + width / 2):
+            for z in (base, base + SIZES[label][1]):
+                up = z - 1.45
+                forward = distance * cos(pitch) + up * sin(pitch)
+                vertical = up * cos(pitch) - distance * sin(pitch)
+                u = (x * cos(roll) - vertical * sin(roll)) / forward
+                v = (x * sin(roll) + vertical * cos(roll)) / forward
+                pixels.append((400 + focal * u, 500 - focal * v))
+        xs, ys = zip(*pixels)
+        detections.append(Detection(label, 0.8, (min(xs), min(ys), max(xs), max(ys))))
+    return frame, (1000, 800), detections
+
+
+def check_bounds(items, width, depth):
+    for index, item in enumerate(items, 1):
+        assert item["id"] == f"F{index}"
+        assert item["w_m"] > 0 and item["d_m"] > 0 and item["h_m"] > 0
+        dx, dy = item["w_m"], item["d_m"]
+        if item["wall_id"] in ("W2", "W4"):
+            dx, dy = dy, dx
+        assert dx / 2 - 0.001 <= item["x_m"] <= width - dx / 2 + 0.001
+        assert dy / 2 - 0.001 <= item["y_m"] <= depth - dy / 2 + 0.001
+
+
+@pytest.mark.parametrize("yaw", [0, 90, 180, 270, 360])
+@pytest.mark.parametrize(
+    "width,depth,pitch,roll,fov",
+    [(10, 8, -15, 0, 60), (12, 14, -8, 4, 75), (8, 9, -22, -5, 85)],
+)
+def test_floor_projection(width, depth, yaw, pitch, roll, fov):
+    scene = synthetic(yaw, pitch, roll, fov, ("student_desk", 0.45, 2.4, 0.8, 0))
+    meta = SimpleNamespace(
+        declared_dimensions_m=SimpleNamespace(width=width, depth=depth),
+        capture_fov_deg=fov,
+    )
+    _, _, items = fuse(meta, [scene])
+    check_bounds(items, width, depth)
+    (item,) = items
+    theta = radians(yaw)
+    assert item["x_m"] == pytest.approx(
+        width / 2 + 0.45 * cos(theta) + 2.65 * sin(theta), abs=0.15
+    )
+    assert item["y_m"] == pytest.approx(
+        depth / 2 + 0.45 * sin(theta) - 2.65 * cos(theta), abs=0.15
+    )
+    assert item["w_m"] == pytest.approx(0.8, abs=0.15)
+    assert item["d_m"] == 0.5
+
+
+@pytest.mark.parametrize("label", ["student_desk", "lecture_seat", "chair"])
+@pytest.mark.parametrize("yaw", [0, 90, 180, 270])
+def test_rows_and_repeated_observations(label, yaw):
+    objects = [
+        (label, x, distance, 0.55, 0) for distance in (2.5, 4.2) for x in (-0.8, 0, 0.8)
+    ]
+    scene = synthetic(yaw, -15, 0, 80, *objects)
+    items = plan(scene, scene, width=12, depth=12)[2]
+    assert len(items) == len(objects)
+    check_bounds(items, 12, 12)
+    assert len({(i["x_m"], i["y_m"]) for i in items}) == len(objects)
+    assert all(i["needs_review"] for i in items)
+
+
+@pytest.mark.parametrize("label", ["chair", "student_desk"])
+def test_aligned_rows_in_different_frames(label):
+    scenes = [
+        synthetic(0, -10, 0, 80, (label, 0, distance, 0.55, 0)) for distance in (4, 4.8)
+    ]
+    items = plan(*scenes, width=12, depth=14)[2]
+    assert len(items) == 2
+    assert abs(items[0]["y_m"] - items[1]["y_m"]) == pytest.approx(0.8)
+
+
+@pytest.mark.parametrize("label", ["chair", "student_desk"])
+def test_identical_fallback_footprints_do_not_erase_rows(label):
+    scenes = [view(0, (label, 0.8, -5, 5, y, y + 80)) for y in (90, 195)]
+    items = plan(*scenes, width=12, depth=14)[2]
+    assert len(items) == 2 and all(item["needs_review"] for item in items)
+
+
+@pytest.mark.parametrize(
+    "box", [(0, 300, 410, 500), (230, 300, 410, 640), (230, 90, 410, 310)]
+)
+def test_unreliable_base_falls_back_to_wall(box):
+    scene = (view(0)[0], (640, 640), [Detection("chair", 0.8, box)])
+    (item,) = plan(scene, width=10, depth=10)[2]
+    assert item["y_m"] == item["d_m"] / 2
+    assert item["needs_review"]
+
+
+def test_occluded_base_and_visible_alternative():
+    scene = synthetic(0, -10, 0, 80, ("chair", 0, 3, 0.5, 0))
+    x1, y1, x2, y2 = scene[2][0].box
+    blocked = (
+        scene[0],
+        scene[1],
+        scene[2] + [Detection("person", 0.9, (x1, y1, x2, y2 + 80))],
+    )
+    assert plan(blocked, width=10, depth=10)[2][0]["y_m"] == 0.25
+    assert (
+        plan(blocked, scene, width=10, depth=10)[2]
+        == plan(scene, width=10, depth=10)[2]
+    )
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ("chair", "office_chair"),
+        ("desk", "student_desk"),
+        ("table", "teacher_desk"),
+        ("whiteboard", "blackboard"),
+        ("cabinet", "wardrobe"),
+        ("tv", "monitor"),
+    ],
+)
+def test_cross_class_alternatives_and_openings(first, second):
+    scene = view(
+        0,
+        (first, 0.7, -10, 10, 200, 470),
+        (second, 0.9, -10, 10, 200, 470),
+        ("window", 0.7, -10, 10, 200, 470),
+        ("door", 0.8, 15, 30, 200, 500),
+    )
+    _, openings, items = plan(scene, width=8, depth=8)
+    assert {o["type"] for o in openings} == {"window", "door"}
+    (item,) = items
+    assert item["type"] == second and item["needs_review"]
+    assert item["h_m"] == SIZES[second][1]
+
+
+def test_surface_items_and_wall_items_have_separate_planes():
+    scene = synthetic(
+        0,
+        -10,
+        0,
+        80,
+        ("desk", 0, 2.5, 1.4, 0),
+        ("monitor", 0, 2.8, 0.5, 0.75),
+        ("whiteboard", 0, 5, 2, 1),
+    )
+    items = {i["type"]: i for i in plan(scene, width=10, depth=10)[2]}
+    assert items["desk"]["y_m"] == pytest.approx(2.175)
+    assert items["monitor"]["y_m"] == pytest.approx(2.2 - SIZES["monitor"][0] / 2)
+    assert items["whiteboard"]["y_m"] == 0.04
+
+
+def test_monitor_without_visible_support_uses_wall_fallback():
+    scene = synthetic(0, -10, 0, 80, ("monitor", 0, 2.8, 0.5, 0.75))
+    (item,) = plan(scene, width=10, depth=10)[2]
+    assert item["y_m"] == item["d_m"] / 2
+    assert item["needs_review"]
+
+
+@pytest.mark.parametrize("yaw", [22, 38, 55, 121, 215, 308, 349])
+def test_oblique_bearing_in_rectangular_room(yaw):
+    scene = synthetic(yaw, -12, 0, 80, ("armchair", 0, 2.7, 0.85, 0))
+    (item,) = plan(scene, width=10, depth=12)[2]
+    theta = radians(yaw)
+    x, y = 5 + 2.7 * sin(theta), 6 - 2.7 * cos(theta)
+    if item["wall_id"] in ("W1", "W3"):
+        y -= 0.425 if item["wall_id"] == "W1" else -0.425
+    else:
+        x += 0.425 if item["wall_id"] == "W2" else -0.425
+    assert (item["x_m"], item["y_m"]) == pytest.approx((x, y), abs=0.01)
+
+
+def test_distinct_chair_and_desk_even_with_overlapping_boxes():
+    scene = view(0, ("chair", 0.8, -9, 9, 200, 470), ("desk", 0.7, -10, 10, 200, 480))
+    items = plan(scene, width=10, depth=10)[2]
+    assert {item["type"] for item in items} == {"chair", "desk"}
+    assert all(item["needs_review"] for item in items)
+
+
+@pytest.mark.parametrize("label", sorted(SIZES))
+def test_each_furniture_type_fits_even_near_corner(label):
+    scene = view(45, (label, 0.9, 36, 54, 100, 440))
+    items = plan(scene, width=3.123456, depth=3.123456)[2]
+    check_bounds(items, 3.123456, 3.123456)
+    assert items[0]["type"] == label
+
+
+def test_furniture_limit_keeps_strongest_and_stable_ids():
+    scene = view(0)
+    for i in range(520):
+        x = 5 + i % 26 * 24
+        y = 5 + i // 26 * 30
+        scene[2].append(Detection("chair", (i + 1) / 520, (x, y, x + 20, y + 26)))
+    items = plan(scene, width=20, depth=20)[2]
+    assert len(items) == 512
+    assert min(i["confidence"] for i in items) == round(9 / 520, 4)
+    check_bounds(items, 20, 20)
+    assert items == plan((scene[0], scene[1], scene[2][::-1]), width=20, depth=20)[2]

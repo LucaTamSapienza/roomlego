@@ -4,21 +4,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from detections import reconcile
 from geometry import Detection
+from vocabulary import CLASSES, PROMPTS, STRUCTURE
 
 WEIGHTS = Path(__file__).parent / "weights"
-CLASSES = (
-    "door",
-    "window",
-    "desk",
-    "chair",
-    "table",
-    "sofa",
-    "bed",
-    "bookshelf",
-    "cabinet",
-    "person",
-)
+WEIGHT_FILE = "yolov8l-worldv2.pt"
 
 
 def load_world():
@@ -28,7 +19,7 @@ def load_world():
     os.environ["YOLO_CONFIG_DIR"] = "/tmp"
     from ultralytics import YOLOWorld
 
-    path = WEIGHTS / "yolov8s-worldv2.pt"
+    path = WEIGHTS / WEIGHT_FILE
     if not path.is_file():
         raise FileNotFoundError(path)
     return YOLOWorld(path)
@@ -42,32 +33,56 @@ class Yolo:
         features = torch.load(
             WEIGHTS / "vocabulary.pt", weights_only=True, map_location="cpu"
         )
-        if features["classes"] != CLASSES or features["tensor"].shape != (
-            1,
-            len(CLASSES),
-            512,
+        if features.get("prompts") != PROMPTS or features.get("structure") != STRUCTURE:
+            raise ValueError(
+                "Vocabulary changed. Run prepare.py before starting Vision."
+            )
+        self.catalog = features["tensor"]
+        self.openings = features["structure_tensor"]
+        for tensor, names in ((self.catalog, CLASSES), (self.openings, STRUCTURE)):
+            if tensor.shape != (1, len(names), 512) or not torch.isfinite(tensor).all():
+                raise ValueError("Invalid vocabulary tensor")
+        self._use(CLASSES, self.catalog)
+
+    def _use(self, names, tensor):
+        self.world.model.txt_feats = tensor
+        self.world.model.model[-1].nc = len(names)
+        self.world.model.names = list(names)
+
+    def _predict(self, image, size, names, mirrored=False):
+        result = self.world.predict(
+            image, device="cpu", imgsz=size, conf=0.17, verbose=False, save=False
+        )[0]
+        boxes = []
+        for coords, score, c in zip(
+            result.boxes.xyxy.tolist(),
+            result.boxes.conf.tolist(),
+            result.boxes.cls.tolist(),
         ):
-            raise ValueError("Invalid vocabulary")
-        self.world.model.txt_feats = features["tensor"]
-        self.world.model.model[-1].nc = len(CLASSES)
-        self.world.model.names = list(CLASSES)
+            label = names[int(c)]
+            if mirrored:
+                if label not in ("door", "window"):
+                    continue
+                x1, y1, x2, y2 = coords
+                width = image.shape[1]
+                coords = (width - x2, y1, width - x1, y2)
+            boxes.append(Detection(label, float(score), tuple(coords)))
+        return boxes
 
     def __call__(self, image):
+        # The service serializes calls. The predictor caches the vocabulary,
+        # tensor inputs and original images, so discard it between views too.
         try:
-            result = self.world.predict(
-                image, device="cpu", imgsz=640, conf=0.15, verbose=False, save=False
-            )[0]
-            return [
-                Detection(CLASSES[int(c)], float(score), tuple(coords))
-                for coords, score, c in zip(
-                    result.boxes.xyxy.tolist(),
-                    result.boxes.conf.tolist(),
-                    result.boxes.cls.tolist(),
-                )
-            ]
-        finally:
-            # Ultralytics keeps the original arrays in the predictor's dataset and results.
+            detections = self._predict(image, 832, CLASSES)
             self.world.predictor = None
+            self._use(STRUCTURE, self.openings)
+            detections.extend(
+                self._predict(cv2.flip(image, 1), 640, STRUCTURE, mirrored=True)
+            )
+            return reconcile(detections)
+        finally:
+            self.world.predictor = None
+            self._use(CLASSES, self.catalog)
 
 
 class Depth:

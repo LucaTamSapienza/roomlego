@@ -1,0 +1,72 @@
+"""Public class IDs are stable across the detector, persisted plans and the editor."""
+
+# Use a unit-normalized mean of CLIP text vectors, not a separate YOLO class
+# for each synonym. Multiple names for one chair must not create more chairs.
+PROMPTS = {
+    "door": ("door", "closed door", "open door"),
+    "window": ("window", "window frame"),
+    "desk": ("desk",),
+    "chair": ("chair",),
+    "table": ("table",),
+    "sofa": ("sofa", "couch"),
+    "bed": ("bed",),
+    "bookshelf": ("bookshelf", "bookcase"),
+    "cabinet": ("cabinet",),
+    "person": ("person",),
+    "student_desk": ("classroom desk", "school desk"),
+    "lecture_seat": (
+        "lecture hall seat",
+        "auditorium chair",
+        "chair with writing tablet",
+    ),
+    "bench": ("bench", "wooden bench"),
+    "lectern": ("lectern", "podium", "teacher podium"),
+    "teacher_desk": ("teacher's desk",),
+    "whiteboard": ("whiteboard", "dry erase board"),
+    "blackboard": ("blackboard", "chalkboard", "green chalkboard"),
+    "projection_screen": ("projector screen", "projection screen", "pull-down screen"),
+    "monitor": ("monitor", "computer screen", "computer monitor"),
+    "computer": ("desktop computer tower", "pc tower"),
+    "stool": ("stool",),
+    "office_chair": ("office chair",),
+    "armchair": ("armchair",),
+    "coffee_table": ("coffee table",),
+    "nightstand": ("nightstand", "bedside table"),
+    "wardrobe": ("wardrobe", "closet"),
+    "dresser": ("dresser", "chest of drawers"),
+    "tv": ("television set",),
+    "fridge": ("refrigerator", "fridge"),
+    "sink": ("sink",),
+    "oven": ("oven",),
+    "washing_machine": ("washing machine",),
+    "radiator": ("radiator", "wall radiator"),
+    "plant": ("potted plant",),
+    "trash_bin": ("trash can", "wastebasket"),
+    "floor_lamp": ("standing lamp",),
+    "printer": ("printer",),
+    "locker": ("locker",),
+    "bookcase_low": ("shelf unit", "low bookshelf"),
+    "piano": ("piano",),
+    "counter": ("kitchen counter",),
+    "coat_rack": ("coat rack",),
+    "water_dispenser": ("water cooler",),
+}
+CLASSES = tuple(PROMPTS)
+
+# A short independent vocabulary for the second view. The extra labels compete
+# with the openings here but only the door and window results are kept.
+STRUCTURE = (
+    "door",
+    "window",
+    "blackboard",
+    "whiteboard",
+    "projector screen",
+    "monitor",
+    "wall",
+    "curtain",
+    "painting",
+    "chair",
+    "desk",
+    "cabinet",
+    "person",
+)

@@ -7,6 +7,8 @@ import cv2
 
 MIN_SPAN_M = 0.05
 FOOTPRINT_IOU_LIMIT = 0.75
+CAMERA_HEIGHT_M = 1.45
+MAX_FURNITURE = 512
 
 
 @dataclass(frozen=True)
@@ -57,8 +59,7 @@ def intersect(theta, width, depth):
     return (1, y) if dx > 0 else (3, depth - y)
 
 
-def _rays(box, frame, shape, fov):
-    x1, y1, x2, y2 = box
+def _camera(frame, shape, fov):
     height, pixels = shape[:2]
     focal = pixels / (2 * tan(radians(fov / 2)))
     yaw, pitch, roll = map(
@@ -74,6 +75,11 @@ def _rays(box, frame, shape, fov):
         up = sin(pitch) + vertical * cos(pitch)
         return yaw + atan2(horizontal, forward), atan2(up, hypot(horizontal, forward))
 
+    return ray
+
+
+def _rays(box, ray):
+    x1, y1, x2, y2 = box
     u, v = (x1 + x2) / 2, (y1 + y2) / 2
     azimuth, _ = ray(u, v)
     sides = sorted(remainder(ray(x, v)[0] - azimuth, 2 * pi) for x in (x1, x2))
@@ -99,7 +105,7 @@ def _project(azimuth, sides, width, depth):
 
 
 def project(box, frame, shape, fov, width, depth):
-    azimuth, sides, _ = _rays(box, frame, shape, fov)
+    azimuth, sides, _ = _rays(box, _camera(frame, shape, fov))
     return _project(azimuth, sides, width, depth)
 
 
@@ -112,6 +118,103 @@ SIZES = {
     "bed": (2, 0.55),
     "bookshelf": (0.35, 1.8),
     "cabinet": (0.5, 1.5),
+    "student_desk": (0.5, 0.75),
+    "lecture_seat": (0.55, 0.9),
+    "bench": (0.45, 0.5),
+    "lectern": (0.5, 1.15),
+    "teacher_desk": (0.75, 0.75),
+    "whiteboard": (0.08, 1.2),
+    "blackboard": (0.08, 1.2),
+    "projection_screen": (0.1, 1.6),
+    "monitor": (0.22, 0.45),
+    "computer": (0.45, 0.45),
+    "stool": (0.4, 0.65),
+    "office_chair": (0.65, 1.05),
+    "armchair": (0.85, 0.9),
+    "coffee_table": (0.55, 0.45),
+    "nightstand": (0.4, 0.55),
+    "wardrobe": (0.6, 2),
+    "dresser": (0.45, 0.9),
+    "tv": (0.25, 0.7),
+    "fridge": (0.65, 1.8),
+    "sink": (0.55, 0.85),
+    "oven": (0.6, 0.6),
+    "washing_machine": (0.6, 0.85),
+    "radiator": (0.15, 0.6),
+    "plant": (0.4, 0.9),
+    "trash_bin": (0.35, 0.5),
+    "floor_lamp": (0.4, 1.6),
+    "printer": (0.45, 0.35),
+    "locker": (0.45, 1.8),
+    "bookcase_low": (0.35, 0.95),
+    "piano": (0.65, 1.2),
+    "counter": (0.65, 1.05),
+    "coat_rack": (0.5, 1.7),
+    "water_dispenser": (0.4, 1.1),
+}
+
+WALL_ITEMS = {"whiteboard", "blackboard", "projection_screen", "radiator", "tv"}
+SURFACE_ITEMS = {"monitor", "computer", "printer"}
+SUPPORTS = {
+    "desk",
+    "student_desk",
+    "teacher_desk",
+    "table",
+    "counter",
+    "dresser",
+    "nightstand",
+}
+STORAGE = {
+    "cabinet",
+    "wardrobe",
+    "locker",
+    "dresser",
+    "bookshelf",
+    "bookcase_low",
+    "nightstand",
+}
+SEATS = {"chair", "lecture_seat", "office_chair", "armchair", "stool", "sofa", "bench"}
+DESKS = {"desk", "student_desk", "teacher_desk", "table", "coffee_table", "counter"}
+ALTERNATIVES = (
+    SEATS,
+    DESKS,
+    STORAGE,
+    {"whiteboard", "blackboard", "projection_screen", "tv", "monitor"},
+    {"computer", "monitor"},
+)
+
+# Bounds on the apparent width, in metres. A box can include part of the
+# object's depth, especially in oblique views.
+WIDTHS = {
+    "chair": (0.35, 0.7),
+    "lecture_seat": (0.4, 0.75),
+    "office_chair": (0.45, 0.85),
+    "stool": (0.3, 0.6),
+    "armchair": (0.6, 1.15),
+    "sofa": (1.1, 3.2),
+    "student_desk": (0.5, 1.4),
+    "teacher_desk": (1, 2.4),
+    "desk": (0.65, 2.2),
+    "table": (0.6, 3),
+    "coffee_table": (0.4, 1.5),
+    "bed": (0.8, 2.2),
+    "monitor": (0.3, 0.85),
+    "computer": (0.15, 0.6),
+    "printer": (0.25, 0.75),
+    "whiteboard": (0.7, 4),
+    "blackboard": (0.7, 4),
+    "projection_screen": (0.8, 4),
+    "tv": (0.45, 2.2),
+    "radiator": (0.35, 2),
+    "bench": (0.8, 2.5),
+    "counter": (0.8, 4),
+    "piano": (1, 1.9),
+    "wardrobe": (0.6, 3),
+    "bookshelf": (0.35, 2.4),
+    "bookcase_low": (0.4, 2.4),
+    "cabinet": (0.3, 2),
+    "dresser": (0.45, 1.7),
+    "locker": (0.25, 1.5),
 }
 
 
@@ -151,31 +254,122 @@ class _View:
     span: float
     corner: bool
     footprint: tuple[float, float, float, float] | None
+    distance: float | None
+    partial: bool
+
+
+def _placement(label, wall, offset, span, sides, levels, base, plane, w, d):
+    """Estimate a front edge on the floor or on a conventional work surface."""
+    depth, height = SIZES[label]
+    length, across = (w, d) if wall % 2 == 0 else (d, w)
+    depth = min(depth, across)
+    low, high = WIDTHS.get(label, (depth * 0.6, depth * 1.8))
+    angle, elevation = base
+    distance = None
+    if plane is not None and elevation < 0:
+        radius = (CAMERA_HEIGHT_M - plane) / -tan(elevation)
+        normal = radius * cos(angle - wall * pi / 2)
+        lateral = radius * sin(angle - wall * pi / 2)
+        apparent_height = radius * (tan(levels[1]) - tan(elevation))
+        if (
+            0.55 <= radius <= 8
+            and abs(lateral) <= length / 2
+            and 0 < normal <= across / 2 + 0.1
+            and 0.55 * height <= apparent_height <= 1.75 * height
+        ):
+            distance = radius
+            offset = length / 2 + lateral
+            span = radius * (sin(sides[1]) - sin(sides[0]))
+            # The lowest visible edge is normally the near side of the object.
+            inset = across / 2 - normal - depth
+            inset = max(0, min(across - depth, inset))
+    if distance is None:
+        # A clipped base, a near-horizontal ray or an implausible scale
+        # leaves only the wall projection as a positional hint.
+        inset = 0
+    span = min(length, max(low, min(high, span)))
+    offset = max(span / 2, min(length - span / 2, offset))
+    x, y, dx, dy = _footprint(wall, offset, span, depth, w, d)
+    x += (0, -inset, 0, inset)[wall]
+    y += (inset, 0, -inset, 0)[wall]
+    return (x, y, dx, dy), distance
+
+
+def _base_obscured(det, detections):
+    """A foreground box covering most of the lower edge makes it unreliable."""
+    x1, y1, x2, y2 = det.box
+    for other in detections:
+        if other.label not in SIZES and other.label != "person":
+            continue
+        if det.label in SURFACE_ITEMS and other.label in SUPPORTS:
+            continue
+        left, top, right, bottom = other.box
+        if (
+            top < y2 < bottom
+            and bottom - y2 > 0.12 * (y2 - y1)
+            and min(x2, right) - max(x1, left) > 0.5 * (x2 - x1)
+        ):
+            return True
+    return False
+
+
+def _base_plane(det, detections):
+    if det.label in WALL_ITEMS:
+        return None
+    if det.label not in SURFACE_ITEMS:
+        return 0
+    x1, _, x2, y2 = det.box
+    candidates = set()
+    for other in detections:
+        if other.label not in SUPPORTS:
+            continue
+        left, top, right, bottom = other.box
+        if left <= (x1 + x2) / 2 <= right and abs(y2 - top) <= 0.35 * (bottom - top):
+            candidates.add(SIZES[other.label][1])
+    return candidates.pop() if len(candidates) == 1 else None
 
 
 def _views(observations, fov, w, d):
     for index, (frame, shape, detections) in enumerate(observations):
         height, width = shape[:2]
+        ray = _camera(frame, shape, fov)
+        detections = [
+            det
+            for det in detections
+            if all(map(isfinite, det.box))
+            and 0 <= det.confidence <= 1
+            and det.box[0] < det.box[2]
+            and det.box[1] < det.box[3]
+        ]
         for det in detections:
-            if det.label == "person" or not all(map(isfinite, det.box)):
+            if det.label not in SIZES and det.label not in ("door", "window"):
                 continue
             x1, y1, x2, y2 = det.box
             box = max(0, x1), max(0, y1), min(width, x2), min(height, y2)
             if box[0] >= box[2] or box[1] >= box[3]:
                 continue
-            azimuth, sides, levels = _rays(box, frame, shape, fov)
+            azimuth, sides, levels = _rays(box, ray)
             wall, offset, span, corner = _project(azimuth, sides, w, d)
-            if span < MIN_SPAN_M or levels[0] >= levels[1] or sides[0] >= sides[1]:
+            if levels[0] >= levels[1] or sides[0] >= sides[1]:
                 continue
             footprint = None
+            distance = None
+            clipped = box[0] <= 3 or box[2] >= width - 3
+            partial = clipped or box[1] <= 3 or box[3] >= height - 3
             if det.label in SIZES:
-                depth = min(SIZES[det.label][0], d if wall % 2 == 0 else w)
-                footprint = _footprint(wall, offset, span, depth, w, d)
+                partial = partial or _base_obscured(det, detections)
+                plane = None if partial else _base_plane(det, detections)
+                base = ray((box[0] + box[2]) / 2, box[3])
+                footprint, distance = _placement(
+                    det.label, wall, offset, span, sides, levels, base, plane, w, d
+                )
+            elif span < MIN_SPAN_M:
+                continue
             yield _View(
                 det.label,
                 det.confidence,
                 getattr(frame, "index", index),
-                box[0] <= 3 or box[2] >= width - 3,
+                clipped,
                 azimuth,
                 sides,
                 levels,
@@ -184,6 +378,8 @@ def _views(observations, fov, w, d):
                 span,
                 corner,
                 footprint,
+                distance,
+                partial,
             )
 
 
@@ -196,22 +392,52 @@ def _extent(interval):
 
 
 def _similarity(a, b):
-    if a.label != b.label or (a.wall != b.wall and not (a.corner or b.corner)):
+    alternative = a.label != b.label
+    if alternative and not any(
+        a.label in family and b.label in family for family in ALTERNATIVES
+    ):
+        return None
+    if a.wall != b.wall and not (a.corner or b.corner):
         return None
     shift = remainder(b.azimuth - a.azimuth, 2 * pi)
     horizontal = _overlap(a.sides, b.sides, shift)
     vertical = _overlap(a.levels, b.levels)
     widths = _extent(a.sides), _extent(b.sides)
     heights = _extent(a.levels), _extent(b.levels)
+    # A repeated row can share the same bearing and much of its
+    # silhouette. Compare the lower edges before matching the boxes.
+    if (
+        a.footprint is not None
+        and not (a.clipped or b.clipped)
+        and abs(a.levels[0] - b.levels[0]) > 0.18 * min(heights)
+        and (
+            min(heights) > 0.65 * max(heights)
+            or (a.distance is not None and b.distance is not None)
+        )
+    ):
+        return None
     if 2 * horizontal > max(widths) and 2 * vertical > max(heights):
         shared = horizontal * vertical
         iou = shared / (widths[0] * heights[0] + widths[1] * heights[1] - shared)
+        if alternative:
+            return (0, iou) if iou >= 0.7 else None
         if a.frame != b.frame or iou > 0.5:
             return (1, iou)
 
     # A footprint is only an estimate. Never use it to erase two objects
     # observed together, or to join unrelated vertical bands.
-    if a.frame == b.frame or a.footprint is None or 2 * vertical <= min(heights):
+    if (
+        alternative
+        or a.frame == b.frame
+        or a.footprint is None
+        or 2 * vertical <= min(heights)
+    ):
+        return None
+    if (
+        a.distance is not None
+        and b.distance is not None
+        and not (a.partial or b.partial)
+    ):
         return None
     fraction = _intersection_area(a.footprint, b.footprint) / min(
         _area(a.footprint), _area(b.footprint)
@@ -287,7 +513,43 @@ def _fit_openings(openings):
     return ordered
 
 
-def _suppress_furniture(proposals):
+def _distinct_views(a, b):
+    if a.label in SEATS or a.label in DESKS:
+        # A shared fallback footprint cannot distinguish seats in different
+        # rows. Their angular evidence was already compared during grouping.
+        return True
+    if a.distance is not None and b.distance is not None:
+        return True
+    if a.label in STORAGE and a.frame == b.frame and not _overlap(a.levels, b.levels):
+        # A tall unit can produce separate detections for its stacked sections.
+        return False
+    return (
+        a.distance is not None
+        or b.distance is not None
+        or a.frame == b.frame
+        or a.partial
+        or b.partial
+    )
+
+
+def _weak_conflict(candidate, stronger, evidence):
+    """Filter unsupported wall guesses only when two solids compete for space."""
+    label, other = candidate["type"], stronger["type"]
+    if label in WALL_ITEMS | SURFACE_ITEMS or other in WALL_ITEMS | SURFACE_ITEMS:
+        return False
+    # Chairs can tuck under tables. Rows can collapse onto a shared wall
+    # when the feet are occluded. A projected footprint is not proof of a match.
+    if label in SEATS | DESKS and other in SEATS | DESKS:
+        return False
+    if len({v.frame for v in evidence}) > 1 or any(
+        v.distance is not None for v in evidence
+    ):
+        return False
+    score = candidate["confidence"]
+    return score < 0.4 and score < 0.75 * stronger["confidence"]
+
+
+def _suppress_furniture(proposals, groups=None):
     """Keep the strongest indistinguishable footprint, then restore proposal order."""
     retained = []
     ranked = sorted(range(len(proposals)), key=lambda i: -proposals[i][0]["confidence"])
@@ -296,15 +558,29 @@ def _suppress_furniture(proposals):
         overlaps = []
         for other_index in retained:
             other, other_footprint = proposals[other_index]
-            if item["type"] != other["type"]:
-                continue
             shared = _intersection_area(footprint, other_footprint)
             areas = _area(footprint), _area(other_footprint)
             if shared < 0.5 * min(areas) - 1e-12:
                 continue
             iou = shared / (sum(areas) - shared)
             if (
-                item["wall_id"] == other["wall_id"]
+                groups is not None
+                and shared >= 0.65 * min(areas)
+                and _weak_conflict(item, other, groups[index])
+            ):
+                other["needs_review"] = True
+                break
+            if item["type"] != other["type"]:
+                overlaps.append(other)
+                continue
+            distinct = groups is not None and any(
+                _distinct_views(left, right)
+                for left in groups[index]
+                for right in groups[other_index]
+            )
+            if (
+                not distinct
+                and item["wall_id"] == other["wall_id"]
                 and iou >= FOOTPRINT_IOU_LIMIT - 1e-12
             ):
                 other["needs_review"] = True
@@ -316,7 +592,7 @@ def _suppress_furniture(proposals):
                 item["needs_review"] = other["needs_review"] = True
 
     furniture = []
-    for index in sorted(retained):
+    for index in sorted(retained[:MAX_FURNITURE]):
         item, _ = proposals[index]
         item["id"] = f"F{len(furniture) + 1}"
         item["confidence"] = round(item["confidence"], 4)
@@ -342,28 +618,22 @@ def fuse(meta, observations):
     views = sorted(
         _views(observations, meta.capture_fov_deg, w, d),
         key=lambda v: (
-            v.clipped,
+            v.partial,
             -v.confidence,
             v.label,
             v.wall,
             v.offset,
             v.span,
+            v.levels,
             v.frame,
         ),
     )
-    openings, proposals = [], []
+    openings, proposals, sources = [], [], []
     for group, ambiguous in _groups(views):
         anchor = group[0]
         wall, label = anchor.wall, anchor.label
         length = w if wall % 2 == 0 else d
-        usable = [v for v in group if v.wall == wall and v.clipped == anchor.clipped]
-        offset = round(median(v.offset for v in usable), 4)
-        limit = 2 * min(offset, length - offset)
-        span = round(median(v.span for v in usable), 4)
-        if span > limit + 1e-9:
-            span = floor(limit * 10000 + 1e-8) / 10000
-        if span < MIN_SPAN_M:
-            continue
+        usable = [v for v in group if v.wall == wall and v.partial == anchor.partial]
         item = {
             "type": label,
             "wall_id": walls[wall]["id"],
@@ -372,18 +642,35 @@ def fuse(meta, observations):
         if ambiguous or any(v.corner for v in group):
             item["needs_review"] = True
         if label in ("door", "window"):
+            offset = round(median(v.offset for v in usable), 4)
+            limit = 2 * min(offset, length - offset)
+            span = round(median(v.span for v in usable), 4)
+            if span > limit + 1e-9:
+                span = floor(limit * 10000 + 1e-8) / 10000
+            if span < MIN_SPAN_M:
+                continue
             item["confidence"] = round(item["confidence"], 4)
             openings.append(dict(item, offset_m=offset, width_m=span, confirmed=False))
         else:
-            depth, height = SIZES[label]
-            depth = min(depth, d if wall % 2 == 0 else w)
-            x, y, dx, dy = _footprint(wall, offset, span, depth, w, d)
+            usable = [v for v in usable if v.label == label]
+            measured = [v for v in usable if v.distance is not None]
+            estimates = measured or usable
+            x, y, dx, dy = (
+                median(axis) for axis in zip(*(v.footprint for v in estimates))
+            )
+            span, depth = (dx, dy) if wall % 2 == 0 else (dy, dx)
+            item["needs_review"] = True
             item.update(
-                x_m=round(x, 4), y_m=round(y, 4), w_m=span, d_m=depth, h_m=height
+                x_m=round(x, 4),
+                y_m=round(y, 4),
+                w_m=round(span, 4) or span,
+                d_m=round(depth, 4) or depth,
+                h_m=SIZES[label][1],
             )
             proposals.append((item, (item["x_m"], item["y_m"], dx, dy)))
-    furniture = _suppress_furniture(proposals)
-    openings = _fit_openings(openings)
+            sources.append(group)
+    furniture = _suppress_furniture(proposals, sources)
+    openings = _fit_openings(sorted(openings, key=lambda x: -x["confidence"])[:256])
     counts = {"door": 0, "window": 0}
     for item in openings:
         label = item["type"]

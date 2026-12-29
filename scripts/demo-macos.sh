@@ -63,7 +63,7 @@ case "${1:-start}" in
     start)
         weights=edge-cloud/vision/weights
         export VISION_BACKEND=yolo
-        for file in yolov8s-worldv2.pt vocabulary.pt depth/config.json \
+        for file in yolov8l-worldv2.pt vocabulary.pt depth/config.json \
             depth/preprocessor_config.json depth/model.safetensors; do
             if [[ ! -s "$weights/$file" ]]; then
                 echo "File mancante o vuoto: $weights/$file. Uso OpenCV."

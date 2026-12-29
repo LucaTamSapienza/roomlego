@@ -14,7 +14,7 @@ ENV VISION_BACKEND=opencv
 FROM base AS yolo
 ENV VISION_BACKEND=yolo
 RUN uv sync --frozen --no-dev --extra yolo --extra depth --no-install-package opencv-python
-COPY weights/yolov8s-worldv2.pt weights/vocabulary.pt ./weights/
+COPY weights/yolov8l-worldv2.pt weights/vocabulary.pt ./weights/
 COPY weights/depth/ ./weights/depth/
 
 FROM ${VISION_BACKEND}

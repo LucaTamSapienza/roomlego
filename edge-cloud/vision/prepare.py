@@ -3,12 +3,13 @@
 import hashlib
 from urllib.request import urlretrieve
 
-from models import CLASSES, WEIGHTS, load_world
+from models import WEIGHT_FILE, WEIGHTS, load_world
+from vocabulary import PROMPTS, STRUCTURE
 
 ASSETS = {
-    "yolov8s-worldv2.pt": (
-        "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8s-worldv2.pt",
-        "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792",
+    WEIGHT_FILE: (
+        "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8l-worldv2.pt",
+        "276b618c2f04e6e08e32f085b3c0e8baf2dbffa46af5119b888423e859a6ee01",
     ),
     "ViT-B-32.pt": (
         "https://openaipublic.azureedge.net/clip/models/40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af/ViT-B-32.pt",
@@ -44,9 +45,24 @@ if __name__ == "__main__":
             + name,
             digest,
         )
-    world = load_world()
+    load_world()
     encoder, _ = clip.load(str(WEIGHTS / "ViT-B-32.pt"), device="cpu")
     with torch.inference_mode():
-        vectors = encoder.encode_text(clip.tokenize(CLASSES))
-        vectors = torch.nn.functional.normalize(vectors, dim=-1).unsqueeze(0)
-    torch.save({"classes": CLASSES, "tensor": vectors}, WEIGHTS / "vocabulary.pt")
+        normalize = torch.nn.functional.normalize
+        labels = [word for synonyms in PROMPTS.values() for word in synonyms]
+        embeddings = normalize(encoder.encode_text(clip.tokenize(labels)), dim=-1)
+        groups = embeddings.split([len(words) for words in PROMPTS.values()])
+        catalog = normalize(torch.stack([v.mean(0) for v in groups]), dim=-1)
+        structure = normalize(encoder.encode_text(clip.tokenize(STRUCTURE)), dim=-1)
+
+    temporary = WEIGHTS / "vocabulary.pt.tmp"
+    torch.save(
+        {
+            "prompts": PROMPTS,
+            "structure": STRUCTURE,
+            "tensor": catalog.unsqueeze(0),
+            "structure_tensor": structure.unsqueeze(0),
+        },
+        temporary,
+    )
+    temporary.replace(WEIGHTS / "vocabulary.pt")

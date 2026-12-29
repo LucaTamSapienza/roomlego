@@ -20,7 +20,7 @@ Per Compose con API sullo stesso network aggiungere `CLOUD_API_URL=http://api:80
 | --- | --- |
 | `ROOMLEGO_DEMO` | Solo `1` abilita lo sviluppo locale. In produzione omettere. |
 | `DEPLOY_MODE` | `edge` predefinito, `cloud` solo benchmark. |
-| `VISION_BACKEND` | `opencv` predefinito, `yolo` con immagine dedicata. |
+| `VISION_BACKEND` | `opencv` predefinito, `yolo` con ambiente dedicato e pesi preparati. |
 | `OUTBOX_PATH` | File SQLite, default `outbox.db`. La directory deve esistere. |
 | `CLOUD_API_URL` | URL base di roomlego-api. Obbligatorio e HTTPS in produzione. |
 | `FIREBASE_PROJECT_ID` | Progetto Firebase richiesto in produzione. |
@@ -36,8 +36,25 @@ Usa le Application Default Credentials (ADC) già attive sul Mac. L’operatore 
 
 Imposta `FIREBASE_PROJECT_ID` al progetto Firebase, `CLOUD_API_URL` all’output Terraform `api_url` e, separatamente, `EDGE_SERVICE_ACCOUNT` all’email dell’output `edge_service_account`. Lascia `ROOMLEGO_DEMO` e `GOOGLE_APPLICATION_CREDENTIALS` assenti per usare le ADC utente locali. Non montare mai le ADC utente in un container Docker e non copiarle in un’immagine.
 
+Per YOLO usa un ambiente dedicato con i pesi già preparati in `weights/` secondo la [procedura di preparazione](#yolo-world-v2-small-e-depth-anything-v2-metric-indoor-small).
+
 ```sh
+export UV_PROJECT_ENVIRONMENT=.venv-yolo
+uv sync --frozen --extra yolo --no-install-package opencv-python --python 3.11
+export VISION_BACKEND=yolo
+```
+
+Per OpenCV usa invece questo ambiente.
+
+```sh
+export UV_PROJECT_ENVIRONMENT=.venv
 uv sync --frozen --python 3.11
+export VISION_BACKEND=opencv
+```
+
+Avvia il backend scelto nella stessa shell.
+
+```sh
 mkdir -p "$HOME/Library/Application Support/RoomLego/edge"
 DEPLOY_MODE=edge OUTBOX_PATH="$HOME/Library/Application Support/RoomLego/edge/outbox.db" \
   uv run --no-sync uvicorn app:app --host 127.0.0.1 --port 8000 --no-access-log

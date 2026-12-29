@@ -62,6 +62,16 @@ docker run -d --name roomlego-edge -p 127.0.0.1:8000:8000 \
 
 In entrambi i casi Vision ascolta in HTTP su loopback. Pubblica Vision tramite un proxy HTTPS con certificato attendibile dal dispositivo e imposta l’URL HTTPS del proxy come Edge nell’app release. L’Edge verifica il token Firebase dell’utente e la membership tramite l’API, poi usa un Google ID token con audience `CLOUD_API_URL` per la proposta. Il Compose locale abilita la demo e usa un’API HTTP interna.
 
+## Prova di integrazione GCP
+
+Su servizi già distribuiti a Milano, prepara [l’ambiente YOLO nativo](../../edge-cloud/vision/README.md#edge-in-produzione-su-mac-senza-chiavi-statiche) con i pesi e le ADC utente attive. Servono permessi per leggere i servizi Cloud Run e la configurazione Firebase di `it.roomlego`, gestire utenti Auth e documenti Firestore e richiedere ID token per Edge. Esporta `FIREBASE_PROJECT_ID`, `CLOUD_API_URL`, `VISION_URL` ed `EDGE_SERVICE_ACCOUNT` con il progetto e i tre output Terraform corrispondenti. Da `edge-cloud/vision` esegui in un processo separato.
+
+```sh
+ROOMLEGO_GCP_E2E=1 UV_PROJECT_ENVIRONMENT=.venv-yolo uv run --no-sync python ../tests/gcp_smoke.py
+```
+
+Lo script verifica gli URL con Cloud Run nella regione `REGION` (predefinita `europe-west8`) e legge la configurazione pubblica dell’app in memoria. Crea tre utenti temporanei e un edificio univoco. Dopo una prima lettura dall’API, invia otto JPEG sintetici a Vision Cloud in modalità benchmark e verifica che l’edificio resti vuoto. Vision elabora poi due stanze nel TestClient. Lo script interrompe solo il client HTTP dell’Edge dopo la verifica della membership. Controlla retry automatico, replay, due conferme, layout v1 da 24 m² e conflitto 409. All’uscita tenta la pulizia dei soli documenti e account creati, anche in caso di errore. In caso di interruzione forzata verifica le risorse temporanee prima di ripetere la prova.
+
 ## Edificio iniziale
 
 Esegui questi comandi da `infra/terraform` in un ambiente Python 3.11 con Application Default Credentials di un operatore autorizzato a leggere e creare documenti Firestore nel progetto. Imposta `PROJECT_ID`, `UID_LUCA` e `UID_GIOVANNI` con l’ID del progetto e gli UID di Firebase Auth. Per usare il database reale lascia `FIRESTORE_EMULATOR_HOST` assente.

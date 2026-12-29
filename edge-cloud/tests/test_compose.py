@@ -74,7 +74,7 @@ def headers(user):
     return {"Authorization": f"Bearer demo-{user}"}
 
 
-def capture(client, vision, user, request_id, *, benchmark=False):
+def capture(client, vision, user, request_id, *, benchmark=False, building_id=BUILDING):
     from PIL import Image, ImageDraw
 
     frames, files = [], []
@@ -97,14 +97,14 @@ def capture(client, vision, user, request_id, *, benchmark=False):
         )
     metadata = {
         "request_id": request_id,
-        "building_id": BUILDING,
+        "building_id": building_id,
         "room_name": request_id,
         "mode": "assisted",
         "declared_dimensions_m": {"width": 4, "depth": 3},
         "capture_fov_deg": 62,
         "frames": frames,
     }
-    auth = headers(user)
+    auth = headers(user) if isinstance(user, str) else dict(user)
     if benchmark:
         auth["X-RoomLego-Benchmark"] = "1"
     return client.post(
@@ -113,6 +113,88 @@ def capture(client, vision, user, request_id, *, benchmark=False):
         files=files,
         data={"metadata": json.dumps(metadata)},
     )
+
+
+def wait_for_rooms(client, url, reader, second):
+    deadline = time.monotonic() + 30
+    while True:
+        building = client.get(url, headers=reader).raise_for_status().json()
+        rooms = {r["room_id"]: r for r in building["rooms"]}
+        if second["room_id"] in rooms:
+            break
+        assert time.monotonic() < deadline, (
+            "La proposta offline non è stata riconciliata"
+        )
+        time.sleep(0.25)
+
+    assert len(building["rooms"]) == 2
+    assert rooms[second["room_id"]]["sync_status"] == "SYNCED"
+    return building, rooms
+
+
+def confirm_and_assemble(client, url, building, rooms, first_auth, second_auth):
+    placements = []
+    first, second = building["members"]
+    for author, wall, x, owner, other in [
+        (first, "W2", 0, first_auth, second_auth),
+        (second, "W4", 4, second_auth, first_auth),
+    ]:
+        room = next(item for item in rooms.values() if item["author_uid"] == author)
+        room["openings"] = [
+            {
+                "id": "D1",
+                "type": "door",
+                "wall_id": wall,
+                "offset_m": 1.5,
+                "width_m": 0.9,
+                "confirmed": True,
+                "confidence": 1.0,
+            }
+        ]
+        endpoint = f"{url}/rooms/{room['room_id']}/confirm"
+        body = {"base_version": 0, "room": room}
+        assert client.post(endpoint, json=body, headers=other).status_code == 403
+        saved = (
+            client.post(endpoint, json=body, headers=owner).raise_for_status().json()
+        )
+        assert saved["confirmed"] and saved["version"] == 1
+        assert client.post(endpoint, json=body, headers=owner).status_code == 409
+        placements.append(
+            {
+                "room_id": room["room_id"],
+                "origin_x_m": x,
+                "origin_y_m": 0,
+                "rotation_deg": 0,
+            }
+        )
+
+    layout = {
+        "building_id": building["building_id"],
+        "members": building["members"],
+        "name": building["name"],
+        "version": 0,
+        "rooms": placements,
+        "total_area_m2": 24,
+        "connections": [
+            {
+                "from_room_id": placements[0]["room_id"],
+                "from_door_id": "D1",
+                "to_room_id": placements[1]["room_id"],
+                "to_door_id": "D1",
+            }
+        ],
+    }
+    body = {"base_layout_version": 0, "layout": layout}
+    saved = (
+        client.put(url + "/layout", json=body, headers=second_auth)
+        .raise_for_status()
+        .json()
+    )
+    assert saved == dict(layout, version=1)
+    assert client.put(url + "/layout", json=body, headers=first_auth).status_code == 409
+    final = client.get(url, headers=first_auth).raise_for_status().json()
+    assert len(final["rooms"]) == 2
+    assert final["layout"] == saved
 
 
 def test_two_users_offline_reconciliation_and_layout(compose):
@@ -155,95 +237,12 @@ def test_two_users_offline_reconciliation_and_layout(compose):
         assert second["sync_status"] == "PENDING_SYNC"
         compose("start", "--wait", "--wait-timeout", "60", "api")
         api = address("api", "8080")
-        deadline = time.monotonic() + 30
-        while True:
-            building = (
-                client.get(api + URL, headers=headers("luca")).raise_for_status().json()
-            )
-            rooms = {r["room_id"]: r for r in building["rooms"]}
-            if second["room_id"] in rooms:
-                break
-            assert time.monotonic() < deadline, (
-                "La proposta offline non è stata riconciliata"
-            )
-            time.sleep(0.25)
-
-        assert len(building["rooms"]) == 2
+        building, rooms = wait_for_rooms(client, api + URL, headers("luca"), second)
         assert rooms[first["room_id"]]["openings"] == first["openings"]
-        assert rooms[second["room_id"]]["sync_status"] == "SYNCED"
         replay = capture(client, vision, "giovanni", "cucina").raise_for_status().json()
         assert replay["sync_status"] == "SYNCED"
         assert replay["room_id"] == second["room_id"]
 
-        placements = []
-        for author, wall, x in [("luca", "W2", 0), ("giovanni", "W4", 4)]:
-            room = next(item for item in rooms.values() if item["author_uid"] == author)
-            room["openings"] = [
-                {
-                    "id": "D1",
-                    "type": "door",
-                    "wall_id": wall,
-                    "offset_m": 1.5,
-                    "width_m": 0.9,
-                    "confirmed": True,
-                    "confidence": 1.0,
-                }
-            ]
-            endpoint = f"{api}{URL}/rooms/{room['room_id']}/confirm"
-            body = {"base_version": 0, "room": room}
-            other = "giovanni" if author == "luca" else "luca"
-            assert (
-                client.post(endpoint, json=body, headers=headers(other)).status_code
-                == 403
-            )
-            saved = (
-                client.post(endpoint, json=body, headers=headers(author))
-                .raise_for_status()
-                .json()
-            )
-            assert saved["confirmed"] and saved["version"] == 1
-            assert (
-                client.post(endpoint, json=body, headers=headers(author)).status_code
-                == 409
-            )
-            placements.append(
-                {
-                    "room_id": room["room_id"],
-                    "origin_x_m": x,
-                    "origin_y_m": 0,
-                    "rotation_deg": 0,
-                }
-            )
-
-        layout = {
-            "building_id": BUILDING,
-            "members": building["members"],
-            "name": building["name"],
-            "version": 0,
-            "rooms": placements,
-            "total_area_m2": 24,
-            "connections": [
-                {
-                    "from_room_id": first["room_id"],
-                    "from_door_id": "D1",
-                    "to_room_id": second["room_id"],
-                    "to_door_id": "D1",
-                }
-            ],
-        }
-        body = {"base_layout_version": 0, "layout": layout}
-        saved = (
-            client.put(api + URL + "/layout", json=body, headers=headers("giovanni"))
-            .raise_for_status()
-            .json()
+        confirm_and_assemble(
+            client, api + URL, building, rooms, headers("luca"), headers("giovanni")
         )
-        assert saved == dict(layout, version=1)
-        assert (
-            client.put(
-                api + URL + "/layout", json=body, headers=headers("luca")
-            ).status_code
-            == 409
-        )
-        final = client.get(api + URL, headers=headers("luca")).raise_for_status().json()
-        assert len(final["rooms"]) == 2
-        assert final["layout"] == saved

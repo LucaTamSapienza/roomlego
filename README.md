@@ -6,6 +6,18 @@ RoomLego is a Type A project. Android captures eight JPEGs and relative poses, t
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
+## Verified on 29 December 2026
+
+After USB recovery, the first real room capture reached YOLO on the Mac with eight images. The proposal included repeated furniture suggestions. Android 0.4 remains installed on the Huawei to preserve the editor. Version 0.5 adds optional duplicate review and undo. Both variants built with Firebase configuration and passed 30 JVM tests each. Lint reported 0 errors and 19 warnings per variant. Version 0.5 awaits installation. On the Mac, all 22 Vision tests passed with YOLO and Depth weights loaded. No tests were skipped.
+
+Terraform deployed the API and YOLO Vision for `linux/amd64` on Cloud Run in Milan (`europe-west8`). Each service scales from zero to two instances. Firebase Auth uses email and password. Firestore enforces the deployed access rules.
+
+The Mac integration test used two temporary Firebase members and one outsider. A Cloud Vision benchmark request with eight synthetic JPEGs returned HTTP 200. In a separate check, the Edge outbox sent two JSON fixtures using keyless Application Default Credentials. The members confirmed the rooms and assembled a 24 m² layout at v1. The other member read it back. Both the API and Firestore denied the outsider with HTTP 403. A stale layout update returned HTTP 409. The test data and temporary accounts were removed.
+
+A second Mac test ran native YOLO Vision in FastAPI TestClient with two temporary Firebase members and an outsider. Each room used eight synthetic JPEGs. After membership verification, blocking only the Edge HTTP client to the Cloud Run API produced `PENDING_SYNC`. The worker retried automatically after reconnection. Replaying the same request ID left two proposals and two rooms in Firestore. The members added doors manually, confirmed both rooms and saved a 24 m² layout at v1. A stale update returned HTTP 409. All test resources were removed.
+
+The [deployment guide](infra/terraform/README.md#prova-di-integrazione-gcp) describes the opt-in integration script. The classroom test with a real WAN outage, Firebase sign-in and notifications on the phone, and controlled benchmarks with measured rooms remain pending.
+
 ## Local demo
 
 On 29 December 2026, two demo accounts on one Huawei ANE-LX1 used Android 0.3 to assemble Studio and Salotto, two synthetic 4 × 3 m rooms. The saved 24 m² layout (v1) persisted after the services restarted. In a separate test with 0.4 installed, one account moved a desk from W2 to W1 in the editor and confirmed the room. The other account retrieved the updated position. The editor supports windows and furniture.
@@ -54,7 +66,7 @@ Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs 
 
 ## Tests
 
-On 29 December, both Android variants built successfully and passed 23 JVM tests each. Lint reported 0 errors and 19 warnings per variant. The local suites passed 17 tests across the API, Firebase emulators and Compose, 8 for Vision and 6 for report aggregation.
+Earlier local runs on 29 December passed 23 JVM tests per Android variant after successful debug and release builds. Lint reported 0 errors and 19 warnings per variant. The local suites passed 17 tests across the API, Firebase emulators and Compose, 8 for Vision and 6 for report aggregation.
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
 

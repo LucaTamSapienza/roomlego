@@ -6,13 +6,19 @@ Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a 
 
 | Ambito | Riscontro | Da completare |
 |---|---|---|
-| Android | APK 0.4 installato sul Huawei ANE-LX1 con Android 9. App provata via USB e Wi-Fi locale. L’editor gestisce finestre e arredi. | Hotspot, acquisizione privata di stanze reali e verifica di pose e nitidezza. |
-| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. | Account reali, servizi Cloud, listener e notifiche con Firebase configurato. |
-| Test | Build debug e release riuscite, 23 test JVM superati per variante, lint con 0 errori e 19 avvisi per variante. Superati 17 test tra API, emulatori Auth e Firestore e Compose, 8 Vision e 6 sull’aggregazione dei report. | Verifiche sul deployment reale. |
-| Vision | YOLO e Depth misurati sui due panorami pubblici. Provata localmente anche l’immagine `linux/amd64`. | Due stanze misurate per decidere sulla geometria automatica. Per ora si usano quote assistite. |
+| Android | Sul Huawei ANE-LX1 con Android 9 resta la 0.4 per preservare l’editor di finestre e arredi. App provata via USB e Wi-Fi locale. Compilata la 0.5 con configurazione Firebase, revisione facoltativa dei doppioni e annullamento delle rimozioni. Installazione in sospeso. | Hotspot, login Firebase, listener e notifiche sul telefono. |
+| Collaborazione | Demo 0.3 con due account sullo stesso Huawei. Studio e Salotto, due stanze sintetiche da 4 × 3 m, formano un layout v1 da 24 m² verificato anche dopo il riavvio dei servizi. In una prova separata con la 0.4, una scrivania spostata da W2 a W1 nell’editor è stata confermata e riletta dall’altro account. | Flusso completo dal telefono con Firebase. |
+| Test | Nelle prime prove locali, build debug e release riuscite, 23 test JVM per variante, 17 test tra API, emulatori Auth e Firestore e Compose, 8 Vision e 6 sull’aggregazione dei report. Con la 0.5 sono passati 30 test JVM per variante. Lint in entrambe le sessioni con 0 errori e 19 avvisi per variante. Sul Mac con i pesi YOLO e Depth, Vision ha superato tutti i 22 test, zero saltati. | Verifica della 0.5 sul dispositivo. |
+| Vision | YOLO e Depth misurati sui due panorami pubblici. Provata localmente anche l’immagine `linux/amd64`. Dopo il ripristino USB, gli otto scatti della prima stanza reale sono arrivati a YOLO sul Mac. La proposta conteneva arredi ripetuti. | Due stanze misurate per decidere sulla geometria automatica. Per ora si usano quote assistite. |
 | Esperimenti | [30 richieste su Mac](../benchmarks/results/local/README.md) e [15 dal Huawei via USB](../benchmarks/results/huawei-local/README.md) con Android 0.3 e resize sul telefono. [Aggregazione dei CSV](../benchmarks/report.py). | Confronto su WAN e Cloud Run, tempi di pubblicazione e accuratezza su stanze annotate. |
 
-Le prove hanno usato immagini sintetiche o panorami pubblici e servizi locali. Restano da provare le acquisizioni private, la WAN e GCP. Le caselle aperte includono le attività verificate solo in parte.
+Applicato Terraform seguendo la [guida di deploy](../infra/terraform/README.md). API e Vision con YOLO girano su Cloud Run a Milano (`europe-west8`) con immagini `linux/amd64` e da zero a due istanze per servizio. Firebase Auth usa email e password. Firestore applica le regole di accesso.
+
+Il test di integrazione dal Mac ha coinvolto due membri Firebase temporanei e un utente esterno. Il POST di benchmark a Vision Cloud con otto JPEG sintetici ha restituito HTTP 200. In una prova separata l’outbox Edge ha inviato due JSON di test tramite ADC senza chiavi. I membri hanno confermato le stanze e assemblato un layout v1 da 24 m², riletto dall’altro utente. API e Firestore hanno negato l’accesso all’utente esterno con HTTP 403. Un aggiornamento con versione obsoleta ha restituito HTTP 409. Dati e account temporanei sono stati rimossi.
+
+Una seconda prova dal Mac ha usato Vision YOLO nativa nel TestClient FastAPI, due membri Firebase temporanei e un estraneo. Per ciascuna stanza sono stati generati otto JPEG sintetici. Dopo la verifica della membership, il blocco del solo client HTTP dell’Edge verso l’API su Cloud Run ha prodotto `PENDING_SYNC`. Al ripristino il worker ha riprovato automaticamente. Il replay con lo stesso ID ha lasciato due proposte e due stanze in Firestore. Dopo l’inserimento manuale delle porte e le due conferme, il layout v1 da 24 m² ha restituito HTTP 409 su un aggiornamento obsoleto. Tutte le risorse di prova sono state rimosse.
+
+La [guida di deploy](../infra/terraform/README.md#prova-di-integrazione-gcp) descrive come ripetere la prova. Restano lo stacco WAN reale in aula, le acquisizioni misurate e le ripetizioni controllate del benchmark.
 
 ## Regola d'oro sul tempo
 
@@ -43,7 +49,8 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
 - [ ] Provare anche l’hotspot del telefono per l'aula.
 - [ ] Raccogliere 2 burst reali di 6-8 foto (una stanza facile e una stanza difficile/ingombra) annotando dimensioni reali col metro e angoli dei sensori.
 - [x] Testare sul PC Edge **YOLO-World** (`yolov8s-worldv2`) sulle classi congelate (`door`, `window`, `desk`, `chair`, `table`, `sofa`, `bed`, `bookshelf`, `cabinet`, `person`) e **Depth Anything V2 Metric Indoor** sui panorami pubblici.
-- [ ] Deployare il container reale (`roomlego-vision`, `linux/amd64`, `min_instances = 0`) su **GCP Cloud Run** e verificare: upload multipart binario sotto il tetto di **20 MiB** (limite HTTP/1 32 MiB), consumo RAM/CPU e tempi di cold/warm start.
+- [x] Distribuire `roomlego-vision` su **GCP Cloud Run** e verificare un upload multipart con otto JPEG sintetici.
+- [ ] Verificare il limite di **20 MiB** per l’upload multipart binario (limite HTTP/1 32 MiB), il consumo RAM/CPU e i tempi di cold/warm start.
 - [ ] **Decision Gate (fine Giorno 2)**:
   - Se Depth + fusione automatica tiene l'errore sulle pareti accettabile e stabile su entrambe le stanze: si mantiene la stima automatica con conferma umana.
   - Se la geometria automatica è instabile: si congela subito la **modalità pianta assistita** (l'utente inserisce/conferma larghezza e lunghezza stanza, l'Edge rileva e posiziona aperture e mobili per parete con conferma umana).
@@ -64,7 +71,7 @@ Obiettivo: verificare subito i 3 rischi critici prima di investire settimane.
   - **Lego Builder 2D**: aggancio magnetico porta-su-porta (rotazioni 0°/90°/180°/270°, controllo non-sovrapposizione a **1 mm**, larghezza porta coerente, area totale, grafo di connettività tra stanze).
   - Storage locale in **Room** (bozze `DRAFT` + cache) e listener Firestore in sola lettura + **Notifications** locali Android su sync/nuova stanza (FCM resta opzionale post-MVP).
   - Eventuale bozza leggera on-device (task comune isolato con TFLite/NN leggera, se inclusa nel benchmark).
-- [ ] **Track B (Edge + Cloud)**: sincronizzazione e retry provati con API locale. Restano le prove con servizi Cloud reali.
+- [ ] **Track B (Edge + Cloud)**: sincronizzazione e retry verificati con API locale e su GCP con distacco simulato del client Edge. Resta la prova con stacco WAN reale.
   - Collegamento reale **Edge -> Cloud**: dopo l'elaborazione locale, il PC invia il JSON validato all'API Cloud / Firestore con versioning e restituisce al telefono risultato + stato sync.
   - Gestione **WAN spenta**: se il Cloud non risponde, l'Edge restituisce comunque la pianta al telefono con stato `PENDING_SYNC` e gestisce la riconciliazione al rientro della rete.
   - Modalità **Cloud direct** (solo per il dataset di benchmark) sullo stesso container Cloud Run.

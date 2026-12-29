@@ -1,30 +1,77 @@
 package it.roomlego
 
-val furnitureNames = linkedMapOf(
-    "desk" to "Scrivania",
-    "chair" to "Sedia",
-    "table" to "Tavolo",
-    "sofa" to "Divano",
-    "bed" to "Letto",
-    "bookshelf" to "Libreria",
-    "cabinet" to "Mobile"
-)
-
-internal fun Geometry.defaultFurniture(id: String, type: String, wall: String): Furniture {
-    val (width, depth, height) = when (type) {
-        "desk" -> Triple(1.2, 0.6, 0.75)
-        "chair" -> Triple(0.45, 0.45, 0.9)
-        "table" -> Triple(1.4, 0.8, 0.75)
-        "sofa" -> Triple(2.0, 0.9, 0.85)
-        "bed" -> Triple(1.6, 2.0, 0.5)
-        "bookshelf" -> Triple(0.8, 0.3, 1.8)
-        "cabinet" -> Triple(1.0, 0.5, 1.2)
-        else -> error("Tipo di arredo sconosciuto.")
-    }
-    return placeFurniture(id, type, wall, length(wall) / 2, width, depth, height)
+internal enum class FurnitureGroup(val label: String) {
+    CLASSROOM("Aula"), OFFICE("Ufficio"), HOME("Casa"), SERVICES("Servizi")
 }
 
-// Le coordinate sono il centro dell'ingombro. La larghezza segue il muro.
+internal data class FurnitureSpec(
+    val name: String, val group: FurnitureGroup, val width: Double, val depth: Double, val height: Double,
+    val suspended: Boolean = false
+)
+
+internal val furnitureCatalog = buildMap {
+    fun add(id: String, name: String, group: FurnitureGroup, width: Double, depth: Double, height: Double,
+        suspended: Boolean = false) {
+        put(id, FurnitureSpec(name, group, width, depth, height, suspended))
+    }
+
+    val classroom = FurnitureGroup.CLASSROOM
+    add("student_desk", "Banco", classroom, 0.70, 0.50, 0.75)
+    add("lecture_seat", "Poltroncina da aula", classroom, 0.55, 0.55, 0.90)
+    add("teacher_desk", "Cattedra", classroom, 1.60, 0.75, 0.76)
+    add("whiteboard", "Lavagna bianca", classroom, 2.0, 0.08, 1.2, true)
+    add("blackboard", "Lavagna", classroom, 2.4, 0.10, 1.2, true)
+    add("projection_screen", "Schermo di proiezione", classroom, 2.4, 0.12, 1.5, true)
+    add("bench", "Panca", classroom, 1.5, 0.38, 0.46)
+    add("lectern", "Leggio/podio", classroom, 0.60, 0.45, 1.15)
+    add("chair", "Sedia", classroom, 0.45, 0.45, 0.9)
+    add("table", "Tavolo", classroom, 1.4, 0.8, 0.75)
+    add("stool", "Sgabello", classroom, 0.38, 0.38, 0.65)
+    add("piano", "Pianoforte", classroom, 1.5, 0.62, 1.22)
+
+    val office = FurnitureGroup.OFFICE
+    add("desk", "Scrivania", office, 1.2, 0.6, 0.75)
+    add("office_chair", "Sedia da ufficio", office, 0.62, 0.62, 1.1)
+    add("monitor", "Monitor", office, 0.55, 0.20, 0.42)
+    add("computer", "Computer fisso", office, 0.20, 0.45, 0.46)
+    add("printer", "Stampante", office, 0.44, 0.40, 0.28)
+    add("bookshelf", "Libreria", office, 0.8, 0.3, 1.8)
+    add("bookcase_low", "Scaffale basso", office, 1.0, 0.35, 0.85)
+    add("cabinet", "Mobile", office, 1.0, 0.5, 1.2)
+    add("locker", "Armadietto", office, 0.4, 0.5, 1.8)
+    add("counter", "Bancone", office, 1.8, 0.65, 1.1)
+
+    val home = FurnitureGroup.HOME
+    add("sofa", "Divano", home, 2.0, 0.9, 0.85)
+    add("armchair", "Poltrona", home, 0.85, 0.85, 0.88)
+    add("coffee_table", "Tavolino", home, 0.9, 0.55, 0.42)
+    add("tv", "Televisore", home, 1.12, 0.25, 0.72)
+    add("bed", "Letto", home, 1.6, 2.0, 0.5)
+    add("nightstand", "Comodino", home, 0.45, 0.4, 0.52)
+    add("wardrobe", "Armadio", home, 1.8, 0.6, 2.1)
+    add("dresser", "Cassettiera", home, 0.9, 0.48, 0.85)
+    add("floor_lamp", "Lampada da terra", home, 0.42, 0.42, 1.65)
+    add("plant", "Pianta in vaso", home, 0.5, 0.5, 1.1)
+
+    val services = FurnitureGroup.SERVICES
+    add("fridge", "Frigorifero", services, 0.60, 0.68, 1.85)
+    add("sink", "Lavello", services, 0.8, 0.6, 0.9)
+    add("oven", "Forno", services, 0.6, 0.60, 0.85)
+    add("washing_machine", "Lavatrice", services, 0.60, 0.60, 0.85)
+    add("radiator", "Termosifone", services, 1.0, 0.14, 0.65)
+    add("trash_bin", "Cestino", services, 0.32, 0.32, 0.48)
+    add("coat_rack", "Appendiabiti", services, 0.48, 0.48, 1.75)
+    add("water_dispenser", "Distributore acqua", services, 0.35, 0.36, 1.35)
+}
+
+val furnitureNames = furnitureCatalog.mapValues { it.value.name }
+
+internal fun Geometry.defaultFurniture(id: String, type: String, wall: String): Furniture {
+    val spec = furnitureCatalog.getValue(type)
+    return placeFurniture(id, type, wall, length(wall) / 2, spec.width, spec.depth, spec.height)
+}
+
+// The center is in room coordinates. The wall sets the local axes.
 data class Furniture(
     val id: String,
     val type: String,
@@ -88,7 +135,7 @@ fun Geometry.placeFurniture(
 
 internal data class FurnitureDuplicate(val keep: Furniture, val remove: Furniture, val overlap: Double)
 
-// Conserva posizione e ordine originali degli arredi rimossi fino al salvataggio.
+// Keep the original position and order of hidden items until save.
 internal fun mergeFurnitureEdits(
     originals: List<Furniture>, updated: List<Furniture>, removedIds: Set<String>,
     originalShape: Geometry, displayShape: Geometry
@@ -119,7 +166,7 @@ internal fun furnitureDuplicates(items: List<Furniture>): List<FurnitureDuplicat
     return buildList {
         for (item in ranked) {
             val bounds = item.footprint(placement)
-            // Confronta solo con gli arredi già conservati, anche nelle catene di sovrapposizioni.
+            // Compare only retained items, including chains of overlaps.
             val match = retained.firstNotNullOfOrNull { (keep, footprint) ->
                 if (keep.type != item.type) return@firstNotNullOfOrNull null
                 val overlap = bounds.sharedFraction(footprint)

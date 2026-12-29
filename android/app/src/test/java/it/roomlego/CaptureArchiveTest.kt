@@ -1,0 +1,111 @@
+package it.roomlego
+
+import com.google.gson.JsonParser
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class CaptureArchiveTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val files get() = File(folder.root, "files")
+    private val privateFiles get() = File(folder.root, "no_backup")
+    private val scope = "demo:alice:api"
+    private val building = "house"
+    private val archive get() = CaptureArchive(files, privateFiles, scope, building)
+    private fun work(id: String) = File(files, "bursts/$id")
+
+    private fun fixture(synthetic: Boolean = false): Draft {
+        val id = UUID.randomUUID().toString()
+        val frames = List(FRAME_COUNT) { Frame(it, "f$it.jpg", targetAngle(it).toDouble(), 0.0) }
+        val metadata = Metadata(id, building, "Studio", Dimensions(4.0, 3.0), 60.0, frames)
+        val draft = Draft(scope, id, building, metadata.roomName, json.toJson(metadata), frames.size, synthetic)
+        val local = JsonParser.parseString(draft.manifest).asJsonObject
+        local.addProperty("synthetic", synthetic)
+        work(id).mkdirs()
+        for (frame in frames) {
+            val image = File(work(id), frame.filename)
+            image.writeBytes(byteArrayOf(1, frame.index.toByte(), 2))
+            local["frames"].asJsonArray[frame.index].asJsonObject.apply {
+                addProperty("bytes", image.length())
+                addProperty("target_deg", targetAngle(frame.index))
+                addProperty("pose_source", if (synthetic) "synthetic" else "tap")
+            }
+        }
+        if (!synthetic) local.recordClosure(2.5, true)
+        File(work(id), "metadata.json").writeText(local.toString())
+        return if (synthetic) draft else draft.withClosure(2.5, true)
+    }
+
+    @Test
+    fun copySurvivesWorkCleanupAndReplayIsIndependent() {
+        val draft = fixture()
+        val source = work(draft.requestId)
+        File(source, "metadata.json").appendText("\n")
+        val original = source.listFiles()!!.associate { it.name to it.readBytes() }
+        assertTrue(archive.list().isEmpty())
+        val capture = archive.save(draft)
+        assertThrows(IllegalArgumentException::class.java) { archive.save(draft) }
+        val saved = privateFiles.walk().single { it.name == draft.requestId }
+        val pending = File(saved.parentFile, ".pending-${UUID.randomUUID()}")
+        pending.mkdir()
+        File(pending, "f0.jpg").writeBytes(byteArrayOf(1))
+        assertEquals(listOf(capture), archive.list())
+        assertFalse(pending.exists())
+        assertEquals(original.keys, saved.list()!!.toSet())
+        original.forEach { (name, bytes) -> assertArrayEquals(bytes, File(saved, name).readBytes()) }
+        val first = archive.replay(capture)
+        assertNotEquals(draft.requestId, first.requestId)
+        assertEquals(draft.copy(requestId = first.requestId, manifest = first.manifest), first)
+        assertArrayEquals(original.getValue("metadata.json"), File(source, "metadata.json").readBytes())
+        source.deleteRecursively()
+        val second = archive.replay(archive.list().single())
+        assertNotEquals(first.requestId, second.requestId)
+        val local = JsonParser.parseString(File(work(second.requestId), "metadata.json").readText()).asJsonObject
+        validateDraft(second, scope, building, local, work(second.requestId))
+        assertTrue(second.partialClosure)
+        assertEquals(2.5, second.closureDegrees!!, 0.0)
+        archive.delete(capture.id)
+        assertTrue(archive.list().isEmpty())
+        assertTrue(work(first.requestId).isDirectory)
+        assertTrue(work(second.requestId).isDirectory)
+    }
+
+    @Test
+    fun isolationAndSyntheticReplay() {
+        val draft = fixture(true)
+        val capture = archive.save(draft)
+        for ((account, house) in listOf("firebase:alice:api" to building, "demo:bob:api" to building,
+            "demo:alice:other" to building, scope to "other")) {
+            val other = CaptureArchive(files, privateFiles, account, house)
+            assertTrue(other.list().isEmpty())
+            assertThrows(IOException::class.java) { other.replay(capture) }
+            assertThrows(IllegalArgumentException::class.java) { other.save(draft) }
+            other.delete(capture.id)
+        }
+        assertTrue(archive.replay(archive.list().single()).synthetic)
+        assertThrows(IllegalArgumentException::class.java) { archive.delete("../anything") }
+    }
+
+    @Test
+    fun incompleteOrDamagedCopiesCannotBeReused() {
+        val draft = fixture()
+        assertThrows(IllegalArgumentException::class.java) { archive.save(draft.copy(count = 7)) }
+        val image = File(work(draft.requestId), "f7.jpg")
+        image.writeText("")
+        assertThrows(IllegalArgumentException::class.java) { archive.save(draft) }
+        assertTrue(archive.list().isEmpty())
+        val valid = fixture()
+        val capture = archive.save(valid)
+        val saved = privateFiles.walk().single { it.name == valid.requestId }
+        File(saved, "f0.jpg").delete()
+        assertThrows(IllegalArgumentException::class.java) { archive.replay(capture) }
+        File(saved, "metadata.json").delete()
+        assertNull(archive.list().single().name)
+        archive.delete(capture.id)
+        assertTrue(archive.list().isEmpty())
+    }
+}

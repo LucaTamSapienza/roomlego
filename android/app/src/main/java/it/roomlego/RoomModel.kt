@@ -13,6 +13,7 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ data class Ui(
     val buildings: List<Building> = emptyList(),
     val detail: Detail? = null,
     val drafts: List<Draft> = emptyList(),
+    val captures: List<SavedCapture> = emptyList(),
     val selected: String? = null,
     val layout: Layout? = null,
     val burst: Burst? = null,
@@ -256,8 +258,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val draft = storage.read(ui.scope, layoutKey(detail))?.let {
             json.fromJson(it, Layout::class.java).copy(name = building.name, members = building.members)
         }
-        update(ui.copy(page = Page.BUILDING, detail = detail, layoutDraft = draft,
+        update(ui.copy(page = Page.BUILDING, detail = detail, layoutDraft = draft, captures = emptyList(),
             drafts = storage.drafts(ui.scope, building.buildingId), hasCsv = csvFile().isFile))
+        val archive = archive()
+        val captures = withContext(Dispatchers.IO) { archive.list() }
+        update(ui.copy(captures = captures))
     }
 
     fun go(page: Page) {
@@ -267,6 +272,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(page = page, message = null, failed = false, conflict = false, burst = null, selected = null,
             review = null, reference = null,
             detail = if (page == Page.HOME) null else detail,
+            captures = if (page == Page.HOME) emptyList() else ui.captures,
             layout = if (page == Page.LAYOUT) ui.layoutDraft ?: detail?.layout ?: detail?.emptyLayout() else null,
             layoutDraft = if (page == Page.HOME) null else ui.layoutDraft,
             remoteUpdate = if (page == Page.HOME) null else ui.remoteUpdate,
@@ -389,6 +395,52 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private fun folder(draft: Draft) = File(app.filesDir, "bursts/${draft.requestId}")
+
+    private fun archive(): CaptureArchive {
+        require(ui.uid.isNotEmpty() && (ui.demo || auth?.currentUser?.uid == ui.uid)) { "Accedi di nuovo." }
+        return CaptureArchive(app.filesDir, app.noBackupFilesDir, ui.scope, ui.detail!!.buildingId)
+    }
+
+    fun saveCapture(draft: Draft) = runTask {
+        require(draft in ui.drafts && draft.count == FRAME_COUNT &&
+            ui.detail!!.rooms.none { it.requestId == draft.requestId }) { "Bozza non disponibile." }
+        val archive = archive()
+        val capture = withContext(Dispatchers.IO) {
+            try {
+                archive.save(draft)
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Copia fallita. Controlla gli scatti e lo spazio libero.", error)
+            }
+        }
+        update(ui.copy(captures = listOf(capture) + ui.captures, message = "Copia privata salvata. Puoi inviare la bozza."))
+    }
+
+    fun deleteCapture(capture: SavedCapture) = runTask {
+        require(capture in ui.captures)
+        val archive = archive()
+        withContext(Dispatchers.IO) { archive.delete(capture.id) }
+        update(ui.copy(captures = ui.captures - capture, message = "Copia eliminata."))
+    }
+
+    fun replayCapture(capture: SavedCapture) = runTask {
+        require(capture in ui.captures && (!capture.synthetic || ui.canUseTestImages)) { "Copia non disponibile." }
+        val archive = archive()
+        val draft = withContext(Dispatchers.IO + NonCancellable) {
+            val replay = try {
+                archive.replay(capture)
+            } catch (error: Exception) {
+                throw IllegalArgumentException("Prova fallita. Controlla la copia e lo spazio libero.", error)
+            }
+            try {
+                storage.retain(replay)
+            } catch (error: Exception) {
+                folder(replay).deleteRecursively()
+                throw error
+            }
+            replay
+        }
+        update(ui.copy(drafts = ui.drafts + draft, message = "Nuova bozza locale creata. Puoi inviarla all’Edge."))
+    }
 
     fun discard(draft: Draft) = runTask {
         withContext(Dispatchers.IO) { check(folder(draft).deleteRecursively()) }

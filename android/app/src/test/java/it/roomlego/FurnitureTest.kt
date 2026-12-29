@@ -17,6 +17,35 @@ class FurnitureTest {
     }
 
     @Test
+    fun catalogAndInteriorDraftsRoundTripForEveryType() {
+        val expected = """
+            desk chair table sofa bed bookshelf cabinet
+            student_desk lecture_seat bench lectern teacher_desk whiteboard blackboard projection_screen
+            monitor computer stool office_chair armchair coffee_table nightstand wardrobe dresser tv
+            fridge sink oven washing_machine radiator plant trash_bin floor_lamp printer locker
+            bookcase_low piano counter coat_rack water_dispenser
+        """.trim().split(Regex("\\s+")).toSet()
+        assertEquals(expected, furnitureNames.keys)
+        assertEquals(FurnitureGroup.CLASSROOM, furnitureCatalog.values.first().group)
+        val items = expected.mapIndexed { index, type ->
+            shape.defaultFurniture("F$index", type, "W3").copy(
+                xM = 2.0137, yM = 1.5033, confidence = 0.75, needsReview = true
+            )
+        }
+        val plan = room.copy(furniture = items)
+        val decoded = json.fromJson(json.toJson(plan), Floorplan::class.java)
+        assertEquals(plan, decoded)
+        assertEquals(items, decoded.edited(4.0, 3.0, emptyList()).furniture)
+        assertEquals(items, mergeFurnitureEdits(items, decoded.furniture, emptySet(), shape, shape))
+        for (item in decoded.furniture) {
+            item.validate(shape)
+            val bounds = item.footprint(Placement(room.roomId, 5.0, -2.0, 90))
+            assertEquals(5.0 - item.yM, (bounds.left + bounds.right) / 2, 1e-9)
+            assertEquals(item.xM - 2.0, (bounds.top + bounds.bottom) / 2, 1e-9)
+        }
+    }
+
+    @Test
     fun visionCentersFollowClockwiseWalls() {
         checkPosition(item("W1"), 1.0, 0.3)
         checkPosition(item("W2"), 3.7, 1.0)

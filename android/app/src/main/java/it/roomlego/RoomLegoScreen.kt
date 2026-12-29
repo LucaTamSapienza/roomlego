@@ -263,7 +263,8 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
     if (ui.drafts.isNotEmpty()) Title("Bozze locali")
     for (draft in ui.drafts) {
         var discard by remember(draft.requestId) { mutableStateOf(false) }
-        Text("${draft.name} · ${draft.count}/8 foto", fontWeight = FontWeight.Bold)
+        val suffix = if (ui.drafts.count { it.name == draft.name } > 1) " · ${draft.requestId.take(8)}" else ""
+        Text("${draft.name} · ${draft.count}/8 foto$suffix", fontWeight = FontWeight.Bold)
         if (draft.synthetic) Text("Immagini di test", color = mint)
         draft.closureDegrees?.let {
             Text(closureSummary(it, draft.partialClosure), color = if (it > 5) palette.error else mint)
@@ -287,7 +288,29 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
             confirmButton = { TextButton({ discard = false; model.discard(draft) }) { Text("Elimina") } },
             dismissButton = { TextButton({ discard = false }) { Text("Annulla") } }
         )
+        if (!received && draft.count == FRAME_COUNT) {
+            if (ui.captures.any { it.id == draft.requestId }) {
+                Text("Copia privata salvata · ${draft.requestId.take(8)}", color = mint,
+                    style = MaterialTheme.typography.bodyMedium)
+            } else {
+                var save by remember(draft.requestId) { mutableStateOf(false) }
+                TextButton({ save = true }, enabled = !ui.busy) { Text("Conserva per le prove") }
+                if (save) AlertDialog(
+                    onDismissRequest = { save = false },
+                    title = { Text("Conservare gli scatti?") },
+                    text = { Text("Salva una copia delle 8 foto di ${draft.name} e dei dati di scansione " +
+                        "nell’archivio privato dell’app. Resterà sul telefono dopo l’invio o l’eliminazione " +
+                        "della bozza, anche dopo il logout. Per ritrovarla o eliminarla usa lo stesso " +
+                        "account, servizio ed edificio. Per copiarla sul Mac serve ADB con l’app di debug.") },
+                    confirmButton = {
+                        TextButton({ save = false; model.saveCapture(draft) }) { Text("Salva copia") }
+                    },
+                    dismissButton = { TextButton({ save = false }) { Text("Annulla") } }
+                )
+            }
+        }
     }
+    if (ui.captures.isNotEmpty()) CaptureList(ui, model)
     HorizontalDivider()
     Title("Stanze")
     for (room in detail.rooms) {
@@ -307,6 +330,37 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
     if (detail.rooms.isEmpty()) Text("Nessuna stanza. Aggiorna per leggere le proposte condivise.")
     HorizontalDivider()
     TextButton({ model.go(Page.LAB) }, enabled = !ui.busy) { Text("Benchmark Lab") }
+}
+
+@Composable
+private fun CaptureList(ui: Ui, model: RoomModel) {
+    var expanded by remember(ui.scope, ui.detail?.buildingId) { mutableStateOf(false) }
+    TextButton({ expanded = !expanded }, enabled = !ui.busy) {
+        Text(if (expanded) "Nascondi copie private" else "Copie private per le prove (${ui.captures.size})")
+    }
+    if (!expanded) return
+    Text("Per il Mac usa ADB con l’app di debug. Ogni prova crea una bozza locale da inviare a parte.",
+        style = MaterialTheme.typography.bodyMedium)
+    for (capture in ui.captures) {
+        var delete by remember(capture.id) { mutableStateOf(false) }
+        Text("${capture.name ?: "Copia illeggibile"} · ${capture.id.take(8)}", fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (capture.name != null && (!capture.synthetic || ui.canUseTestImages)) {
+                OutlinedButton({ model.replayCapture(capture) }, enabled = !ui.busy) { Text("Nuova bozza") }
+            }
+            TextButton({ delete = true }, enabled = !ui.busy) { Text("Elimina copia") }
+        }
+        if (delete) AlertDialog(
+            onDismissRequest = { delete = false },
+            title = { Text("Eliminare la copia privata?") },
+            text = { Text("Saranno cancellati gli scatti archiviati (${capture.id.take(8)}). " +
+                "Per eliminare una bozza usa il comando nella sezione Bozze locali.") },
+            confirmButton = {
+                TextButton({ delete = false; model.deleteCapture(capture) }) { Text("Elimina") }
+            },
+            dismissButton = { TextButton({ delete = false }) { Text("Annulla") } }
+        )
+    }
 }
 
 @Composable
@@ -395,8 +449,9 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         Dimension("Larghezza", width, Modifier.weight(1f)) { width = it }
         Dimension("Profondità", depth, Modifier.weight(1f)) { depth = it }
     }
-    Text("Mettiti al centro, tieni il telefono verticale e inquadra la prima parete. " +
-        "Dopo ogni foto ruota di 45° verso destra.", color = palette.onSurfaceVariant)
+    Text("Dal centro, tieni il telefono verticale con la lente a circa 1,45 m. " +
+        "Inquadra la prima parete e i piedi dei mobili. Ruota sul posto di 45° a destra dopo ogni foto.",
+        color = palette.onSurfaceVariant)
     Button(
         onClick = {
             focus.clearFocus()

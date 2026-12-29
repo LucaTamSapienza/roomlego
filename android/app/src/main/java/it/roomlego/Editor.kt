@@ -15,7 +15,12 @@ import androidx.compose.ui.unit.dp
 
 private enum class Panel { LIST, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, CLEAR, PUBLISH, EXIT, ARCHIVE, DETAILS }
 
-private data class EditStep(val plan: Floorplan, val selected: PlanElement?, val removed: List<Furniture>)
+internal data class EditStep(val plan: Floorplan, val selected: PlanElement?, val removed: List<Furniture>)
+internal fun MutableList<EditStep>.record(step: EditStep) {
+    if (size >= 24) removeAt(0)
+    add(step)
+}
+
 private val planSaver = Saver<Floorplan, String>(
     save = { json.toJson(it) },
     restore = { json.fromJson(it, Floorplan::class.java) }
@@ -27,7 +32,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val editable = !room.confirmed && room.authorUid == ui.uid
     val enabled = editable && !ui.busy
     var draft by rememberSaveable(room.requestId, stateSaver = planSaver) { mutableStateOf(room) }
-    // L’aggiornamento può cambiare lo stato anche per i passi già presenti in Annulla.
+    // Sync status may change while undo entries are still in memory.
     val plan = draft.copy(syncStatus = room.syncStatus)
     val dirty = plan != room
     var selected by remember { mutableStateOf<PlanElement?>(null) }
@@ -47,8 +52,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     fun change(updated: Floorplan, target: PlanElement?, hidden: List<Furniture> = removed) {
         if (!enabled) return
         if (plan != updated || hidden != removed) {
-            if (history.size >= 24) history.removeAt(0)
-            history.add(EditStep(plan, selected, removed))
+            history.record(EditStep(plan, selected, removed))
             draft = updated
             removed = hidden
         }
@@ -109,13 +113,14 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             ui.message != null -> ui.message
             target is PlanElement.Item && plan.item(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
             target is PlanElement.Aperture && plan.opening(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
-            target != null && target !is PlanElement.Wall && editable -> "Trascina per spostare · Misure per la precisione"
+            target is PlanElement.Item && editable -> "Trascina per spostare · Il punto verde indica il retro"
+            target is PlanElement.Aperture && editable -> "Trascina per spostare · Misure per la precisione"
             editable && room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud. Aggiorna stato per verificare."
             ui.remoteUpdate != null -> ui.remoteUpdate
-            target == null && editable -> "Tocca una parete per aggiungere un elemento."
+            target == null && editable -> "Aggiungi un arredo o tocca una parete per aggiungere porte e finestre."
             else -> null
         }
-        // Mantiene ferma la pianta quando cambia la selezione durante un trascinamento.
+        // Keep the plan stationary while the selection changes.
         val warning = ui.failed || issue != null || invalid.isNotEmpty() || ui.conflict
         Text(hint.orEmpty(), color = if (warning) colors.error else colors.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall, minLines = 2,
@@ -128,7 +133,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 val details = when (target) {
                     null -> plan.objectCounts()
                     is PlanElement.Wall -> "${number(plan.geometry.length(target.id))} m"
-                    is PlanElement.Item -> "Centro ${number(plan.centerOf(target))} m"
+                    is PlanElement.Item -> plan.item(target).let { "X ${number(it.xM)} · Y ${number(it.yM)} m" }
                     is PlanElement.Aperture -> "Larghezza ${number(plan.opening(target).widthM)} m"
                 }
                 Text(details, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
@@ -163,17 +168,17 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                                 Text("+ $name")
                             }
                         }
-                        FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f), enabled = enabled,
+                        FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f),
+                            enabled = enabled && plan.furniture.size + removed.size < 512,
                             contentPadding = PaddingValues(4.dp)) { Text("+ Arredo") }
                     }
                     null -> {
+                        FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f),
+                            enabled = enabled && plan.furniture.size + removed.size < 512,
+                            contentPadding = PaddingValues(4.dp)) { Text("+ Arredo") }
                         if (duplicates.isNotEmpty()) {
                             FilledTonalButton({ panel = Panel.DUPLICATES }, Modifier.weight(1f), enabled = enabled,
                                 contentPadding = PaddingValues(4.dp)) { Text("Doppioni · ${duplicates.size}") }
-                        } else if (removed.isEmpty()) {
-                            TextButton({ panel = Panel.LIST }, Modifier.weight(1f), enabled = enabled) {
-                                Text("Scegli parete")
-                            }
                         }
                         if (removed.isNotEmpty()) {
                             TextButton({
@@ -183,8 +188,29 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                             }
                         }
                     }
-                    else -> {
-                        FilledTonalButton({ panel = if (target is PlanElement.Item) Panel.ITEM else Panel.OPENING },
+                    is PlanElement.Item -> {
+                        val item = plan.item(target)
+                        FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f), enabled = enabled,
+                            contentPadding = PaddingValues(4.dp)) { Text("Misure") }
+                        OutlinedButton({
+                            val rotated = item.turn(plan.geometry)
+                            if (rotated == null) issue = "Spazio insufficiente per ruotare."
+                            else change(plan.replace(rotated), target)
+                        }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
+                            Text("↻ 90°")
+                        }
+                        OutlinedButton({
+                            val copy = plan.duplicateAlongRow(item, removed)
+                            if (copy == null) issue = "Serve spazio libero accanto all’arredo per duplicarlo."
+                            else change(plan.replace(copy), PlanElement.Item(copy.id))
+                        }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
+                            Text("Duplica")
+                        }
+                        TextButton({ panel = Panel.DELETE }, Modifier.weight(1f), enabled = enabled,
+                            contentPadding = PaddingValues(4.dp)) { Text("Elimina", color = colors.error) }
+                    }
+                    is PlanElement.Aperture -> {
+                        FilledTonalButton({ panel = Panel.OPENING },
                             Modifier.weight(1f), enabled = enabled) { Text("Misure") }
                         TextButton({ panel = Panel.DELETE }, Modifier.weight(1f), enabled = enabled) {
                             Text("Elimina", color = colors.error)
@@ -223,13 +249,12 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         }
         Panel.ITEM -> {
             val current = (selected as? PlanElement.Item)?.let { plan.item(it) }
-            val id = current?.id ?: generateSequence(1) { it + 1 }.map { "F$it" }
-                .first { candidate -> (plan.furniture + removed).none { it.id == candidate } }
-            FurnitureDialog(plan.geometry, current, plan.wallOf(selected!!), id, close) {
-                change(plan.replace(it), PlanElement.Item(it.id))
+            val id = current?.id ?: plan.nextFurnitureId(removed)
+            FurnitureDialog(plan, current, selected?.let { plan.wallOf(it) }, id, close) { next ->
+                change(next, PlanElement.Item(id))
             }
         }
-        Panel.DUPLICATES -> DuplicateReview(plan.geometry, duplicates, close) { ids ->
+        Panel.DUPLICATES -> DuplicateReview(duplicates, close) { ids ->
             val batch = plan.furniture.filter { it.id in ids }
             change(plan.copy(furniture = plan.furniture - batch.toSet()), null, removed + batch)
         }
@@ -272,7 +297,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 Text(status)
                 Text("Porte in verde · Finestre in azzurro")
                 Text("Pizzica per ingrandire. Trascina lo sfondo o usa due dita per spostare la pianta.")
-                if (editable) Text("Tocca una parete per aggiungere un elemento. Seleziona un oggetto, poi trascinalo o apri Misure per regolarlo. Usa Stanza per cambiare le quote della stanza.")
+                if (editable) Text("Usa + Arredo per inserire un oggetto o tocca una parete per aggiungere porte e finestre. Seleziona un arredo per spostarlo, ruotarlo o duplicarlo in fila. Apri Misure per regolare il centro e le dimensioni.")
                 ui.message?.let { Text(it) }
                 ui.listenerError?.let { Text(it, color = colors.error) }
                 ui.remoteUpdate?.let { Text(it) }

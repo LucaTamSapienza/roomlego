@@ -39,6 +39,33 @@ class EditorGeometryTest {
     }
 
     @Test
+    fun tapsCycleOverlappingItemsWithoutBreakingDrag() {
+        val p = Point(1.0, 0.3)
+        val pile = plan.replace(desk.copy(id = "B")).replace(desk.copy(id = "C"))
+        val a = PlanElement.Item("A")
+        val b = PlanElement.Item("B")
+        val c = PlanElement.Item("C")
+        assertEquals(c, pile.tap(p, 0.15, null))
+        assertEquals(b, pile.tap(p, 0.15, c))
+        assertEquals(a, pile.tap(p, 0.15, b))
+        assertEquals(c, pile.tap(p, 0.15, a))
+        assertEquals(a, pile.hit(p, 0.15, a))
+        assertEquals(PlanElement.Aperture("A"), pile.tap(Point(4.05, 1.8), 0.15, a))
+    }
+
+    @Test
+    fun alignmentUpdatesOnlyTheChosenTypeAndPreservesReviewFlags() {
+        val rotated = desk.copy(id = "B", wallId = "W2", xM = 3.7, yM = 1.0, needsReview = true)
+        val other = desk.copy(id = "C", wallId = "W3", type = "chair", xM = 2.0, yM = 2.7)
+        val scene = plan.replace(rotated).replace(other)
+        val aligned = scene.alignLike(desk)!!
+        assertEquals(rotated.copy(wallId = "W1", xM = 3.5), aligned.item(PlanElement.Item("B")))
+        assertEquals(other, aligned.item(PlanElement.Item("C")))
+        assertEquals(desk, aligned.item(PlanElement.Item("A")))
+        assertNull(scene.replace(rotated.copy(dM = 3.5)).alignLike(desk))
+    }
+
+    @Test
     fun newFurnitureStartsCenteredAndFieldsHideFloatingPointNoise() {
         for (type in furnitureNames.keys) for (wall in directions.keys) {
             val item = shape.defaultFurniture("F1", type, wall)
@@ -53,20 +80,54 @@ class EditorGeometryTest {
     }
 
     @Test
-    fun furnitureDragRotatesToEachWallAndPreservesMeasurements() {
+    fun furnitureDragPreservesOrientationAndSnapsToWallsAndRows() {
         val target = PlanElement.Item("A")
-        for (wall in directions.keys) {
-            val anchor = shape.onWall(wall, 1.25)
-            val moved = plan.move(target, anchor - Point(1.0, 0.0))!!.item(target)
-            assertEquals(wall, moved.wallId)
-            assertEquals(1.25, moved.offset(shape), 1e-9)
-            assertEquals(desk.confidence, moved.confidence, 0.0)
-            assertEquals(desk.dM, moved.dM, 0.0)
-            moved.validate(shape)
+        val interior = plan.move(target, Point(0.82, 1.15))!!.item(target)
+        assertEquals(desk.copy(xM = 1.82, yM = 1.45), interior)
+        val aligned = plan.replace(desk.copy(id = "B", xM = 3.0, yM = 1.48))
+            .move(target, Point(0.82, 1.15))!!.item(target)
+        assertEquals(1.48, aligned.yM, 1e-9)
+        val bounded = plan.move(target, Point(-0.95, 2.34))!!.item(target)
+        assertEquals(0.5, bounded.xM, 1e-9)
+        assertEquals(2.7, bounded.yM, 1e-9)
+        assertEquals("W1", bounded.wallId)
+        assertNull(plan.replace(desk.copy(wM = 4.1)).move(target, Point(3.0, 1.5)))
+    }
+
+    @Test
+    fun rotationKeepsInteriorCenterAndClampsOnlyAtEdges() {
+        val center = desk.copy(xM = 2.0, yM = 1.5)
+        var current = center
+        for (wall in listOf("W2", "W3", "W4", "W1")) {
+            current = current.turn(shape)!!
+            assertEquals(center.copy(wallId = wall), current)
         }
-        val bounded = plan.move(target, Point(-0.95, 0.0))!!.item(target)
-        assertEquals(0.5, bounded.offset(shape), 1e-9)
-        assertNull(plan.copy(furniture = listOf(desk.copy(wM = 3.5))).move(target, Point(3.0, 1.5)))
+        assertEquals(0.5, desk.turn(shape)!!.yM, 1e-9)
+        assertNull(desk.copy(wM = 3.5).turn(shape))
+    }
+
+    @Test
+    fun rowCopiesRespectOrientationOccupiedSpacesHiddenIdsAndUndo() {
+        val original = desk.copy(wallId = "W2", xM = 1.5, yM = 1.5, wM = 0.8, needsReview = true)
+        val before = plan.replace(original)
+        val hidden = listOf(original.copy(id = "F1"))
+        val selected = PlanElement.Item(original.id)
+        val history = mutableListOf<EditStep>()
+        history.record(EditStep(before, selected, hidden))
+        val copy = before.duplicateAlongRow(original, hidden)!!
+        assertEquals("F2", copy.id)
+        assertEquals(2.4, copy.yM, 1e-9)
+        assertEquals(original.xM, copy.xM, 1e-9)
+        assertEquals(0.0, copy.confidence, 0.0)
+        assertFalse(copy.needsReview)
+        val after = before.replace(copy)
+        val second = after.duplicateAlongRow(original, hidden)!!
+        assertEquals(0.6, second.yM, 1e-9)
+        assertNull(after.replace(second).duplicateAlongRow(original, hidden))
+        val restored = history.removeAt(history.lastIndex)
+        assertEquals(before, restored.plan)
+        assertEquals(selected, restored.selected)
+        assertEquals(hidden, restored.removed)
     }
 
     @Test

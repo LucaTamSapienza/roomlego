@@ -67,7 +67,9 @@ internal fun EditorCanvas(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val map = projection(shape, Size(size.width.toFloat(), size.height.toFloat()), pad, zoom, pan)
-                val target = plan.hit(map.meters(down.position), 15.dp.toPx() / map.scale, selection)
+                val point = map.meters(down.position)
+                val radius = 15.dp.toPx() / map.scale
+                val target = plan.hit(point, radius, selection)
                 val movable = target.canDrag(selection, editable)
                 fun panTo(next: Offset) {
                     val limit = Offset(size.width * (zoom - 1) / 2, size.height * (zoom - 1) / 2)
@@ -98,11 +100,11 @@ internal fun EditorCanvas(
                         }
                         if (dragged || multi) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
-                    if (!multi && !dragged) select(target)
+                    if (!multi && !dragged) select(plan.tap(point, radius, selection))
                     if (!multi && dragged && movable && target != null) {
                         val result = moving
                         if (result != null) commit(result, target)
-                        else error("Spazio insufficiente su questa parete.")
+                        else error("Spazio insufficiente. Verifica le misure.")
                     }
                 } finally {
                     moving = null
@@ -163,18 +165,15 @@ private fun DrawScope.drawEditorPlan(
             item.needsReview -> Color(0xFFAD640F)
             else -> Color(0xFF597876)
         }
-        drawRect(if (active) Color(0xFF96E4CD) else Color(0xFFD3E3DE), start, box)
-        drawRect(outline, start, box, style = Stroke(if (active) 3.dp.toPx() else 1.5.dp.toPx()))
         val mid = (start + end) / 2f
-        val label = item.name
-        val vertical = box.height > box.width
-        val length = if (vertical) box.height else box.width
-        if (box.minDimension >= text.textSize + 4.dp.toPx() && length >= text.measureText(label) + 6.dp.toPx()) {
-            native.withSave {
-                translate(mid.x, mid.y)
-                if (vertical) rotate(-90f)
-                drawText(label, 0f, -(text.ascent() + text.descent()) / 2, text)
-            }
+        native.drawFurniture(item, placement, mid.x, mid.y, map.scale.toFloat(), 1.dp.toPx())
+        if (active || target in invalid || item.needsReview) {
+            drawRect(outline, start, box, style = Stroke(if (active) 3.dp.toPx() else 1.5.dp.toPx()))
+        }
+        if (active) {
+            val edge = Point(0.0, -item.dM / 2).rotate(item.angle)
+            val back = map.point(Point(item.xM, item.yM) + edge)
+            drawCircle(focus, 4.dp.toPx(), back)
         }
         if (target in invalid) {
             val anchor = map.point(g.onWall(item.wallId, item.offset(g).coerceIn(0.0, g.length(item.wallId))))

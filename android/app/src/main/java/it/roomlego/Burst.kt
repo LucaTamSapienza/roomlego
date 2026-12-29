@@ -99,6 +99,7 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
 
         internal fun restore(filesDir: File, draft: Draft, scope: String, buildingId: String, local: JsonObject): Burst {
             val directory = File(filesDir, "bursts/${draft.requestId}")
+            require(draft.resumable)
             val metadata = validateDraft(draft, scope, buildingId, local, directory)
             require(!File(directory, "f${draft.count}.jpg").exists())
             return Burst(filesDir, metadata, false)
@@ -133,11 +134,17 @@ val Draft.closureDegrees: Double?
             ?.takeIf { it in 0.0..180.0 }
     }.getOrNull()
 
-private fun validateDraft(
+internal fun validateDraft(
     draft: Draft, scope: String, buildingId: String, local: JsonObject, directory: File
 ): Metadata {
-    require(draft.resumable && draft.scope == scope && draft.buildingId == buildingId)
-    val stored = JsonParser.parseString(draft.manifest)
+    require(draft.count in 1..FRAME_COUNT && draft.scope == scope && draft.buildingId == buildingId)
+    val stored = JsonParser.parseString(draft.manifest).asJsonObject
+    val comparable = local.deepCopy()
+    if (stored.has("closure_deg")) {
+        require(draft.closureDegrees != null)
+        require(stored.remove("closure_deg") == comparable.remove("closure_deg"))
+        require(stored.remove("closure_partial") == comparable.remove("closure_partial"))
+    }
     val metadata = json.fromJson(stored, Metadata::class.java)
     require(metadata.requestId == draft.requestId && metadata.buildingId == buildingId &&
         metadata.roomName == draft.name && metadata.roomName.isNotBlank() &&
@@ -145,8 +152,7 @@ private fun validateDraft(
         metadata.captureFovDeg in 0.0..180.0 && metadata.captureFovDeg > 0 &&
         metadata.declaredDimensionsM.run { width > 0 && depth > 0 && width.isFinite() && depth.isFinite() })
     require(stored == json.toJsonTree(metadata))
-    val comparable = local.deepCopy()
-    require(comparable.remove("synthetic") == JsonPrimitive(false))
+    require(comparable.remove("synthetic") == JsonPrimitive(draft.synthetic))
     val entries = comparable.getAsJsonArray("frames")
     require(entries.size() == draft.count)
     for ((index, frame) in metadata.frames.withIndex()) {
@@ -157,7 +163,8 @@ private fun validateDraft(
         val entry = entries[index].asJsonObject
         require(image.isFile && image.length() > 0 && entry.remove("bytes") == JsonPrimitive(image.length()))
         require(entry.remove("target_deg") == JsonPrimitive(targetAngle(index)))
-        require(entry.remove("pose_source").asString in setOf("capture_start", "tap"))
+        val source = entry.remove("pose_source").asString
+        require(if (draft.synthetic) source == "synthetic" else source in setOf("capture_start", "tap"))
     }
     require(comparable == stored)
     return metadata

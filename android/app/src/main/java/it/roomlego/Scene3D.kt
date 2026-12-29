@@ -85,20 +85,35 @@ internal fun buildScene3D(rooms: List<Room3D>): Scene3D {
             val board = placement.bounds(Point(0.0, a), Point(g.widthM, b))
             volumes += Volume3D(board, -slab * 0.3, slab * 0.03, wood[(i + index) % wood.size])
         }
+        val wallDepth = minOf(0.1, g.widthM * 0.08, g.depthM * 0.08)
         for (i in 0..3) {
             val wall = "W${i + 1}"
             val origin = placement.world(g.onWall(wall, 0.0))
             val angle = (placement.rotationDeg + i * 90) % 360
             val openings = plan.openings.filter { it.wallId == wall }
-            addWall(volumes, origin, angle, g.length(wall), height, openings,
-                minOf(0.1, g.widthM * 0.08, g.depthM * 0.08))
+            addWall(volumes, origin, angle, g.length(wall), height, openings, wallDepth)
         }
         for (item in plan.furniture) {
             if (item.wallId !in setOf("W1", "W2", "W3", "W4") ||
                 !item.xM.isFinite() || !item.yM.isFinite() ||
                 listOf(item.wM, item.dM, item.hM).any { it <= 0 || !it.isFinite() }
             ) continue
-            addFurniture3D(volumes, placement, item)
+            // The walls extend into the room. Keep panels on their visible face
+            // and cut them away together with the wall when orbiting.
+            val back = when (item.wallId) {
+                "W1" -> item.yM
+                "W2" -> g.widthM - item.xM
+                "W3" -> g.depthM - item.yM
+                else -> item.xM
+            } - item.dM / 2
+            val mounted = furnitureCatalog[item.type]?.suspended == true && back <= wallDepth
+            val inset = if (mounted) wallDepth - back else 0.0
+            val delta = Point(0.0, inset).rotate(item.angle)
+            val outward = if (mounted) Point(0.0, -1.0).rotate((item.angle + placement.rotationDeg) % 360) else null
+            addFurniture3D(volumes, placement,
+                item.copy(xM = item.xM + delta.x, yM = item.yM + delta.y),
+                height, outward, supportHeight(item, plan.furniture))
+
         }
     }
     return Scene3D(volumes)

@@ -15,6 +15,32 @@ class Scene3DTest {
     }
 
     @Test
+    fun wallMountedPanelsShowOnTheInnerFaceAndFollowCuts() {
+        for (turn in listOf(0, 90, 180, 270)) for (i in 0..3) {
+            val item = shape.defaultFurniture("b", "blackboard", "W${i + 1}")
+            val placement = Placement("A", rotationDeg = turn)
+            val plan = room("A").copy(furniture = listOf(item))
+            val scene = buildScene3D(listOf(Room3D(placement, plan)))
+            val surface = scene.volumes.single { it.color == 0x24584E }
+            val normal = Point(0.0, -1.0).rotate((turn + i * 90) % 360)
+            assertEquals(normal, surface.outward)
+            val expected = placement.world(Point(item.xM, item.yM)) -
+                Point(normal.x * 0.1, normal.y * 0.1)
+            assertEquals(expected.x, (surface.base.left + surface.base.right) / 2, 0.03)
+            assertEquals(expected.y, (surface.base.top + surface.base.bottom) / 2, 0.03)
+        }
+    }
+
+    @Test
+    fun desktopObjectsUseTheSingleSupportingWorktop() {
+        val desk = shape.defaultFurniture("d", "desk", "W2")
+        val item = shape.defaultFurniture("m", "monitor", "W2").copy(xM = desk.xM, yM = desk.yM)
+        assertEquals(desk.hM, supportHeight(item, listOf(desk, item)), 1e-9)
+        assertEquals(0.0, supportHeight(item.copy(xM = 0.8), listOf(desk)), 1e-9)
+        assertEquals(0.0, supportHeight(item, listOf(desk, desk.copy(id = "a"))), 1e-9)
+    }
+
+    @Test
     fun connectedDoorsLeaveClearPassageAtEveryRotation() {
         val a = room("A", listOf(Opening("a", "W2", 1.5, 0.9, confirmed = true)))
         for (wall in listOf("W1", "W2", "W3", "W4")) {
@@ -57,9 +83,25 @@ class Scene3DTest {
                 assertEquals(expected.right, bounds.right, 1e-9)
                 assertEquals(expected.top, bounds.top, 1e-9)
                 assertEquals(expected.bottom, bounds.bottom, 1e-9)
-                assertEquals(0.0, blocks.minOf { it.bottom }, 1e-9)
-                assertEquals(item.hM, blocks.maxOf { it.top }, 1e-9)
+                val bottom = blocks.minOf { it.bottom }
+                if (furnitureCatalog.getValue(type).suspended) assertTrue(bottom > 0.0)
+                else assertEquals(0.0, bottom, 1e-9)
+                assertEquals(item.hM, blocks.maxOf { it.top } - bottom, 1e-9)
+                assertTrue(blocks.size > 1)
+                assertTrue(blocks.all { it.base.width > 0 && it.base.depth > 0 && it.bottom < it.top })
             }
+        }
+    }
+
+    @Test
+    fun boardsAndScreenHangAboveTheFloorAndFitLowCeilings() {
+        val geometry = Geometry(4.0, 3.0, 1.9)
+        for (type in listOf("whiteboard", "blackboard", "projection_screen")) {
+            val item = geometry.defaultFurniture("item", type, "W1")
+            val blocks = mutableListOf<Volume3D>()
+            addFurniture3D(blocks, Placement("A"), item, geometry.ceilingHeightM)
+            assertTrue(blocks.minOf { it.bottom } > 0.0)
+            assertEquals(geometry.ceilingHeightM, blocks.maxOf { it.top }, 1e-9)
         }
     }
 

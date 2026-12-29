@@ -8,13 +8,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.unit.dp
 import java.math.BigDecimal
 
 internal fun field(value: Double) = BigDecimal.valueOf(value).setScale(3, java.math.RoundingMode.HALF_UP)
     .stripTrailingZeros().toPlainString().replace('.', ',')
 
-// Conserva i valori originali se l’utente ha modificato solo un altro campo.
+// Preserve unedited values at their original precision.
 private fun measure(input: String, original: Double?) =
     if (original != null && field(original) == input) original else meters(input)
 
@@ -24,7 +28,7 @@ internal fun Floorplan.description(target: PlanElement): String = when (target) 
         "Centro ${number(it.offsetM)} m · Larghezza ${number(it.widthM)} m"
     }
     is PlanElement.Item -> item(target).let {
-        "Centro ${number(it.offset(geometry))} m · ${number(it.wM)} × ${number(it.dM)} × ${number(it.hM)} m"
+        "X ${number(it.xM)} · Y ${number(it.yM)} m · ${number(it.wM)} × ${number(it.dM)} × ${number(it.hM)} m"
     }
 }
 
@@ -71,7 +75,7 @@ internal fun ElementList(
 
 @Composable
 internal fun DuplicateReview(
-    shape: Geometry, duplicates: List<FurnitureDuplicate>, close: () -> Unit, apply: (Set<String>) -> Unit
+    duplicates: List<FurnitureDuplicate>, close: () -> Unit, apply: (Set<String>) -> Unit
 ) {
     var index by remember { mutableIntStateOf(0) }
     var removals by remember { mutableStateOf(emptySet<String>()) }
@@ -91,9 +95,9 @@ internal fun DuplicateReview(
                     }
                     if (pair != null) {
                         Text("Coppia ${index + 1} di ${duplicates.size} · ${number(pair.overlap * 100)}% in comune")
-                        DuplicateDetails("Da conservare", pair.keep, shape)
+                        DuplicateDetails("Da conservare", pair.keep)
                         HorizontalDivider()
-                        DuplicateDetails("Possibile doppione", pair.remove, shape)
+                        DuplicateDetails("Possibile doppione", pair.remove)
                         OutlinedButton({ index++ }, Modifier.fillMaxWidth()) { Text("Tieni entrambi") }
                         Button({
                             removals = removals + pair.remove.id
@@ -103,7 +107,7 @@ internal fun DuplicateReview(
                         Text("Rimozioni selezionate · ${removals.size}")
                         for (match in duplicates.filter { it.remove.id in removals }) {
                             val item = match.remove
-                            Text("${item.name} · ${directions.getValue(item.wallId)} · ${number(item.offset(shape))} m")
+                            Text("${item.name} · ${directions.getValue(item.wallId)} · X ${number(item.xM)} · Y ${number(item.yM)} m")
                         }
                         if (removals.isNotEmpty()) Text("Puoi ripristinare gli arredi finché resti nell’editor.")
                     }
@@ -118,10 +122,10 @@ internal fun DuplicateReview(
 }
 
 @Composable
-private fun DuplicateDetails(label: String, item: Furniture, shape: Geometry) {
+private fun DuplicateDetails(label: String, item: Furniture) {
     Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
     Text("${item.name} · ${directions.getValue(item.wallId)}", style = MaterialTheme.typography.titleMedium)
-    Text("Centro ${number(item.offset(shape))} m · Punteggio ${field(item.confidence)}")
+    Text("X ${number(item.xM)} · Y ${number(item.yM)} m · Punteggio ${field(item.confidence)}")
     Text("${number(item.wM)} × ${number(item.dM)} × ${number(item.hM)} m")
 }
 
@@ -188,68 +192,146 @@ internal fun OpeningDialog(plan: Floorplan, current: Opening, close: () -> Unit,
 }
 
 @Composable
-internal fun FurnitureDialog(
-    shape: Geometry, current: Furniture?, initialWall: String, id: String, close: () -> Unit,
-    save: (Furniture) -> Unit
-) {
-    val initial = remember { current ?: shape.defaultFurniture(id, "desk", initialWall) }
-    var wall by remember { mutableStateOf(initialWall) }
-    var type by remember { mutableStateOf(initial.type) }
-    var menu by remember { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(current != null) }
-    var center by remember { mutableStateOf(field(initial.offset(shape))) }
-    var width by remember { mutableStateOf(field(initial.wM)) }
-    var depth by remember { mutableStateOf(field(initial.dM)) }
-    var height by remember { mutableStateOf(field(initial.hM)) }
-    val result = runCatching {
-        val offset = requireNotNull(measure(center, current?.offset(shape))) { "Inserisci il centro in metri." }
-        val w = requireNotNull(measure(width, current?.wM)) { "Inserisci la larghezza." }
-        val d = requireNotNull(measure(depth, current?.dM)) { "Inserisci la profondità." }
-        val h = requireNotNull(measure(height, current?.hM)) { "Inserisci l’altezza." }
-        val item = if (current != null && current.wallId == wall && offset == current.offset(shape) &&
-            current.dM == d) {
-            current.copy(type = type, wM = w, hM = h, needsReview = false)
-        } else shape.placeFurniture(id, type, wall, offset, w, d, h, current?.confidence ?: 0.0)
-        item.validate(shape)
-        item
+private fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
+    var group by remember { mutableStateOf(FurnitureGroup.CLASSROOM) }
+    var query by remember { mutableStateOf("") }
+    val entries = remember(query, group) {
+        val search = query.trim()
+        furnitureCatalog.filter { (id, spec) ->
+            if (query.isBlank()) spec.group == group
+            else spec.name.contains(search, ignoreCase = true) ||
+                id.replace('_', ' ').contains(search, ignoreCase = true)
+        }.keys.toList()
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (current == null) "Nuovo arredo" else "Modifica arredo") },
+        title = { Text("Arredi") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box {
-                    OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) {
-                        Text(furnitureNames[type] ?: type)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text("Cerca arredi") }, modifier = Modifier.fillMaxWidth()
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(FurnitureGroup.entries) { category ->
+                        FilterChip(
+                            selected = query.isBlank() && category == group,
+                            onClick = { group = category; query = "" },
+                            label = { Text(category.label) }
+                        )
                     }
-                    DropdownMenu(menu, { menu = false }) {
-                        furnitureNames.forEach { (key, name) ->
-                            DropdownMenuItem(text = { Text(name) }, onClick = {
-                                if (current == null && key != type) {
-                                    val defaults = shape.defaultFurniture(id, key, wall)
-                                    width = field(defaults.wM)
-                                    depth = field(defaults.dM)
-                                    height = field(defaults.hM)
+                }
+                if (entries.isEmpty()) Text("Nessun arredo trovato.")
+                key(group, query) {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 350.dp)) {
+                        items(entries, key = { it }) { id ->
+                            val spec = furnitureCatalog.getValue(id)
+                            TextButton(
+                                onClick = { choose(id) }, modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(vertical = 6.dp)
+                            ) {
+                                Canvas(Modifier.size(42.dp)) {
+                                    val ratio = (spec.width / spec.depth).toFloat().coerceIn(0.6f, 3f)
+                                    val width = size.width * minOf(1f, ratio)
+                                    val depth = size.height * minOf(1f, 1f / ratio)
+                                    val canvas = drawContext.canvas.nativeCanvas
+                                    canvas.save()
+                                    canvas.translate((size.width - width) / 2, (size.height - depth) / 2)
+                                    canvas.drawFurnitureSymbol(id, width, depth, 1.dp.toPx())
+                                    canvas.restore()
                                 }
-                                type = key
-                                menu = false
-                            })
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(spec.name, style = MaterialTheme.typography.titleSmall)
+                                    Text("${field(spec.width)} × ${field(spec.depth)} × ${field(spec.height)} m",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            HorizontalDivider()
                         }
                     }
                 }
-                WallField(shape, wall) {
-                    if (current == null && center == field(shape.length(wall) / 2)) {
-                        center = field(shape.length(it) / 2)
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Annulla") } }
+    )
+}
+
+@Composable
+internal fun FurnitureDialog(
+    plan: Floorplan, current: Furniture?, initialWall: String?, id: String, close: () -> Unit,
+    save: (Floorplan) -> Unit
+) {
+    val shape = plan.geometry
+    var initial by remember { mutableStateOf(current) }
+    var choosing by remember { mutableStateOf(current == null) }
+    if (choosing) {
+        FurniturePicker(close = { if (initial == null) close() else choosing = false }) { type ->
+            val spec = furnitureCatalog.getValue(type)
+            initial = if (current != null) current.copy(type = type) else {
+                val item = shape.defaultFurniture(id, type, initialWall ?: "W1")
+                if (initialWall == null && !spec.suspended) {
+                    item.copy(xM = shape.widthM / 2, yM = shape.depthM / 2)
+                } else item
+            }
+            choosing = false
+        }
+        return
+    }
+
+    val original = initial ?: return
+    val wall = original.wallId
+    val count = if (current?.type == original.type && furnitureCatalog[original.type]?.suspended == false) {
+        plan.furniture.count { it.type == original.type && it.wallId != wall }
+    } else 0
+    var align by remember(original.type) { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(current != null) }
+    var x by remember { mutableStateOf(field(original.xM)) }
+    var y by remember { mutableStateOf(field(original.yM)) }
+    var width by remember { mutableStateOf(field(original.wM)) }
+    var depth by remember { mutableStateOf(field(original.dM)) }
+    var height by remember { mutableStateOf(field(original.hM)) }
+    val result = runCatching {
+        val item = original.copy(
+            needsReview = false,
+            xM = requireNotNull(measure(x, original.xM)) { "Inserisci X." },
+            yM = requireNotNull(measure(y, original.yM)) { "Inserisci Y." },
+            wM = requireNotNull(measure(width, original.wM)) { "Inserisci la larghezza." },
+            dM = requireNotNull(measure(depth, original.dM)) { "Inserisci la profondità." },
+            hM = requireNotNull(measure(height, original.hM)) { "Inserisci l’altezza." }
+        )
+        item.validate(shape)
+        val next = plan.replace(item)
+        if (!align) next else requireNotNull(next.alignLike(item)) {
+            "Spazio insufficiente per allineare tutti gli arredi."
+        }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(original.name) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ choosing = true }, Modifier.fillMaxWidth()) { Text("Cambia tipo") }
+                Text("Retro verso ${directions.getValue(wall).lowercase()} · ${original.angle}°")
+                if (count > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(align, onCheckedChange = { align = it })
+                        Text("Stessa rotazione agli altri dello stesso tipo ($count)")
                     }
-                    wall = it
+                    if (align) Text("Gli arredi vicino alle pareti potranno spostarsi verso l’interno.",
+                        style = MaterialTheme.typography.bodySmall)
                 }
                 if (expanded) {
-                    Dimension("Centro", center, Modifier.fillMaxWidth()) { center = it }
+                    Text("Centro in metri dall’angolo in alto a sinistra", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Dimension("X", x, Modifier.weight(1f)) { x = it }
+                        Dimension("Y", y, Modifier.weight(1f)) { y = it }
+                    }
                     Dimension("Larghezza", width, Modifier.fillMaxWidth()) { width = it }
                     Dimension("Profondità", depth, Modifier.fillMaxWidth()) { depth = it }
                     Dimension("Altezza", height, Modifier.fillMaxWidth()) { height = it }
                 } else {
-                    Text("Centro $center m · $width × $depth × $height m")
+                    Text("X $x · Y $y m\n$width × $depth × $height m")
                     TextButton({ expanded = true }) { Text("Modifica misure") }
                 }
                 if (current != null && current.confidence > 0) {

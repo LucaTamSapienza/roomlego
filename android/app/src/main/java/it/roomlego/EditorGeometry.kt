@@ -33,12 +33,6 @@ internal fun Floorplan.label(target: PlanElement): String {
     }
 }
 
-internal fun Floorplan.centerOf(target: PlanElement): Double = when (target) {
-    is PlanElement.Wall -> geometry.length(target.id) / 2
-    is PlanElement.Aperture -> opening(target).offsetM
-    is PlanElement.Item -> item(target).offset(geometry)
-}
-
 internal fun Floorplan.targets(): List<PlanElement> = buildList {
     for (wall in directions.keys) {
         add(PlanElement.Wall(wall))
@@ -116,7 +110,26 @@ internal fun Floorplan.hit(p: Point, radius: Double, selected: PlanElement? = nu
     return if (shape.distance(wall, p) <= radius) PlanElement.Wall(wall) else null
 }
 
-// Cerca il centro più vicino che lasci libero l’intero intervallo dell’apertura.
+// Only taps cycle through a stack. Dragging still follows the selected object.
+internal fun Floorplan.tap(p: Point, radius: Double, selected: PlanElement?): PlanElement? {
+    val target = hit(p, radius, selected)
+    if (target !is PlanElement.Item) return target
+    val placement = Placement(roomId)
+    val stack = furniture.asReversed().filter { it.footprint(placement).distance(p) == 0.0 }
+    if (stack.isEmpty()) return target
+    val index = stack.indexOfFirst { PlanElement.Item(it.id) == selected }
+    return PlanElement.Item(stack[(index + 1) % stack.size].id)
+}
+
+internal fun Floorplan.alignLike(reference: Furniture): Floorplan? {
+    val aligned = furniture.map { item ->
+        if (item.type != reference.type || item.wallId == reference.wallId) item
+        else item.copy(wallId = reference.wallId).fit(geometry) ?: return null
+    }
+    return copy(furniture = aligned)
+}
+
+// Find the nearest center that leaves the entire opening clear.
 internal fun Floorplan.freeCenter(wall: String, width: Double, desired: Double, except: String? = null): Double? {
     val half = width / 2
     var start = 0.0
@@ -146,28 +159,73 @@ internal fun Floorplan.insertOpening(wall: String, type: String): Opening? {
     return Opening(id, wall, center, width, type)
 }
 
-// Trasla l’ancora originale, così il punto afferrato non salta al centro al primo movimento.
+internal fun Furniture.fit(shape: Geometry): Furniture? {
+    val half = Point(wM / 2, dM / 2).rotate(angle)
+    val x = abs(half.x)
+    val y = abs(half.y)
+    if (2 * x > shape.widthM || 2 * y > shape.depthM || x <= 0.0 || y <= 0.0) return null
+    return copy(xM = xM.coerceIn(x, shape.widthM - x), yM = yM.coerceIn(y, shape.depthM - y))
+}
+
+internal fun Furniture.turn(shape: Geometry): Furniture? =
+    copy(wallId = "W${(angle / 90 + 1) % 4 + 1}", needsReview = false).fit(shape)
+
+private fun snap(value: Double, half: Double, extent: Double, neighbors: List<Double>): Double {
+    val last = extent - half
+    val edge = if (value <= extent / 2) half else last
+    if (abs(value - edge) <= 0.08) return edge
+    val aligned = neighbors.filter { it in half..last }.minByOrNull { abs(it - value) }
+    if (aligned != null && abs(aligned - value) <= 0.05) return aligned
+    return (round(value * 100) / 100).coerceIn(half, last)
+}
+
 internal fun Floorplan.move(target: PlanElement, delta: Point): Floorplan? {
     val shape = geometry
-    val initial = wallOf(target)
-    val anchor = shape.onWall(initial, centerOf(target)) + delta
-    val wall = directions.keys.minBy { shape.distance(it, anchor) }
-    val length = shape.length(wall)
-    val desired = round(shape.project(wall, anchor) * 100) / 100
     return when (target) {
         is PlanElement.Wall -> null
         is PlanElement.Aperture -> {
             val current = opening(target)
+            val anchor = shape.onWall(current.wallId, current.offsetM) + delta
+            val wall = directions.keys.minBy { shape.distance(it, anchor) }
+            val desired = round(shape.project(wall, anchor) * 100) / 100
             val center = freeCenter(wall, current.widthM, desired, current.id) ?: return null
             replace(current.copy(wallId = wall, offsetM = center, needsReview = false))
         }
         is PlanElement.Item -> {
             val current = item(target)
-            val across = if (wall == "W1" || wall == "W3") shape.depthM else shape.widthM
-            if (current.wM > length || current.dM > across) return null
-            val center = desired.coerceIn(current.wM / 2, length - current.wM / 2)
-            replace(shape.placeFurniture(current.id, current.type, wall, center,
-                current.wM, current.dM, current.hM, current.confidence))
+            val moved = current.copy(xM = current.xM + delta.x, yM = current.yM + delta.y).fit(shape)
+                ?: return null
+            val half = Point(moved.wM / 2, moved.dM / 2).rotate(moved.angle)
+            val neighbors = furniture.filter { it.id != current.id && it.type == current.type }
+            replace(moved.copy(
+                xM = if (delta.x == 0.0) moved.xM else snap(moved.xM, abs(half.x), shape.widthM, neighbors.map { it.xM }),
+                yM = if (delta.y == 0.0) moved.yM else snap(moved.yM, abs(half.y), shape.depthM, neighbors.map { it.yM }),
+                needsReview = false
+            ))
         }
     }
+}
+
+internal fun Floorplan.nextFurnitureId(hidden: List<Furniture>): String {
+    val used = (furniture + hidden).mapTo(mutableSetOf()) { it.id }
+    return generateSequence(1) { it + 1 }.map { "F$it" }.first { it !in used }
+}
+
+internal fun Floorplan.duplicateAlongRow(current: Furniture, hidden: List<Furniture>): Furniture? {
+    if (furniture.size + hidden.size >= 512) return null
+    val id = nextFurnitureId(hidden)
+    val placement = Placement(roomId)
+    val occupied = furniture.map { it.footprint(placement) }
+    val step = Point(current.wM + 0.10, 0.0).rotate(current.angle)
+    for (direction in listOf(1, -1)) {
+        val copy = current.copy(
+            id = id, xM = current.xM + direction * step.x,
+            yM = current.yM + direction * step.y, confidence = 0.0, needsReview = false
+        )
+        if (runCatching { copy.validate(geometry) }.isFailure) continue
+        val box = copy.footprint(placement)
+        if (occupied.none { it.left < box.right && box.left < it.right &&
+                it.top < box.bottom && box.top < it.bottom }) return copy
+    }
+    return null
 }

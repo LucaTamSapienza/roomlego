@@ -94,6 +94,7 @@ class Cloud:
             response = self.client.get(
                 f"{self.url}/v1/buildings/{building}",
                 headers={"Authorization": f"Bearer {token}"},
+                timeout=httpx.Timeout(3, read=15),
             )
         except httpx.TransportError:
             if self.mode == "edge" and self.members.get(key, 0) > time.monotonic():

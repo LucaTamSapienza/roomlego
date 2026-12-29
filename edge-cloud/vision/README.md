@@ -28,7 +28,7 @@ Per Compose con API sullo stesso network aggiungere `CLOUD_API_URL=http://api:80
 | `GOOGLE_APPLICATION_CREDENTIALS` | Se manca `EDGE_SERVICE_ACCOUNT`, in produzione Edge indica il file JSON del service account Edge. |
 | `ROOMLEGO_BENCHMARK` | `1` abilita il replay esplicito, obbligatorio per `cloud`. |
 
-Auth demo con `Authorization: Bearer demo-luca` oppure `demo-giovanni` per `bldg_casa_demo`. `demo-outsider` riceve 403. In produzione il servizio verifica l'ID token Firebase e controlla i membri con GET sull'API. Per l'Edge la membership già verificata resta in memoria fino a un'ora se il trasporto fallisce. Serve un token valido e certificati Firebase disponibili nella cache SDK durante il distacco WAN. Il PUT usa `demo-edge` in demo o un Google ID token con audience uguale all'URL base dell'API.
+Auth demo con `Authorization: Bearer demo-luca` oppure `demo-giovanni` per `bldg_casa_demo`. `demo-outsider` riceve 403. In produzione il servizio verifica l'ID token Firebase e controlla i membri con GET sull'API. Per il cold start di Cloud Run solo la lettura di questa GET ha un timeout di 15 secondi. Per l'Edge la membership già verificata resta in memoria fino a un'ora se il trasporto fallisce. Serve un token valido e certificati Firebase disponibili nella cache SDK durante il distacco WAN. Il PUT usa `demo-edge` in demo o un Google ID token con audience uguale all'URL base dell'API.
 
 ## Edge in produzione su Mac senza chiavi statiche
 

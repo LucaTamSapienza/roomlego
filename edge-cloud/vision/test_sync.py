@@ -4,6 +4,7 @@ import firebase_admin
 import google.auth
 import httpx
 import pytest
+from fastapi import HTTPException
 from google.auth import impersonated_credentials
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
@@ -31,6 +32,60 @@ def auth_mocks(monkeypatch):
         service_account.IDTokenCredentials, "from_service_account_file", Mock()
     )
     monkeypatch.setattr(httpx.Client, "put", Mock(return_value=httpx.Response(200)))
+
+
+@pytest.fixture
+def membership_cloud(auth_mocks):
+    cloud = Cloud()
+    cloud.client.close()
+    handler = Mock()
+    with httpx.Client(transport=httpx.MockTransport(handler), timeout=3) as client:
+        cloud.client = client
+        yield cloud, handler
+
+
+def test_membership_get_allows_cold_start(membership_cloud):
+    cloud, handler = membership_cloud
+    handler.return_value = httpx.Response(200, json={"members": ["alice"]})
+    cloud.authorize("alice", "token", "building")
+    handler.assert_called_once()
+    request = handler.call_args.args[0]
+    assert request.method == "GET"
+    assert request.url == f"{API}/v1/buildings/building"
+    assert request.extensions["timeout"] == {
+        "connect": 3,
+        "read": 15,
+        "write": 3,
+        "pool": 3,
+    }
+
+
+def test_membership_timeout_without_cache_returns_503(membership_cloud):
+    cloud, handler = membership_cloud
+    handler.side_effect = httpx.ReadTimeout("Timed out")
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 503
+    handler.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "denial", [httpx.Response(403), httpx.Response(200, json={"members": []})]
+)
+def test_membership_denial_invalidates_cache(membership_cloud, denial):
+    cloud, handler = membership_cloud
+    handler.side_effect = [
+        httpx.Response(200, json={"members": ["alice"]}),
+        denial,
+        httpx.ReadTimeout("Timed out"),
+    ]
+    cloud.authorize("alice", "token", "building")
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 403
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 503
 
 
 def test_edge_adc_uses_impersonated_id_token_and_refreshes_when_needed(auth_mocks):

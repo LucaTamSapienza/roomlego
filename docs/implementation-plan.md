@@ -1,6 +1,6 @@
 # Piano Implementativo: RoomLego (3-Tier MECC)
 
-Piano operativo definitivo (dopo review tecnica) su cui costruiremo **RoomLego** (Luca Tam & Giovanni Fiore, Sapienza MECC 2026-2027). Integra [technical-spec.md](technical-spec.md), [roadmap.md](roadmap.md) e [docs/classroom/](classroom/README.md) con scelte pragmatiche per un team da 2.
+Piano iniziale di **RoomLego** (Luca Tam e Giovanni Fiore, Sapienza MECC 2026-2027). I nomi proposti per classi, tabelle e file descrivono il disegno iniziale. Per i contratti attuali consultare le [specifiche](technical-spec.md). La [roadmap](roadmap.md) e la [scheda di collaudo](field-demo.md) distinguono i risultati dalle verifiche aperte. I requisiti del corso sono in [Classroom](classroom/README.md).
 
 ---
 
@@ -28,20 +28,20 @@ L'app permette a due utenti di scansionare singole stanze con uno smartphone And
    - **HUD CameraX + MEMS + 2D Graphics**:
      - Radar circolare a 360° guidato da rotazione relativa (`TYPE_GAME_ROTATION_VECTOR`) con **8 scatti ogni 45°** (copre tutte e 4 le pareti ortogonali 0°/90°/180°/270° e garantisce overlap con FoV ~60°).
      - Livella pitch/roll per tenere il telefono verticale + controllo deriva a fine giro.
-     - Controllo anti-blur **OpenCV** al momento dello scatto (varianza del Laplaciano): blocca foto mosse prima dell'upload.
+     - Controllo anti-blur **OpenCV** al momento dello scatto (varianza del Laplaciano): mostra gli scatti poco nitidi e offre **Ripeti** o **Usa comunque**.
    - Invio `multipart/form-data` (JPEG binari, tetto 20 MiB) al PC Edge, oppure salvataggio in Room come `DRAFT` se l'Edge non è raggiungibile.
 
 5. **Editor & Revisione Stanza 2D (`RoomEditorScreen`)**
    - Mostra la proposta di pianta 2D restituita dall'Edge: pareti quotate, porte, finestre e arredi proposti per parete.
-   - Editing assistito: correzione dimensioni `(W, D)`, spostamento/eliminazione di falsi positivi, aggiunta manuale di una porta mancata, pulsante **"Conferma e Pubblica v1"** (disponibile online dopo che la proposta è sincronizzata).
+   - Editing assistito: correzione dimensioni `(W, D)`, spostamento/eliminazione di falsi positivi, aggiunta manuale di una porta mancata, **Salva** per la bozza, poi **Pubblica** e **Pubblica v1** (disponibile online dopo che la proposta è sincronizzata).
    - Mostra stato sync della proposta (`SYNCED` / `PENDING_SYNC`) e riepilogo telemetria (ms, KB).
-   - **Extra Fase 3 (solo dopo 2D e misure stabili)**: toggle `[ 3D ]` con vista 3D estrusa (altezze convenzionali dichiarate) via Three.js locale in WebView.
+   - **Vista 3D** apre la scena della stanza in OpenGL ES con altezze convenzionali dichiarate.
 
 6. **Lego Builder Multi-Stanza (`LegoAssemblerScreen`)**
    - Tela **2D graphics** interattiva (pan/zoom) con tutte le stanze confermate dell'edificio.
    - Regola anti-conflitto: ciascuno scansiona e conferma la propria stanza; l'assemblaggio layout è online e protetto da controllo ottimistico (`base_layout_version` -> `409 Conflict` se due salvataggi competono).
    - Interazione snap: seleziona `Porta A` (Stanza 1) -> tocca `Porta B` (Stanza 2) -> validazione larghezza comune -> rotazione automatica `0°/90°/180°/270°` + check non-sovrapposizione (tolleranza **1 mm**) -> salvataggio.
-   - Barra inferiore: **Area totale (m²)**, stato connettività tra stanze e pulsante opzionale `[ 3D Casa ]`.
+   - Barra inferiore: **Area totale (m²)**, stato connettività tra stanze e pulsante **Vista 3D**.
 
 7. **Benchmark Lab (`BenchmarkScreen`)**
    - Separato dalla produzione, esegue burst di replay autorizzati (senza persone) su 3 target:
@@ -68,7 +68,7 @@ L'app permette a due utenti di scansionare singole stanze con uno smartphone And
 
 ### 2.1 Mobile Android (`android/`)
 - **Linguaggio & Build**: Kotlin `2.0+`, Gradle Kotlin DSL, Android Studio, `minSdk = 26`, `targetSdk = 35`.
-- **UI & Grafica**: **Jetpack Compose** + Material 3 + Compose `Canvas` nativo (radar 360°, editor 2D, Lego Builder); **WebView + Three.js locale** in `assets/` come extra Fase 3.
+- **UI & Grafica**: **Jetpack Compose** + Material 3 + Compose `Canvas` nativo (radar 360°, editor 2D, Lego Builder); **OpenGL ES** per la vista 3D di stanza e casa.
 - **Architettura**: **MVVM**, Coroutines (`StateFlow` / `SharedFlow`), manual DI via `AppContainer`.
 - **Camera & Sensori**: **CameraX**, `SensorManager` con `TYPE_GAME_ROTATION_VECTOR` + gravità (pitch/roll), orientamento EXIF normalizzato prima dell'invio.
 - **Image Processing**: **OpenCV Android SDK** (`org.opencv:opencv:4.10.0`) per anti-blur (varianza Laplaciano) e resize JPEG nella baseline benchmark.

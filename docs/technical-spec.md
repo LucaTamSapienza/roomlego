@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il §3 descrive il contratto attuale. Le funzionalità previste dal piano, tra cui listener, notifiche e vista 3D, restano obiettivi. La demo usa aggiornamenti manuali via API, geometria assistita e due database SQLite locali. Il profilo `benchmark` avvia una seconda istanza di Vision sulla stessa macchina.
+Il §3 descrive il contratto attuale. Android 0.8 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 
@@ -12,17 +12,17 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 | Livello | Ruolo nel flusso normale | Cosa elabora / conserva |
 |---|---|---|
-| **Tier 1: Mobile (On-device Android)** | Acquisizione guidata, pre-filtro locale, editing assistito 2D, assemblaggio Lego multi-stanza, fruizione offline | CameraX + MEMS + OpenCV (blur guard), Room (bozze + coda offline), UI 2D/3D, eventuale detector leggero locale |
-| **Tier 2: Edge (PC locale, On-premises)** | Offloading computazionale pesante in LAN, aggregazione verticale (da burst di foto a singolo JSON strutturato), protezione privacy (le foto raw non escono dalla LAN) | Container Docker FastAPI + YOLO-World (+ Depth Anything V2 se confermato dallo spike) + fusione per parete |
+| **Tier 1: Mobile (On-device Android)** | Acquisizione guidata, pre-filtro locale, editing assistito 2D, assemblaggio Lego multi-stanza, fruizione offline | CameraX + MEMS + OpenCV (blur guard), Room (bozze e cache), UI 2D/3D |
+| **Tier 2: Edge (PC locale, On-premises)** | Offloading computazionale pesante in LAN, aggregazione verticale (da burst di foto a singolo JSON strutturato), protezione privacy (le foto raw non escono dalla LAN) | FastAPI, YOLO-World, fusione per parete e outbox SQLite |
 | **Tier 3: Cloud (GCP + Firebase)** | Persistenza condivisa multi-utente, versioning edifici/stanze, autenticazione, notifiche, endpoint scalabile di benchmark | Firebase Auth, Firestore, Cloud Run (API edifici + stesso container vision per il benchmark), Terraform |
 
 ### Flusso dati end-to-end (con entrambi gli archi Mobile <-> Edge ed Edge <-> Cloud)
 
 1. **Mobile -> Edge (LAN, HTTP in demo e HTTPS in produzione, `multipart/form-data`)**: il telefono invia un burst di 8 JPEG binari (ogni 45°, tetto applicativo 20 MiB) + metadati di posa (rotazione relativa MEMS, dimensioni confermate in modalità assistita, `request_id` idempotente, token utente).
 2. **Elaborazione locale sull'Edge**:
-   - Decodifica i JPEG in memoria, esegue OpenCV o YOLO-World, proietta le rilevazioni sulle 4 pareti e costruisce la proposta di `RoomFloorplan` in JSON. La geometria usa le dimensioni dichiarate. L'uso della depth per la geometria resta in valutazione.
+   - Decodifica i JPEG in memoria, esegue OpenCV o YOLO-World, proietta le rilevazioni sulle 4 pareti e costruisce la proposta di `RoomFloorplan` in JSON. La geometria usa le dimensioni dichiarate. La depth è disponibile per diagnosi offline.
    - Salva la proposta nella propria outbox SQLite locale **prima** di inviare la risposta al telefono.
-3. **Edge -> Cloud (`roomlego-api`, WAN HTTPS JSON)**: l'Edge invia la proposta JSON via `PUT /v1/buildings/{b}/proposals/{request_id}` (usando un Service Account locale fuori da Git/Docker). Se la WAN è spenta, risponde subito `sync_status: "PENDING_SYNC"` al telefono e ritenta idempotentemente al ritorno della rete.
+3. **Edge → Cloud**. Il Mac usa credenziali ADC e un ID token del service account per inviare il JSON via `PUT /v1/buildings/{b}/proposals/{request_id}`. In produzione la verifica del token deve riuscire. Per tollerare una breve interruzione, lo stesso processo Edge deve aver già verificato lo stesso utente e lo stesso edificio entro l'ultima ora. Se l'API è irraggiungibile e la membership è ancora in cache, il Mac può restituire la proposta con `PENDING_SYNC` e ritentare la pubblicazione. Altrimenti la bozza fotografica resta sul telefono.
 4. **Edge -> Mobile (LAN, JSON)**: il telefono riceve la proposta modificabile, la salva in Room e la mostra nell'editor 2D.
 5. **Conferma & Lego Builder (`Mobile -> roomlego-api`, online)**: l'autore corregge e conferma la stanza via `POST /v1/buildings/{b}/rooms/{r}/confirm` (pubblicando v1 su Firestore in produzione); il secondo account la legge tramite `GET /v1/buildings/{b}` e aggancia le stanze via `PUT /v1/buildings/{b}/layout` (`409` su modifica concorrente).
 
@@ -34,23 +34,23 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 ### 2.1 Mobile App Android (`android/`)
 
-- **Linguaggio e architettura**: Kotlin, **MVVM**, **Coroutines / StateFlow / SharedFlow**, Repository pattern con sorgenti locali (Room) e remote (Edge REST, Cloud API / Firestore).
+- **Linguaggio e architettura**. Kotlin e Jetpack Compose. `RoomModel` è un AndroidViewModel che espone lo stato tramite StateFlow e coordina coroutine, Room, il client HTTP e Auth. La composizione gestisce il ciclo di vita dei listener Firestore.
 - **Acquisizione guidata (CameraX + MEMS + OpenCV)**:
   - Usa **rotazione relativa Android** (`TYPE_GAME_ROTATION_VECTOR` / `TYPE_ROTATION_VECTOR`) invece della sola bussola magnetica grezza, per ridurre le interferenze indoor del ferro/cemento armato.
-  - Misura l'angolo di inclinazione (pitch/roll) e il field-of-view effettivo della camera dopo crop per calcolare l'intervallo di scatto (es. 6-8 scatti con sovrapposizione nota) e controllare la deriva a fine giro.
-  - **OpenCV**: calcola la nitidezza (varianza del Laplaciano) al momento dello scatto e blocca/fa ripetere automaticamente le foto mosse prima ancora dell'upload.
+  - Mostra inclinazione e rollio. La guida suddivide il giro in otto scatti a 45°. Il campo visivo orizzontale è stimato dalla fotocamera e dal ritaglio, con fallback a 60°.
+  - **OpenCV** calcola la varianza del Laplaciano. L'utente rivede lo scatto dubbio e sceglie se tenerlo o ripeterlo. Dopo l'ottavo scatto può confrontare la prima immagine con la diretta e registrare lo scarto di chiusura. Dopo una ripresa lo scarto è relativo all'ultimo riallineamento.
 - **Editor 2D & Lego Builder (`2D graphics`)**:
-  - Vista singola stanza: pareti quotate, porte, finestre, arredi proposti per parete, modifica manuale assistita di dimensioni/posizione.
+  - L'editor mostra pareti quotate, porte, finestre e arredi. Consente selezione, trascinamento, correzioni numeriche, verifica dei doppioni e annullamento. L'utente salva localmente oppure conferma la pubblicazione di v1, che rende la stanza definitiva.
   - **Lego Builder multi-stanza**:
     - Modello geometrico pulito: stanze rettangolari sulla stessa scala, aggancio porta-su-porta imponendo normali opposte e rotazioni discrete in `{0°, 90°, 180°, 270°}`.
     - Validazione automatica: rifiuto di sovrapposizioni fra rettangoli di stanze diverse.
     - Output derivati: area totale dell'edificio e grafo di connettività tra stanze attraverso le porte confermate (non certificazione normativa di sicurezza antincendio).
-- **Vista 3D estrusa (Milestone opzionale / Fase 3)**:
-  - Estrusione delle pareti, aperture e volumi arredi a partire dal solo JSON 2D validato, usando altezze convenzionali dichiarate (es. pareti 2.8 m, porte 2.1 m, scrivanie 0.75 m), renderizzata ad esempio via Three.js in WebView.
+- **Vista 3D di stanza e casa**
+  - OpenGL ES 2.0 nativo con camera ortografica. Il renderer costruisce pareti con aperture e arredi dal JSON della planimetria. Per leggere gli interni nasconde le pareti davanti alla camera. Le quote convenzionali includono pareti di 2,8 m, porte di 2,1 m e davanzali a 0,9 m. La vista usa le dimensioni in pianta confermate o in modifica. Non genera una mesh dalle foto.
 - **Storage offline, Auth e Notifiche**:
-  - **Room**: bozze locali, cache delle planimetrie, coda offline di sincronizzazione con retry idempotente (`request_id` univoco, nessun duplicato).
+  - **Room** conserva bozze fotografiche, cache degli edifici e modifiche locali. La coda SQLite con retry idempotente appartiene al PC Edge.
   - **Firebase Auth**: autenticazione dei due account del team (con controllo permessi per edificio).
-  - **Notifications**: notifica quando un altro membro dell'edificio sincronizza una nuova stanza (anche con app in background).
+  - **Notifications**. Firestore segnala l'arrivo di una proposta in attesa, variazioni nelle stanze degli altri membri e versioni della pianta. L'utente può attivare avvisi Android locali. Il listener richiede un edificio aperto e un processo attivo. La demo locale si aggiorna manualmente.
 - **Unit test**:
   - Trasformazioni di snap Lego (rotazioni 90°, allineamento porte, rilevamento collisioni/sovrapposizioni).
   - Grafo di connettività stanze e calcolo area totale.
@@ -58,7 +58,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 ### 2.2 Servizio Vision & Ricostruzione condiviso (`edge-cloud/`)
 
-Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** sia su **GCP Cloud Run**, garantendo parità esatta di codice, pesi e soglie nel benchmark.
+Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La demo locale usa Docker. Il Mac esegue il servizio HTTPS nativo per Firebase, mentre Cloud Run usa un container Linux amd64. Architetture, runtime e risorse di calcolo possono influire sui tempi.
 
 - **Trasporto payload (limite Cloud Run)**:
   - Cloud Run su HTTP/1 ha un limite di **32 MiB** per richiesta.
@@ -66,7 +66,7 @@ Un **unico container Docker** (Python + FastAPI) che gira sia sul **PC Edge** si
   - Si usa sempre **`multipart/form-data` con JPEG binari**, applicando un tetto client-side di **20 MiB** per l'intero burst.
 - **Modelli Vision**:
   - **Object Detection**: **YOLO-World** (`yolov8s-worldv2`, vocabolario congelato: `door, window, desk, chair, table, sofa, bed, bookshelf, cabinet, person`).
-  - **Depth Estimation (soggetta allo Spike di Fase 0)**: **Depth Anything V2 Metric Indoor (Small)**. Se lo spike su 2 stanze reali mostra errore eccessivo o instabilità nella chiusura del giro, la pipeline passa alla **modalità assistita**: l'utente fornisce/conferma larghezza e lunghezza stanza, e l'Edge usa i modelli per mappare aperture e arredi per parete.
+  - **Depth Anything V2 Metric Indoor (Small)** resta una diagnostica offline. La ricostruzione usa larghezza e profondità fornite dall'utente. Il confronto con le distanze misurate in almeno due stanze è descritto nella [guida Vision](../edge-cloud/vision/README.md).
 - **Separazione servizi Cloud Run & costi**:
   - **`roomlego-api`** (leggero, 1 vCPU / 512 MiB, senza PyTorch): gestisce proposte, conferme v1 e layout su Firestore.
   - **`roomlego-vision`** (pesante, 4 vCPU / 8 GiB, immagine `linux/amd64`, **`min_instances = 0`** di default per evitare costi idle): acceso solo nei test/benchmark Cloud.
@@ -204,12 +204,12 @@ Esempio dopo il primo salvataggio, con la porta D1 dello Studio confermata e la 
 
 Per evitare confronti falsati all'orale, gli esperimenti seguono regole rigorose:
 
-1. **Parità algoritmica Edge vs Cloud**: stessi JPEG, stesse pose, stesso container Docker, stessi pesi e stesse soglie su PC Edge e su GCP Cloud Run (documentando l'hardware dei due nodi).
+1. **Parità algoritmica Edge vs Cloud**: stessi JPEG di partenza, stesse pose, stesso codice Vision, stessi pesi e stesse soglie. Documentare hardware, runtime e architettura dei due nodi. La prova sul Mac usa Vision nativa per l'Edge e un container per il Cloud.
 2. **Dataset e ripetizioni**:
    - **3 stanze reali** misurate con il metro (includendo almeno una stanza difficile con occlusioni/controluce).
-   - **5 ripetizioni** automatizzate via script di replay su **2 condizioni di rete** (Wi-Fi veloce vs hotspot/banda limitata), usando lo stesso `burst_id` ma un `run_id` nuovo a ogni prova (per non colpire la cache idempotente), separando **cold start** e **warm start** su Cloud Run e isolando il tempo fino alla prima pianta (senza scritture Cloud) dal tempo fino all'ACK di salvataggio.
-3. **Baseline aggiuntiva obbligatoria**:
-   - Oltre a `Edge (JPEG HD in LAN -> JSON al Cloud)` vs `Cloud (JPEG HD su WAN)`, includere **`Cloud con JPEG ridimensionati sul telefono`**, così da quantificare onestamente il vantaggio residuo dell'Edge quando la banda può essere ridotta già lato client.
+   - **5 ripetizioni** per destinazione nel Benchmark Lab Android su **2 condizioni di rete** (Wi-Fi veloce vs hotspot/banda limitata), usando lo stesso `burst_id` con un `run_id` nuovo a ogni prova, separando **cold start** e **warm start** su Cloud Run e isolando il tempo fino alla prima pianta (senza scritture Cloud) dal tempo fino all'ACK di salvataggio.
+3. **Baseline aggiuntiva del gruppo**:
+   - Oltre a `Edge (JPEG HD in LAN)` e `Cloud (JPEG HD su WAN)`, includere **`Cloud con JPEG ridimensionati sul telefono`**, così da quantificare onestamente il vantaggio residuo dell'Edge quando la banda può essere ridotta già lato client. Durante le prove di latenza la pubblicazione è disabilitata. Per misurare il JSON Edge → Cloud serve un invio ordinario separato.
    - Se emerge una condizione in cui il Cloud è più veloce o conveniente (es. rete molto veloce + macchina Cloud più potente del PC), riportarla e discuterla.
 4. **Metriche da misurare** (usando durate locali per fase e un `request_id`, senza sottrarre timestamp di clock diversi):
    - **Latenza end-to-end**: dal burst pronto sul telefono fino alla prima pianta visualizzabile e, separatamente, fino alla conferma di salvataggio Cloud (riportare mediana, dispersione, errori/timeout; usare p95 solo con un numero adeguato di campioni).

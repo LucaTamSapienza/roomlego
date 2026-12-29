@@ -2,29 +2,23 @@
 
 Collaborative 2D floorplans for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
-RoomLego is a Type A project. Android captures eight JPEGs and relative poses, then sends a multipart request to a PC running Vision. The user supplies the room dimensions. Vision proposes openings, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
+RoomLego is a Type A project. Android captures eight JPEGs and relative poses, then sends a multipart request to a PC running Vision. The user supplies the room dimensions. Vision proposes openings and furniture, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## Verified on 29 December 2026
+## RoomLego 0.8 · 29 December 2026
 
-After USB recovery, the first real room capture reached YOLO on the Mac with eight images. The proposal included repeated furniture suggestions. Version 0.5 adds optional duplicate review and undo. On 29 December 2026, the 0.5 debug and release builds with Firebase each passed 35 JVM tests. Lint reported 0 errors and 20 warnings per variant. On the Mac, all 22 Vision tests passed with YOLO and Depth weights loaded. No tests were skipped.
+Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** makes the room read-only. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
 
-Terraform deployed the API and YOLO Vision for `linux/amd64` on Cloud Run in Milan (`europe-west8`). Each service scales from zero to two instances. Firebase Auth uses email and password. Firestore enforces the deployed access rules.
+| Check | Evidence |
+| --- | --- |
+| Android 15 emulator, two temporary Firebase members | Two sets of eight synthetic JPEGs reached YOLO on the Mac directly over HTTPS. Both authors added a door and published. The second member saved a 24 m² layout. The first reopened both rooms in 3D. A test event triggered a local notification. |
+| Huawei ANE-LX1, Android 9 | A real capture with 0.7 reached the Mac over Wi-Fi. A retry after HTTP 503 left one v0 proposal in Firestore. No door was detected. A person must verify the dimensions and add the missing opening before publication. |
+| Connectivity | With the local API unavailable, the Edge queued a proposal. Android kept the edits across a restart. The worker synced once after reconnection. With Edge unavailable, Android retained all eight images. A separate GCP integration test simulated a failed Edge upload and verified retry, denied access for an outsider and a 409 for a stale layout. |
+| Cloud Run in Milan | API and YOLO Vision deployed with Terraform. Vision accepted a 20 MiB multipart request and rejected one extra byte with 413. The [latest synthetic session](benchmarks/results/android-cloud/README.md) returned 15/15 successes. |
+| Automated checks | 64 JVM tests per Android variant, lint with 0 errors and 20 warnings per variant, 104 Vision tests with weights, 16 API tests including Firebase emulators, one Docker integration test and 21 benchmark tests. |
 
-The Mac integration test used two temporary Firebase members and one outsider. A Cloud Vision benchmark request with eight synthetic JPEGs returned HTTP 200. In a separate check, the Edge outbox sent two JSON fixtures using keyless Application Default Credentials. The members confirmed the rooms and assembled a 24 m² layout at v1. The other member read it back. Both the API and Firestore denied the outsider with HTTP 403. A stale layout update returned HTTP 409. The test data and temporary accounts were removed.
-
-A second Mac test ran native YOLO Vision in FastAPI TestClient with two temporary Firebase members and an outsider. Each room used eight synthetic JPEGs. After membership verification, blocking only the Edge HTTP client to the Cloud Run API produced `PENDING_SYNC`. The worker retried automatically after reconnection. Replaying the same request ID left two proposals and two rooms in Firestore. The members added doors manually, confirmed both rooms and saved a 24 m² layout at v1. A stale update returned HTTP 409. All test resources were removed.
-
-On the Android 15 emulator, two temporary Firebase users signed in and read a temporary building. A simulated event triggered the Firestore listener and an Android notification. An ADB disconnect left the draft intact. On retry, the app sent eight synthetic JPEGs over HTTPS via ADB reverse to YOLO on the Mac. The Edge synced a 790-byte JSON payload through Cloud Run to Firestore. One user confirmed the room in the app and the other read it back. The temporary data and accounts were removed.
-
-On 29 December 2026, we installed and launched Android 0.5 (build 5) on the Huawei ANE-LX1 running Android 9. The upgrade from 0.4 preserved the local room. After the standard transfer stopped, we capped the transfer at 3.8 MB/s and verified the APK’s SHA-256 checksum before running `pm install -r`. **Verifica connessione** showed Edge online, Cloud online and Vision online.
-
-After verifying the APK’s SHA-256 checksum, we installed and launched Android 0.6 (build 6) on the Huawei over ADB Wi-Fi with USB disconnected. The user was still signed in after the update and the shared building was visible. An independent HTTPS check on the phone returned HTTP 200 from all three `/health` endpoints. It used the APK’s public certificate only for the LAN Edge running YOLO on the Mac.
-
-On the Android 15 emulator, **Server** showed all three services online with Edge reached directly at its private IP, without ADB reverse. At 360 dp, Gboard moved focus from email to password. The 0.6 app uploaded eight synthetic JPEGs directly to the Mac over HTTPS without ADB reverse. Edge synced a 789-byte JSON payload to Firestore. One user confirmed the room in the app and the second user read it back. We removed the test building and accounts. The 0.6 debug and release builds each passed 35 JVM tests. Lint reported 0 errors and 20 warnings per variant.
-
-Notifications on the Huawei, the WAN outage test and controlled benchmarks with measured rooms remain pending. See the [Android Wi-Fi guide](android/README.md#edge-via-wi-fi-senza-cavo-debug).
+Field validation still needs measured rooms, both team members, notifications on physical devices, a real WAN outage with LAN available and the [90-trial protocol](benchmarks/README.md#controllo-del-protocollo). The synthetic measurements include device and server processing. HTTP body sizes alone cannot establish WAN traffic.
 
 ## Local demo
 
@@ -53,8 +47,8 @@ For automatic USB recovery, run `./scripts/demo-macos.sh watch` once per session
 For manual recovery, reconnect and authorize the phone, then run `./scripts/demo-macos.sh reconnect`. Use `./scripts/demo-macos.sh stop` to stop the services and retain their SQLite volumes. For manual Compose, alternate host ports or LAN access, see the [Compose guide](edge-cloud/README.md).
 
 1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Prova con 8 immagini di test**. Use 4 × 3 m and tap **Invia all’Edge**.
-2. In the editor, remove unwanted detections and select **W2 · Destra** for a centered 0.9 m door. Tap **Conferma e pubblica v1**.
-3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **W4 · Sinistra**. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m².
+2. In the editor, remove unwanted detections and use **Elenco** → **Parete · Destra** → **+ Porta** for a centered 0.9 m door on the empty wall. Tap **Pubblica**, then **Pubblica v1**.
+3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **Parete · Sinistra**. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m². Open **Vista 3D** and rotate the layout.
 4. Switch to **Outsider** and refresh. The building list should be empty. See the [Android guide](android/README.md) for camera capture, offline drafts and conflict handling.
 
 To demonstrate retry, stop the API from the repository root, send a new room and check for `PENDING_SYNC`. Restart the API and refresh the building after the automatic retry.
@@ -66,11 +60,11 @@ docker compose -p roomlego --env-file /dev/null -f edge-cloud/compose.yaml start
 
 ## Local benchmark
 
-The [local report](benchmarks/results/local/README.md) records 30 successful HTTP requests across two public panoramas, with YOLO running in two containers on the same Mac. The second container simulated the cloud endpoint. The replay used loopback and resized images on the Mac. WAN, Cloud Run and publication latency remain to be measured. See the [replay guide](benchmarks/README.md) for authorized datasets and the [Android guide](android/README.md) for the separate on-device resize path.
+The [local report](benchmarks/results/local/README.md) records 30 successful HTTP requests across two public panoramas, with YOLO running in two containers on the same Mac. The second container simulated the cloud endpoint. The replay used loopback and resized images on the Mac. The separate [Cloud Run sessions](benchmarks/results/android-cloud/README.md) include authentication and inference. Actual WAN traffic and publication latency still require field measurements. See the [replay guide](benchmarks/README.md) for authorized datasets and the [Android guide](android/README.md) for the separate on-device resize path.
 
 The [Huawei Benchmark Lab report](benchmarks/results/huawei-local/README.md) covers 15 requests from Android 0.3 over USB to two local YOLO containers. For one synthetic burst, resizing on the phone reduced the median request body by 45.8% and increased median total time by 18.2% compared with the original JPEGs on the same simulated cloud endpoint.
 
-Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs into Markdown. The [report guide](benchmarks/README.md#report-markdown-dai-csv) gives the command for all three CSV files.
+Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs into HTML or Markdown. The [report guide](benchmarks/README.md#report-offline-dai-csv) gives the command for all three CSV files.
 
 ## Tests
 
@@ -92,7 +86,7 @@ ROOMLEGO_FIREBASE_E2E=1 python -m pytest -q edge-cloud/api/test_firebase_emulato
 
 ## Scope and deployment
 
-The current workflow uses assisted dimensions. The local demo refreshes manually. With Firebase configured, the release app listens for room and layout changes in Firestore while the building is open. It alerts the user to updates and retrieves the latest data through the API on refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is experimental and the decision on automatic geometry awaits measured rooms. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
+The current workflow uses assisted dimensions. The local demo refreshes manually. With Firebase configured, the release app listens for room and layout changes in Firestore while the building is open. It alerts the user to updates and retrieves the latest data through the API on refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is diagnostic. The plan uses the dimensions entered by the author. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
 
 The release app uses Firebase ID tokens and HTTPS. The production Edge verifies membership and sends proposals with a Google ID token for the API audience. Firestore rules grant members read access and restrict writes to the backend. See [Terraform and initial building setup](infra/terraform/README.md) for provisioning and [the API guide](edge-cloud/api/README.md) for the contract.
 

@@ -1,0 +1,55 @@
+# RoomLego 0.8 sul campo
+
+**Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
+
+## 1. Preparare la prova
+
+- Scegliete tre stanze misurabili, di cui due comunicanti e una ingombra. Ciascun membro acquisisce almeno una delle stanze comunicanti con il proprio account. Tenete le prove sintetiche nell'edificio demo.
+- Preparate metro, telefono, Mac alimentato e due condizioni di rete. Seguite la [guida Wi-Fi](../android/README.md#edge-via-wi-fi-senza-cavo-debug). Con ogni rete aprite **Server** e usate **Verifica connessione**. Controllate che il telefono raggiunga direttamente il Mac e che API e Vision puntino a Cloud Run. Se cambia l'IP del Mac, verificate indirizzo e certificato prima di raccogliere i dati.
+- Aprite lo stesso edificio con entrambi gli account. Consentite le notifiche. Tenete aperto l'edificio sul dispositivo che deve osservare gli aggiornamenti. Il listener Firestore genera avvisi locali mentre è attivo.
+- Per ogni stanza copiate questa scheda in un file privato. Usate un codice anonimo. Conservate separatamente misure, dati della proposta originale e modifiche manuali.
+
+| Campo | Valore da registrare |
+|---|---|
+| Ambiente | Codice stanza, autore, data, condizioni di luce e ingombro |
+| Geometria in metri | Larghezza, profondità e distanza del punto di scatto da ciascuna parete |
+| Ogni apertura o arredo | Tipo, parete, distanza del centro dall'inizio della parete, larghezza ed eventuale profondità |
+| Acquisizione | Modello, versione dell'app, scarto di chiusura, eventuale ripresa del giro |
+| Rete e calcolo | Wi-Fi o hotspot, endpoint verificati, macchina Edge, backend e pesi, revisione Cloud, orari di prova |
+| Risultato | Proposta prima delle correzioni, oggetti mancanti o in eccesso, correzioni, conferma e versione riletta dal secondo utente |
+
+Il primo scatto punta verso W1. Misurate in senso orario. W1 in alto parte da sinistra, W2 a destra dall'alto, W3 in basso da destra e W4 a sinistra dal basso. La dimensione immessa a mano è un dato di ingresso. Per valutare il modello usate le posizioni degli oggetti prima dell'editing.
+
+## 2. Acquisire e conservare gli originali
+
+1. Inserite le dimensioni misurate. Dal centro, tenete il telefono verticale e ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
+2. All'ottava foto tornate alla direzione iniziale e scegliete **Misura lo scarto**. Il controllo riutilizza la prima foto. Dopo una ripresa dello scatto il riferimento è quello del riallineamento.
+3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina gli originali dal telefono quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per il replay con annotazioni, prima dell'invio seguite la [procedura di export locale](../benchmarks/README.md#spike-offline-su-un-burst-huawei). Tenete fuori da Git JPEG, manifest e annotazioni.
+4. Per una stanza già sincronizzata senza originali, usate una nuova acquisizione misurata per il benchmark. Mantenete separata la vecchia proposta.
+
+## 3. Confrontare Edge e Cloud
+
+Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Benchmark Lab** invia fotografie anche a Vision su Cloud Run. Usate solo scatti senza persone autorizzati per entrambe le destinazioni. In assenza di consenso, provate con immagini sintetiche dichiarandolo nel report.
+
+- Per ciascuna delle tre bozze scegliete **Benchmark Lab**, la rete effettiva, cinque serie e **Invia e misura**. Ripetete sull'altra rete con gli stessi originali prima di inviarli all'Edge per l'editing. Una serie misura Edge, Cloud con originali e Cloud con resize Android. L'ordine cambia a rotazione.
+- Usate **Esporta tutte le misure · CSV**. L'export è cumulativo per utente, modalità e URL Cloud. Conservate ogni tentativo, inclusi gli errori. Selezionate una sessione completa per stanza e rete, senza duplicare le righe esportate in precedenza. Non sostituite singole richieste fallite con successi di altre sessioni.
+- Eseguite il [controllo del protocollo](../benchmarks/README.md#controllo-del-protocollo). Sono 3 stanze × 2 reti × 5 serie × 3 destinazioni = 90 richieste. Confrontate mediane, dispersione, fallimenti e riduzione del corpo HTTP. Il tempo di avvio dell'istanza richiede dati di Cloud Monitoring separati dalla prima inferenza. Per i byte WAN effettivi usate contatori su una rete di prova isolata, annotando intervallo e traffico di fondo.
+- Valutate separatamente l'[accuratezza con annotazioni](../benchmarks/README.md#eseguire-il-replay). Tutti i replay che inviano foto a server esterni richiedono la relativa autorizzazione. Cronometrate a parte la conferma v1 e la lettura dall'altro dispositivo.
+
+## 4. Dal progetto di stanza al 3D
+
+1. **Invia all'Edge** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
+2. Verificate le quote in **Stanza**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
+3. Selezionate prima l'arredo, poi trascinatelo oppure usate **Misure**. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
+4. Provate **Vista 3D**. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
+5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Assembla in 2D** selezionate la prima stanza e le due porte comuni. Controllate area, collegamenti e orientamento. Salvate il layout. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
+
+## 5. Provare le interruzioni su una rete dedicata
+
+- **Edge irraggiungibile**. Con una bozza di prova completa spegnete solo il servizio Edge. Controllate che dopo l'errore restino gli otto scatti anche alla riapertura. Ripristinate il servizio e ritentate sulla stessa bozza.
+- **WAN assente con LAN attiva**. Prima della prova fate verificare allo stesso processo Edge lo stesso utente e lo stesso edificio con una richiesta online. Il token deve restare valido e verificabile e la verifica di appartenenza deve risalire a meno di un'ora. Mantenete il processo attivo. Interrompete solo l'accesso a Internet della rete di prova, evitando il passaggio ai dati mobili. Inviate un'altra bozza. Con accesso valido attendete `PENDING_SYNC`, correggete una porta e salvate. Se la verifica fallisce, conservate il codice di errore e riprovate online.
+- **Rientro**. Ripristinate la WAN, attendete il worker, scegliete **Aggiorna stato**. Verificate singola proposta in Cloud, correzione locale intatta e successiva conferma da parte dell'autore. Annotate ritardo, eventuali retry ed esito.
+
+## 6. Orale e piano di riserva
+
+Mostrate prima acquisizione e offloading, poi una correzione, la pubblicazione, l'aggancio e la lettura dall'altro account. Spiegate i limiti delle misure con il report. Per la riserva usate la [demo Docker](../README.md#local-demo) con stanze sintetiche da 4 × 3 m e area finale 24 m², oppure una registrazione dichiarata come tale. Prima dell'appello verificate accesso del docente, [form di autovalutazione e badge](classroom/self-assessment-checklist.md).

@@ -29,6 +29,7 @@ fun Lab(ui: Ui, model: RoomModel) {
     val complete = ui.drafts.filter { it.count == FRAME_COUNT }
     var selected by remember { mutableStateOf<Draft?>(null) }
     var repeats by remember { mutableIntStateOf(1) }
+    var network by remember { mutableStateOf(TrialNetwork.UNSPECIFIED) }
     var authorize by remember { mutableStateOf(false) }
     Text("Sorgente", style = MaterialTheme.typography.titleMedium)
     if (ui.demo) {
@@ -42,6 +43,12 @@ fun Lab(ui: Ui, model: RoomModel) {
     if (!ui.demo && complete.isEmpty()) {
         Text("Completa una scansione e apri il laboratorio prima di inviarla all’Edge.")
         return
+    }
+    Text("Rete di prova", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (choice in TrialNetwork.entries) {
+            FilterChip(network == choice, { network = choice }, { Text(choice.label) }, enabled = !ui.busy)
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         for (n in listOf(1, 5)) {
@@ -72,7 +79,7 @@ fun Lab(ui: Ui, model: RoomModel) {
             confirmButton = {
                 Button({
                     authorize = false
-                    model.benchmark(selected, repeats)
+                    model.benchmark(selected, repeats, network)
                 }, enabled = !privatePhotos || consent) { Text("Invia e misura") }
             },
             dismissButton = { TextButton({ authorize = false }) { Text("Annulla") } }

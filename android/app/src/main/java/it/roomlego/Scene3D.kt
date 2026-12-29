@@ -128,9 +128,10 @@ private fun addWall(
         volumes += Volume3D(base, low, high, color, if (hide) outward else null)
     }
 
-    fun solid(a: Double, b: Double, top: Double) {
+    fun solid(a: Double, b: Double, top: Double, sillFrame: Int? = null) {
         block(a, b, 0.0, cut, trim, false)
-        block(a, b, cut, top - cap, wallColor)
+        if (sillFrame != null) block(a, b, cut, cut + cap, sillFrame, false)
+        block(a, b, if (sillFrame != null) cut + cap else cut, top - cap, wallColor)
         block(a, b, top - cap, top, trim)
     }
 
@@ -148,13 +149,12 @@ private fun addWall(
         val low = if (window) sill else 0.0
         val edge = minOf(0.045, (b - a) * 0.12, (lintel - low) * 0.08)
         if (window) {
-            solid(a, b, sill)
+            solid(a, b, sill, frame)
             block(a, b, sill, sill + edge, frame)
             block(a + edge, b - edge, sill + edge, lintel - edge, 0xA7D9EB,
                 front = thickness * 0.45, back = thickness * 0.55)
             val mid = (a + b) / 2
             block(mid - edge / 2, mid + edge / 2, sill + edge, lintel - edge, frame)
-            block(a, b, cut, cut + cap, frame, false)
         } else {
             block(a, b, 0.0, cut * 0.12, frame, false)
         }

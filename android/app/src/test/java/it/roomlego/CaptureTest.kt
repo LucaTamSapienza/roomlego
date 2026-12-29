@@ -58,6 +58,8 @@ class CaptureTest {
         val measured = complete.withClosure(7.5)
         val restored = json.fromJson(json.toJson(measured), Draft::class.java)
         assertEquals(7.5, restored.closureDegrees!!, 0.0)
+        assertFalse(restored.partialClosure)
+        assertTrue(complete.withClosure(3.0, resumed = true).partialClosure)
         assertFalse(restored.resumable)
         val metadata = json.fromJson(restored.manifest, Metadata::class.java)
         assertEquals(complete.manifest, json.toJson(metadata))
@@ -72,6 +74,7 @@ class CaptureTest {
         for (count in 1 until FRAME_COUNT) {
             val (draft, local) = draft(count)
             val burst = restore(draft, local)
+            assertTrue(burst.resumed)
             assertEquals(draft.manifest, json.toJson(burst.metadata))
             assertNull(burst.origin)
             val first = Pose(310.0, 2.0, -1.0)

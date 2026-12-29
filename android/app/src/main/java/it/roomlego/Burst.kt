@@ -31,6 +31,7 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
     var origin: Pose? = null
         private set
     val count get() = frames.size
+    val resumed = initial.frames.isNotEmpty()
 
     fun align(pose: Pose) {
         check(count in 1 until FRAME_COUNT && origin == null)
@@ -59,20 +60,32 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
         })
         if (image.exists() || pending.length() == 0L || !pending.renameTo(image)) throw IOException()
         try {
-            val stream = manifest.startWrite()
-            try {
-                stream.write(data.toString().toByteArray())
-                manifest.finishWrite(stream)
-            } catch (error: IOException) {
-                manifest.failWrite(stream)
-                throw error
-            }
+            writeManifest(data)
         } catch (error: IOException) {
             image.delete()
             throw error
         }
         frames.add(frame)
         if (origin == null) origin = pose
+    }
+
+    private fun writeManifest(data: JsonObject) {
+        val stream = manifest.startWrite()
+        try {
+            stream.write(data.toString().toByteArray())
+            manifest.finishWrite(stream)
+        } catch (error: IOException) {
+            manifest.failWrite(stream)
+            throw error
+        }
+    }
+
+    fun saveClosure(degrees: Double) {
+        require(count == FRAME_COUNT && !synthetic)
+        val data = manifest.openRead().use { JsonParser.parseReader(it.reader()).asJsonObject }
+        require(data.get("request_id").asString == id && data.getAsJsonArray("frames").size() == count)
+        data.recordClosure(degrees, resumed)
+        writeManifest(data)
     }
 
     companion object {
@@ -95,13 +108,24 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
 
 val Draft.resumable get() = !synthetic && count in 1 until FRAME_COUNT
 
-// Solo in Room. Il multipart serializza Metadata, che non contiene questa misura.
-fun Draft.withClosure(degrees: Double): Draft {
-    require(!synthetic && count == FRAME_COUNT && degrees in 0.0..180.0)
+// Stored in the two local manifests only. The multipart uses Metadata.
+internal fun JsonObject.recordClosure(degrees: Double, resumed: Boolean) {
+    require(degrees in 0.0..180.0)
+    addProperty("closure_deg", degrees)
+    addProperty("closure_partial", resumed)
+}
+
+fun Draft.withClosure(degrees: Double, resumed: Boolean = false): Draft {
+    require(!synthetic && count == FRAME_COUNT)
     val local = JsonParser.parseString(manifest).asJsonObject
-    local.addProperty("closure_deg", degrees)
+    local.recordClosure(degrees, resumed)
     return copy(manifest = local.toString())
 }
+
+val Draft.partialClosure: Boolean
+    get() = runCatching {
+        JsonParser.parseString(manifest).asJsonObject.get("closure_partial")?.asBoolean
+    }.getOrNull() == true
 
 val Draft.closureDegrees: Double?
     get() = if (synthetic || count != FRAME_COUNT) null else runCatching {

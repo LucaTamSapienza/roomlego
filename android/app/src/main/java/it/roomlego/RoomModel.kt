@@ -349,10 +349,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         require(session.count == FRAME_COUNT && ui.reference != null)
         val message = if (pose == null) "8 foto salvate. Controllo saltato." else {
             val degrees = closureError(requireNotNull(session.origin), pose)
-            val draft = ui.drafts.single { it.requestId == session.id }.withClosure(degrees)
+            val draft = ui.drafts.single { it.requestId == session.id }.withClosure(degrees, session.resumed)
+            withContext(Dispatchers.IO) { session.saveClosure(degrees) }
             storage.retain(draft)
             update(ui.copy(drafts = ui.drafts.map { if (it.requestId == draft.requestId) draft else it }))
-            closureSummary(degrees)
+            closureSummary(degrees, session.resumed)
         }
         finishCapture(message)
     }
@@ -461,7 +462,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(message = "CSV esportato."))
     }
 
-    fun benchmark(draft: Draft?, repeats: Int) = runTask {
+    fun benchmark(draft: Draft?, repeats: Int, network: TrialNetwork) = runTask {
         require(ui.page == Page.LAB && repeats in setOf(1, 5))
         require(ui.servers.vision.isNotBlank()) { "Configura Cloud Vision in Server." }
         require(if (draft == null) ui.demo else draft in ui.drafts && draft.count == FRAME_COUNT)
@@ -475,13 +476,17 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             } else null
             val metadata = fixture?.metadata ?: json.fromJson(draft!!.manifest, Metadata::class.java)
             val pictures = fixture?.directory ?: folder(draft!!)
+            val session = withContext(Dispatchers.IO) {
+                val context = trialSession(metadata, pictures, ui.servers, ui.demo, network)
+                prepareCsv(csv)
+                context
+            }
             update(ui.copy(report = emptyList()))
-            for (repeat in 1..repeats) for (target in Target.entries) {
+            for (repeat in 1..repeats) for (target in trialOrder(repeat)) {
                 update(ui.copy(progress = "${target.label} · prova $repeat/$repeats"))
                 val measurement = withContext(Dispatchers.IO) {
                     val result = runBenchmark(api, ui.servers, token, metadata, pictures, File(temp, "reduced"),
-                        draft?.synthetic ?: true, target, repeat, ::resizeJpeg)
-                    if (!csv.exists()) csv.writeText(Measurement.HEADER + "\n")
+                        draft?.synthetic ?: true, target, repeat, session, ::resizeJpeg)
                     csv.appendText(result.csv() + "\n")
                     result
                 }

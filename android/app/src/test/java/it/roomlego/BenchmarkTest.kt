@@ -33,6 +33,7 @@ class BenchmarkTest {
                         "server_inference_ms":23.3,"server_fusion_ms":0.1,"server_cloud_sync_ms":0}}"""
                     return MockResponse().setBody(reply)
                         .setHeader("X-RoomLego-First-Inference", "0")
+                        .setHeader("X-RoomLego-Auth-Ms", "14.3")
                         .setHeader("X-RoomLego-Backend", "opencv")
                 }
             }
@@ -66,9 +67,45 @@ class BenchmarkTest {
                 assertEquals(23.3, row.inferenceMs!!, 0.0)
                 assertEquals(Measurement.HEADER.split(',').size, row.csv().split(',').size)
                 assertFalse(row.csv().contains("demo-luca"))
-                assertEquals(if (row.target == Target.EDGE) 0L else row.sent!! + row.received!!, row.wanBytes)
+                assertEquals(14.3, row.authMs!!, 0.0)
+                if (row.target == Target.EDGE) assertNull(row.wanBytes)
+                else assertEquals(row.sent!! + row.received!!, row.wanBytes)
             }
         }
+    }
+
+    @Test
+    fun oldCsvIsPreservedWithUnknownSessionFields() {
+        val file = folder.newFile()
+        val row = Measurement("burst", "run", 2, Target.EDGE, true).csv().split(',').take(18).joinToString(",")
+        val original = Measurement.ORIGINAL_HEADER + "\n" + row + "\n"
+        file.writeText(original)
+        repeat(2) { prepareCsv(file) }
+        assertEquals(listOf(Measurement.HEADER, row + ",".repeat(7)), file.readLines())
+        file.writeText("other\nsample")
+        assertThrows(IllegalArgumentException::class.java) { prepareCsv(file) }
+        assertEquals("other\nsample", file.readText())
+    }
+
+    @Test
+    fun sessionBindsOriginalImagesAndPosesAcrossNetworks() {
+        val original = folder.newFolder()
+        for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(128))
+        val prod = Servers("https://edge.example", "https://api.example", "https://vision.run.app")
+        fun trial(data: Metadata, demo: Boolean = false) =
+            trialSession(data, original, prod, demo, TrialNetwork.WIFI)
+        val first = trial(source)
+        val next = trial(source.copy(requestId = "other", roomName = "another"), true)
+        assertNotEquals(first.id, next.id)
+        assertEquals("cloud-run", first.deployment)
+        assertEquals("local", next.deployment)
+        assertEquals(64, first.fingerprint.length)
+        assertEquals(first.fingerprint, next.fingerprint)
+        assertNotEquals(first.fingerprint, trial(source.copy(captureFovDeg = 59.0)).fingerprint)
+        File(original, "f0.jpg").writeBytes(ByteArray(128) { 1 })
+        assertNotEquals(first.fingerprint, trial(source).fingerprint)
+        assertEquals(Target.entries.toSet(), (1..3).map { trialOrder(it).first() }.toSet())
+        for (i in 1..5) assertEquals(Target.entries.toSet(), trialOrder(i).toSet())
     }
 
     @Test

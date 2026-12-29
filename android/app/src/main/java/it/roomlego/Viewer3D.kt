@@ -96,7 +96,7 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, close: () -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Text("Trascina per ruotare e inclinare · Pizzica per zoomare",
                     style = MaterialTheme.typography.bodyMedium)
-                Text("Altezze stimate per pareti, aperture e arredi. Porte in verde, finestre in azzurro.",
+                Text("Altezze convenzionali per pareti, aperture e arredi. Porte in verde, finestre in azzurro.",
                     style = MaterialTheme.typography.bodySmall, color = Color(0xFFB7CFD1))
             }
         }

@@ -265,7 +265,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
         Text("${draft.name} · ${draft.count}/8 foto", fontWeight = FontWeight.Bold)
         if (draft.synthetic) Text("Immagini di test", color = mint)
         draft.closureDegrees?.let {
-            Text(closureSummary(it), color = if (it > 5) palette.error else mint)
+            Text(closureSummary(it, draft.partialClosure), color = if (it > 5) palette.error else mint)
         }
         val received = detail.rooms.any { it.requestId == draft.requestId && it.authorUid == ui.uid }
         if (received) Text("Proposta già presente nelle stanze. Puoi eliminare le foto locali.")

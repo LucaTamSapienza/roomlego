@@ -1,13 +1,61 @@
 package it.roomlego
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
 
 enum class Target(val label: String) {
     EDGE("Edge"), CLOUD_RAW("Cloud · originale"), CLOUD_RESIZED("Cloud · ridotta")
+}
+
+enum class TrialNetwork(val code: String, val label: String) {
+    UNSPECIFIED("", "Altra"), WIFI("wifi", "Wi-Fi"), HOTSPOT("hotspot", "Hotspot")
+}
+
+internal data class TrialSession(
+    val id: String, val deployment: String, val network: TrialNetwork, val fingerprint: String
+)
+
+internal fun trialSession(
+    source: Metadata, folder: File, servers: Servers, demo: Boolean, network: TrialNetwork
+): TrialSession {
+    // Hash only the immutable input, once per series and outside the timings.
+    val digest = MessageDigest.getInstance("SHA-256")
+    val poses = source.copy(requestId = "", buildingId = "", roomName = "")
+    digest.update(json.toJson(poses).toByteArray())
+    val buffer = ByteArray(65536)
+    for (frame in source.frames) {
+        require(frame.filename == "f${frame.index}.jpg")
+        val file = File(folder, frame.filename)
+        digest.update("${file.length()}:".toByteArray())
+        file.inputStream().use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+    }
+    val vision = servers.vision.toHttpUrlOrNull()
+    val deployment = when {
+        demo -> "local"
+        vision?.isHttps == true && vision.host.endsWith(".run.app") -> "cloud-run"
+        else -> "unknown"
+    }
+    return TrialSession(UUID.randomUUID().toString(), deployment, network,
+        digest.digest().joinToString("") { "%02x".format(it) })
+}
+
+internal fun trialOrder(repeat: Int): List<Target> {
+    val targets = Target.entries
+    return targets.indices.map { targets[(repeat - 1 + it) % targets.size] }
 }
 
 private fun elapsed(start: Long) = (System.nanoTime() - start) / 1_000_000.0
@@ -42,21 +90,54 @@ data class Measurement(
     val fusionMs: Double? = null,
     val syncMs: Double? = null,
     val totalMs: Double? = null,
-    val status: String = ""
+    val status: String = "",
+    val sessionId: String = "",
+    val capturedAtUtc: String = "",
+    val appVersion: String = "",
+    val deployment: String = "",
+    val network: String = "",
+    val authMs: Double? = null,
+    val captureSha256: String = ""
 ) {
-    val wanBytes get() = if (status != "200") null else if (target == Target.EDGE) 0L else sent!! + received!!
+    val wanBytes get() = if (status != "200" || target == Target.EDGE) null else sent!! + received!!
 
     fun csv() = listOf(burstId, runId, repeat, target.name.lowercase(), synthetic,
         resizeMs, writeMs, sent, received, wanBytes, firstInference, backend,
-        decodeMs, inferenceMs, fusionMs, syncMs, totalMs, status).joinToString(",") { it?.toString().orEmpty() }
+        decodeMs, inferenceMs, fusionMs, syncMs, totalMs, status, sessionId, capturedAtUtc, appVersion,
+        deployment, network, authMs, captureSha256).joinToString(",") { it?.toString().orEmpty() }
 
     companion object {
-        const val HEADER = "burst_id,run_id,repeat,target,synthetic,resize_ms,body_write_ms,sent_bytes," +
+        internal const val ORIGINAL_HEADER = "burst_id,run_id,repeat,target,synthetic,resize_ms,body_write_ms,sent_bytes," +
             "received_bytes,wan_body_bytes,first_inference,backend,decode_ms,inference_ms,fusion_ms,sync_ms,total_ms,status"
+        const val HEADER = ORIGINAL_HEADER +
+            ",session_id,captured_at_utc,app_version,deployment,network,auth_ms,capture_sha256"
     }
 }
 
-fun runBenchmark(
+internal fun prepareCsv(csv: File) {
+    val header = if (csv.isFile) csv.bufferedReader().use { it.readLine() } else null
+    if (header == Measurement.HEADER) return
+    require(header == Measurement.ORIGINAL_HEADER || csv.length() == 0L) {
+        "Formato delle misure sconosciuto. Esporta il CSV esistente."
+    }
+    val temp = File.createTempFile("measurements-", ".tmp", csv.parentFile)
+    try {
+        temp.bufferedWriter().use { writer ->
+            writer.appendLine(Measurement.HEADER)
+            if (header != null) {
+                val missing = ",".repeat(Measurement.HEADER.count { it == ',' } - header.count { it == ',' })
+                csv.useLines { lines ->
+                    lines.drop(1).filter { it.isNotBlank() }.forEach { writer.appendLine(it + missing) }
+                }
+            }
+        }
+        Files.move(temp.toPath(), csv.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        temp.delete()
+    }
+}
+
+internal fun runBenchmark(
     api: Api,
     servers: Servers,
     token: String,
@@ -66,11 +147,15 @@ fun runBenchmark(
     synthetic: Boolean,
     target: Target,
     repeat: Int,
+    session: TrialSession? = null,
     resize: (File, File) -> Unit
 ): Measurement {
     val runId = UUID.randomUUID().toString()
+    val original = Measurement(source.requestId, runId, repeat, target, synthetic,
+        sessionId = session?.id.orEmpty(), capturedAtUtc = Instant.now().toString(),
+        appVersion = BuildConfig.VERSION_NAME, deployment = session?.deployment.orEmpty(),
+        network = session?.network?.code.orEmpty(), captureSha256 = session?.fingerprint.orEmpty())
     val start = System.nanoTime()
-    val original = Measurement(source.requestId, runId, repeat, target, synthetic)
     var result = original
     var body: TimedBody? = null
     try {
@@ -103,6 +188,7 @@ fun runBenchmark(
                 val backend = reply.header("X-RoomLego-Backend")
                 require(first in listOf("0", "1") && backend in listOf("opencv", "yolo"))
                 result = result.copy(firstInference = first, backend = backend,
+                    authMs = reply.header("X-RoomLego-Auth-Ms")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 },
                     decodeMs = telemetry["server_decode_ms"].asDouble,
                     inferenceMs = telemetry["server_inference_ms"].asDouble,
                     fusionMs = telemetry["server_fusion_ms"].asDouble,

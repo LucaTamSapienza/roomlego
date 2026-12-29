@@ -8,7 +8,7 @@ The local demo runs all services on one PC with demo identities and SQLite. The 
 
 ## Verified on 29 December 2026
 
-After USB recovery, the first real room capture reached YOLO on the Mac with eight images. The proposal included repeated furniture suggestions. Android 0.4 remains installed on the Huawei to preserve the editor. Version 0.5 adds optional duplicate review and undo. On 29 December 2026, the 0.5 debug and release builds with Firebase each passed 35 JVM tests. Lint reported 0 errors and 20 warnings per variant. On the Mac, all 22 Vision tests passed with YOLO and Depth weights loaded. No tests were skipped.
+After USB recovery, the first real room capture reached YOLO on the Mac with eight images. The proposal included repeated furniture suggestions. Version 0.5 adds optional duplicate review and undo. On 29 December 2026, the 0.5 debug and release builds with Firebase each passed 35 JVM tests. Lint reported 0 errors and 20 warnings per variant. On the Mac, all 22 Vision tests passed with YOLO and Depth weights loaded. No tests were skipped.
 
 Terraform deployed the API and YOLO Vision for `linux/amd64` on Cloud Run in Milan (`europe-west8`). Each service scales from zero to two instances. Firebase Auth uses email and password. Firestore enforces the deployed access rules.
 
@@ -18,7 +18,9 @@ A second Mac test ran native YOLO Vision in FastAPI TestClient with two temporar
 
 On the Android 15 emulator, two temporary Firebase users signed in and read a temporary building. A simulated event triggered the Firestore listener and an Android notification. An ADB disconnect left the draft intact. On retry, the app sent eight synthetic JPEGs over HTTPS via ADB reverse to YOLO on the Mac. The Edge synced a 790-byte JSON payload through Cloud Run to Firestore. One user confirmed the room in the app and the other read it back. The temporary data and accounts were removed.
 
-The team’s two accounts and shared building are ready. Each member still needs to set a first password using **Imposta o recupera password**. The [Android guide](android/README.md) covers activation and the USB update before testing 0.5 on the Huawei. The real WAN outage test and controlled benchmarks with measured rooms remain pending.
+On 29 December 2026, we installed and launched Android 0.5 (build 5) on the Huawei ANE-LX1 running Android 9. The upgrade from 0.4 preserved the local room. After the standard transfer stopped, we capped the transfer at 3.8 MB/s and verified the APK’s SHA-256 checksum before running `pm install -r`. **Verifica connessione** showed Edge online, Cloud online and Vision online.
+
+The sign-in page, both team accounts and the shared building are ready. Each member still needs to set a first password using **Imposta o recupera password**. The [Android guide](android/README.md) covers activation and the USB update. Sign-in with the team accounts and notifications on the physical phone still need testing. The real WAN outage test and controlled benchmarks with measured rooms remain pending.
 
 ## Local demo
 

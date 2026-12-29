@@ -28,7 +28,9 @@ The script uses Compose project `roomlego` with the benchmark profile. It select
 | Building API | 8080 | 18880 | 8080 |
 | Vision benchmark | 8001 | 18801 | 8000 |
 
-After a USB interruption, reconnect and authorize the device, then run `./scripts/demo-macos.sh reconnect`. This restores just the three reverse mappings. Use `./scripts/demo-macos.sh stop` to stop the services and retain their SQLite volumes. For manual Compose, alternate host ports or LAN access, see the [Compose guide](edge-cloud/README.md).
+For automatic USB recovery, run `./scripts/demo-macos.sh watch` once per session in a separate terminal after `start`, with exactly one authorized phone connected by USB. Leave it running while you unplug the phone and capture the room. When you plug the same phone back in, the script checks the three ADB reverse mappings every second and restores any missing ones. Approve USB debugging if prompted. Existing mappings take precedence, so a port occupied by another app stays with that app. Press Ctrl+C to end monitoring.
+
+For manual recovery, reconnect and authorize the phone, then run `./scripts/demo-macos.sh reconnect`. Use `./scripts/demo-macos.sh stop` to stop the services and retain their SQLite volumes. For manual Compose, alternate host ports or LAN access, see the [Compose guide](edge-cloud/README.md).
 
 1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Prova con 8 immagini di test**. Use 4 × 3 m and tap **Invia all’Edge**.
 2. In the editor, remove unwanted detections and select **W2 · Destra** for a centered 0.9 m door. Tap **Conferma e pubblica v1**.

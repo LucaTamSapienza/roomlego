@@ -22,6 +22,25 @@ require(debugEndpoints.all { it == null } || debugEndpoints.all { !it.isNullOrBl
     "Specifica insieme roomlegoApiUrl, roomlegoVisionUrl e roomlegoEdgeCert."
 }
 
+fun isPrivateIpv4(host: String): Boolean {
+    val octet = Regex("0|[1-9][0-9]{0,2}")
+    val parts = host.split('.')
+    if (parts.size != 4 || parts.any { !octet.matches(it) || it.toInt() > 255 }) return false
+    val first = parts[0].toInt()
+    val second = parts[1].toInt()
+    return first == 10 || (first == 172 && second in 16..31) || (first == 192 && second == 168)
+}
+
+val wifiHost = providers.gradleProperty("roomlegoWifiHost").orNull
+val wifiCert = providers.gradleProperty("roomlegoWifiCert").orNull
+require((wifiHost == null && wifiCert == null) ||
+    (edgeCert != null && wifiHost != null && !wifiCert.isNullOrBlank())) {
+    "Specifica roomlegoWifiHost e roomlegoWifiCert insieme alle tre proprietà debug."
+}
+require(wifiHost == null || isPrivateIpv4(wifiHost)) {
+    "roomlegoWifiHost deve essere un indirizzo IPv4 privato RFC 1918."
+}
+
 fun httpsOrigin(value: String): String {
     val url = runCatching { URI(value.trim()) }.getOrNull()
     require(url != null && url.scheme == "https" && url.host != null &&
@@ -38,35 +57,47 @@ abstract class DebugNetworkResources : DefaultTask() {
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val certificate: RegularFileProperty
 
+    @get:Input
+    @get:Optional
+    abstract val wifiAddress: Property<String>
+
+    @get:InputFile
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val wifiCertificate: RegularFileProperty
+
     @get:OutputDirectory
     abstract val resources: DirectoryProperty
 
+    private fun domainConfig(host: String, source: RegularFileProperty, name: String, property: String): String {
+        val raw = resources.get().asFile.resolve("raw/$name.crt")
+        if (!source.isPresent) {
+            Files.deleteIfExists(raw.toPath())
+            return ""
+        }
+        val pem = source.get().asFile.readText().trim()
+        require(Regex("-----BEGIN CERTIFICATE-----\\s+[A-Za-z0-9+/=\\s]+-----END CERTIFICATE-----").matches(pem)) {
+            "$property deve contenere un solo certificato pubblico PEM."
+        }
+        val cert = CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream())
+        raw.parentFile.mkdirs()
+        raw.writeBytes(cert.encoded)
+        return """
+            <domain-config>
+                <domain includeSubdomains="false">$host</domain>
+                <trust-anchors>
+                    <certificates src="@raw/$name" />
+                </trust-anchors>
+            </domain-config>
+        """
+    }
+
     @TaskAction
     fun generate() {
-        val root = resources.get().asFile
-        val xml = root.resolve("xml/roomlego_network_security.xml")
-        val raw = root.resolve("raw/roomlego_edge.crt")
+        val xml = resources.get().asFile.resolve("xml/roomlego_network_security.xml")
         xml.parentFile.mkdirs()
-        val loopback = if (certificate.isPresent) {
-            val pem = certificate.get().asFile.readText().trim()
-            require(Regex("-----BEGIN CERTIFICATE-----\\s+[A-Za-z0-9+/=\\s]+-----END CERTIFICATE-----").matches(pem)) {
-                "roomlegoEdgeCert deve contenere un solo certificato pubblico PEM."
-            }
-            val cert = CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream())
-            raw.parentFile.mkdirs()
-            raw.writeBytes(cert.encoded)
-            """
-                <domain-config>
-                    <domain includeSubdomains="false">127.0.0.1</domain>
-                    <trust-anchors>
-                        <certificates src="@raw/roomlego_edge" />
-                    </trust-anchors>
-                </domain-config>
-            """
-        } else {
-            Files.deleteIfExists(raw.toPath())
-            ""
-        }
+        val loopback = domainConfig("127.0.0.1", certificate, "roomlego_edge", "roomlegoEdgeCert")
+        val wifi = domainConfig(wifiAddress.orNull.orEmpty(), wifiCertificate, "roomlego_edge_wifi", "roomlegoWifiCert")
         xml.writeText("""
             <network-security-config>
                 <base-config cleartextTrafficPermitted="true">
@@ -75,6 +106,7 @@ abstract class DebugNetworkResources : DefaultTask() {
                     </trust-anchors>
                 </base-config>
                 $loopback
+                $wifi
             </network-security-config>
         """.trimIndent())
     }
@@ -98,7 +130,8 @@ android {
     buildTypes {
         debug {
             if (edgeCert != null) {
-                buildConfigField("String", "FIREBASE_EDGE", "\"https://127.0.0.1:18443\"")
+                val host = wifiHost ?: "127.0.0.1"
+                buildConfigField("String", "FIREBASE_EDGE", "\"https://$host:18443\"")
                 buildConfigField("String", "FIREBASE_API", "\"${httpsOrigin(apiUrl!!)}\"")
                 buildConfigField("String", "FIREBASE_VISION", "\"${httpsOrigin(visionUrl!!)}\"")
             }
@@ -120,6 +153,10 @@ androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         val generate = tasks.register<DebugNetworkResources>("generateDebugNetworkResources") {
             if (edgeCert != null) certificate.set(rootProject.file(edgeCert))
+            if (wifiHost != null && wifiCert != null) {
+                wifiAddress.set(wifiHost)
+                wifiCertificate.set(rootProject.file(wifiCert))
+            }
         }
         variant.sources.res?.addGeneratedSourceDirectory(generate, DebugNetworkResources::resources)
     }

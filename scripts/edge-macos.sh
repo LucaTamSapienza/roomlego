@@ -66,6 +66,27 @@ if [[ ${1:-} == watch-usb ]]; then
     exit 0
 fi
 
+valid_wifi_host() {
+    local octet='(0|[1-9][0-9]{0,2})'
+    local pattern="^$octet\\.$octet\\.$octet\\.$octet$"
+    [[ $1 =~ $pattern ]] || return 1
+    local first=${BASH_REMATCH[1]} second=${BASH_REMATCH[2]}
+    (( second <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255 &&
+        (first == 10 || (first == 172 && second >= 16 && second <= 31) ||
+        (first == 192 && second == 168)) ))
+}
+
+host=127.0.0.1
+suffix=""
+if [[ -n ${ROOMLEGO_WIFI_HOST:-} ]]; then
+    if ! valid_wifi_host "$ROOMLEGO_WIFI_HOST"; then
+        echo "ROOMLEGO_WIFI_HOST deve essere un indirizzo IPv4 privato RFC 1918." >&2
+        exit 1
+    fi
+    host=$ROOMLEGO_WIFI_HOST
+    suffix=-wifi
+fi
+
 : "${ROOMLEGO_TF_DIR:?Indica la directory Terraform configurata}"
 : "${FIREBASE_PROJECT_ID:?Indica il progetto Firebase}"
 if [[ ! $FIREBASE_PROJECT_ID =~ ^[a-z][a-z0-9-]*$ ]]; then
@@ -85,7 +106,7 @@ cd "$(dirname "$0")/../edge-cloud/vision"
 unset ROOMLEGO_DEMO GOOGLE_APPLICATION_CREDENTIALS
 export FIREBASE_PROJECT_ID DEPLOY_MODE=edge VISION_BACKEND=yolo ROOMLEGO_BENCHMARK=1
 export CLOUD_API_URL="$api_url" EDGE_SERVICE_ACCOUNT="$service_account"
-export OUTBOX_PATH="$edge_dir/outbox.db"
+export OUTBOX_PATH="$edge_dir/outbox$suffix.db"
 exec .venv-yolo/bin/python -m uvicorn app:app \
-    --host 127.0.0.1 --port 18443 --workers 1 --no-access-log \
-    --ssl-certfile "$edge_dir/edge.crt" --ssl-keyfile "$edge_dir/edge.key"
+    --host "$host" --port 18443 --workers 1 --no-access-log \
+    --ssl-certfile "$edge_dir/edge$suffix.crt" --ssl-keyfile "$edge_dir/edge$suffix.key"

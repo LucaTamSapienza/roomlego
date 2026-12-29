@@ -20,7 +20,11 @@ On the Android 15 emulator, two temporary Firebase users signed in and read a te
 
 On 29 December 2026, we installed and launched Android 0.5 (build 5) on the Huawei ANE-LX1 running Android 9. The upgrade from 0.4 preserved the local room. After the standard transfer stopped, we capped the transfer at 3.8 MB/s and verified the APK’s SHA-256 checksum before running `pm install -r`. **Verifica connessione** showed Edge online, Cloud online and Vision online.
 
-The sign-in page, both team accounts and the shared building are ready. Each member still needs to set a first password using **Imposta o recupera password**. The [Android guide](android/README.md) covers activation and the USB update. Sign-in with the team accounts and notifications on the physical phone still need testing. The real WAN outage test and controlled benchmarks with measured rooms remain pending.
+After verifying the APK’s SHA-256 checksum, we installed and launched Android 0.6 (build 6) on the Huawei over ADB Wi-Fi with USB disconnected. The user was still signed in after the update and the shared building was visible. An independent HTTPS check on the phone returned HTTP 200 from all three `/health` endpoints. It used the APK’s public certificate only for the LAN Edge running YOLO on the Mac.
+
+On the Android 15 emulator, **Server** showed all three services online with Edge reached directly at its private IP, without ADB reverse. At 360 dp, Gboard moved focus from email to password. The 0.6 app uploaded eight synthetic JPEGs directly to the Mac over HTTPS without ADB reverse. Edge synced a 789-byte JSON payload to Firestore. One user confirmed the room in the app and the second user read it back. We removed the test building and accounts. The 0.6 debug and release builds each passed 35 JVM tests. Lint reported 0 errors and 20 warnings per variant.
+
+Notifications on the Huawei, the WAN outage test and controlled benchmarks with measured rooms remain pending. See the [Android Wi-Fi guide](android/README.md#edge-via-wi-fi-senza-cavo-debug).
 
 ## Local demo
 

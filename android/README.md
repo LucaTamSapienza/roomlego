@@ -129,10 +129,69 @@ watcher con Ctrl+C e riavvialo con il nuovo telefono come unico dispositivo USB.
 In **Server** ogni indirizzo
 Firebase già salvato ha precedenza sul relativo valore di build. Puoi modificarli
 e usare **Verifica connessione**. La build debug accetta per `127.0.0.1` solo
-il certificato pubblico incluso nell’APK e usa le CA di sistema per gli altri
-host. Se rinnovi il certificato, ricompila l’APK. La demo conserva HTTP e
+il certificato pubblico incluso nell’APK. Con l’opzione Wi-Fi usa un secondo
+certificato per il solo IP configurato. Per gli altri host usa le CA di sistema.
+Se rinnovi un certificato, ricompila l’APK. La demo conserva HTTP e
 le proprie preferenze. Senza le tre proprietà, configura gli indirizzi Firebase
 manualmente. La release usa HTTPS con CA di sistema e indirizzi iniziali vuoti.
+
+### Edge via Wi-Fi senza cavo (debug)
+
+Collega Mac e telefono alla stessa LAN fidata. Imposta in entrambi i terminali
+`ROOMLEGO_WIFI_HOST` sull’IPv4 privato del Mac, senza porta. Usa le variabili
+della sezione **Edge nativo** e conserva la coppia di certificato e chiave
+per USB. Dalla radice del repository, crea la coppia Wi-Fi con SAN IP e avvia Edge.
+
+```sh
+export ROOMLEGO_WIFI_HOST='192.168.1.42' # sostituisci con l’IP del Mac
+(
+  umask 077
+  cd "$EDGE_DIR" || exit 1
+  test ! -e edge-wifi.crt && test ! -e edge-wifi.key || exit 1
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+    -keyout edge-wifi.key -out edge-wifi.crt -subj "/CN=$ROOMLEGO_WIFI_HOST" \
+    -addext "subjectAltName=IP:$ROOMLEGO_WIFI_HOST"
+) && ./scripts/edge-macos.sh
+```
+
+Edge ascolta solo su quell’IP alla porta 18443 e usa `outbox-wifi.db`.
+Da `android/`, con lo stesso IP e le variabili della build debug, esegui
+
+```sh
+./gradlew assembleDebug \
+  -ProomlegoApiUrl="$API_URL" \
+  -ProomlegoVisionUrl="$VISION_URL" \
+  -ProomlegoEdgeCert="$EDGE_DIR/edge.crt" \
+  -ProomlegoWifiHost="$ROOMLEGO_WIFI_HOST" \
+  -ProomlegoWifiCert="$EDGE_DIR/edge-wifi.crt"
+```
+
+L’APK usa `https://IP:18443` come indirizzo Edge iniziale per Firebase.
+Se hai già salvato un indirizzo, aggiornalo in **Server** e scegli
+**Verifica connessione**. Per tornare a USB, avvia Edge senza
+`ROOMLEGO_WIFI_HOST` e seleziona `https://127.0.0.1:18443` in **Server**.
+
+Se l’IP cambia, ferma Edge, sposta i due file `edge-wifi.crt` e `edge-wifi.key`
+fuori dalla directory e ripeti la procedura con il nuovo IP. Installa l’APK
+aggiornato e modifica l’indirizzo salvato in **Server**.
+
+#### Manutenzione facoltativa con ADB su Android 9
+
+RoomLego comunica direttamente con Edge via HTTPS senza ADB. Per installare
+aggiornamenti o fare debug via Wi-Fi, usa ADB classico solo su una rete fidata
+perché il traffico ADB è in chiaro. Collega inizialmente il telefono via USB,
+autorizza il debug e imposta `PHONE_IP` sull’IPv4 noto del telefono.
+
+```sh
+adb -d tcpip 5555
+# Scollega il cavo
+adb connect "$PHONE_IP:5555"
+adb -s "$PHONE_IP:5555" get-state
+```
+
+Al termine, esegui `adb -s "$PHONE_IP:5555" usb` per interrompere l’ascolto
+via Wi-Fi e tornare alla modalità USB. Dopo un riavvio può servire di nuovo
+il cavo per il debug. [Guida Android ad ADB wireless fino ad Android 10](https://developer.android.com/tools/adb#wireless-adb-android-10).
 
 ### Collaudo senza foto private
 

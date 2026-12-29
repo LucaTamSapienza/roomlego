@@ -95,6 +95,20 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
 
 val Draft.resumable get() = !synthetic && count in 1 until FRAME_COUNT
 
+// Solo in Room. Il multipart serializza Metadata, che non contiene questa misura.
+fun Draft.withClosure(degrees: Double): Draft {
+    require(!synthetic && count == FRAME_COUNT && degrees in 0.0..180.0)
+    val local = JsonParser.parseString(manifest).asJsonObject
+    local.addProperty("closure_deg", degrees)
+    return copy(manifest = local.toString())
+}
+
+val Draft.closureDegrees: Double?
+    get() = if (synthetic || count != FRAME_COUNT) null else runCatching {
+        JsonParser.parseString(manifest).asJsonObject.get("closure_deg")?.asDouble
+            ?.takeIf { it in 0.0..180.0 }
+    }.getOrNull()
+
 private fun validateDraft(
     draft: Draft, scope: String, buildingId: String, local: JsonObject, directory: File
 ): Metadata {

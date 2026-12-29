@@ -1,4 +1,4 @@
-# RoomLego · Android 0.7 (build 7)
+# RoomLego · Android 0.8 (build 8)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,7 +26,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.6 --to-version 0.7 --timeout 3600
+  --model ANE-LX1 --from-version 0.7 --to-version 0.8 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -222,9 +222,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    L’app genera otto JPEG etichettati con angoli da 0° a 315° ogni 45° e
    dimensioni predefinite 4 × 3 m se lasci i campi vuoti. Il nome inizia con
    `TEST ·`. La posa sintetica è deterministica e ogni acquisizione ha un nuovo UUID.
-3. Tocca **Invia all’Edge** sulla bozza. Questo gesto avvia l’upload per entrambe
-   le modalità di acquisizione. Se l’Edge è offline, riapri la bozza e ritenta
-   con lo stesso UUID. Se la proposta è in attesa del Cloud, salva le modifiche
+3. Tocca **Invia all’Edge** sulla bozza. In caso di errore di rete o HTTP 503,
+   l’app conserva gli otto JPEG. Attendi, verifica la connessione e aggiorna
+   l’edificio. Se la proposta è già presente, puoi eliminare le foto locali.
+   Altrimenti tocca di nuovo **Invia all’Edge** per ritentare con lo stesso UUID.
+   Se l’Edge ha risposto con una proposta in attesa del Cloud, salva le modifiche
    locali e usa **Aggiorna e sincronizza** nell’edificio quando torna la rete.
 4. Nell’editor verifica le quote. Scegli **W2 · Destra** per aggiungere una porta centrale da 90 cm.
    Per ripulire le vecchie proposte sintetiche usa **Rimuovi tutte le aperture**. Tocca **Conferma e pubblica v1**. Solo l’autore può pubblicare.
@@ -246,6 +248,12 @@ pubblicazione concorrente precede la conferma, il confronto con la bozza resta
 accessibile dalla stanza pubblicata.
 
 ## Editor 2D e arredi
+
+All’apertura della proposta l’autore vede il numero di aperture e arredi.
+Quando disponibili, il riepilogo mostra i byte dell’intero multipart verso
+l’Edge, la dimensione del JSON destinato al Cloud e i tempi di decodifica,
+inferenza, fusione e tentativo di sincronizzazione. Quest’ultimo misura il
+tentativo durante la richiesta, anche se la consegna avviene più tardi.
 
 L’autore può correggere una proposta prima della pubblicazione. Le stanze confermate
 e le proposte degli altri utenti sono in sola lettura. **Aggiungi finestra** inserisce
@@ -336,8 +344,21 @@ la prima inferenza del processo, separatamente dalla latenza di avvio.
    può dare un valore basso anche con il telefono fermo. Se la foto è mossa,
    scegli **Ripeti**. Con **Usa comunque** salvi la foto con la posa dello scatto.
    Il campo visivo orizzontale è stimato da sensore, focale e ritaglio, con fallback a 60°.
-5. Dopo l’ottavo scatto trovi la bozza nell’edificio. Tocca **Invia all’Edge**
-   per avviare l’upload.
+5. L’app salva la bozza completa prima del controllo di chiusura. Ruota ancora
+   verso destra fino a ritrovare la prima inquadratura. Confronta la prima foto
+   con la diretta e, quando coincidono, scegli **Misura lo scarto**. Il controllo
+   usa la posa del sensore senza scattare una nona foto. **Salta il controllo**
+   o **Indietro** conserva la bozza. Tocca **Invia all’Edge** nell’edificio per
+   avviare l’upload.
+
+Lo scarto di chiusura è la distanza angolare minima dalla direzione iniziale
+e può includere un errore di riallineamento manuale. L’app segnala valori
+superiori a 5° e lascia all’utente la scelta di ripetere l’acquisizione.
+Dopo una ripresa, il riferimento è la posa scelta con **Allinea e continua**.
+La misura resta nella bozza Room fino all’invio o all’eliminazione, anche
+dopo la chiusura dell’app. Il multipart e il file `metadata.json` mantengono
+gli otto scatti originali. Se chiudi l’app prima della misura, ritrovi la bozza
+completa pronta per l’invio.
 
 Per continuare una scansione interrotta, apri lo stesso edificio con lo stesso
 account, modalità e URL Cloud. In **Bozze locali** scegli **Riprendi** su una
@@ -373,10 +394,22 @@ Firebase dell’utente autenticato. Gli indirizzi si modificano in **Server** se
   `PUT /v1/buildings/{b}/layout` invia il layout con `base_layout_version`.
 
 Con Firebase configurato, l’app osserva in sola lettura `buildings/{b}` e
-`buildings/{b}/rooms` mentre l’edificio è aperto. Una nuova versione del layout
-o una stanza aggiornata da un altro membro segnala la disponibilità di dati.
-**Attiva notifiche** abilita anche la notifica locale, con permesso Android
-13+. Usa **Aggiorna e sincronizza** per acquisire i dati tramite API.
+`buildings/{b}/rooms` mentre l’edificio è aperto. I dati confermati dal server
+segnalano nuove versioni del layout e nuove stanze o versioni degli altri membri.
+Per l’autore, anche la prima lettura dal server può segnalare che una proposta
+locale `PENDING_SYNC` è arrivata nel Cloud. Il confronto usa edificio, autore,
+ID della stanza e ID della richiesta. **Attiva notifiche** abilita anche la
+notifica locale, con permesso Android 13+.
+
+Per verificare il flusso offline in demo, lascia l’Edge raggiungibile e ferma
+l’API prima dell’invio. Salva le correzioni dell’autore, chiudi e riapri l’app
+e verifica la proposta in attesa. Riavvia l’API e attendi il retry dell’Edge.
+Con Firebase, per la stessa prova occorre una verifica dei membri già riuscita
+e ancora valida sull’Edge prima di interrompere il collegamento verso il Cloud.
+Alla riconnessione, salva eventuali modifiche aperte e scegli **Aggiorna e
+sincronizza** nell’edificio. L’app rilegge l’API e conserva le correzioni
+locali. Verifica che la proposta compaia una sola volta e che l’autore possa
+pubblicarla. Dal secondo account aggiorna l’edificio e verifica la sola lettura.
 
 Le pareti W1–W4 seguono il perimetro in senso orario dall’alto. L’offset è il
 centro dell’apertura misurato dall’inizio della parete. Lo snap allinea i centri

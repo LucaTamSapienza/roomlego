@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
                 CaptureScreen(session, preview, pose, sensorReady, capture != null,
                     busy || ui.busy, error, ::bindCamera, ::shoot, ui.reference, ui.review,
-                    ::align, model::repeatShot, model::accept)
+                    ::align, model::repeatShot, model::accept, ::measureClosure, { model.closeTurn(null) })
             }
         }
     }
@@ -137,6 +137,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 error = "Fotocamera posteriore indisponibile. Riprova."
             }
         }, callbacks)
+    }
+
+    private fun measureClosure() {
+        val current = currentPose()
+        if (preview.previewStreamState.value != PreviewView.StreamState.STREAMING || current == null) {
+            error = "Attendi la diretta e tieni il telefono verticale, oppure salta il controllo."
+            return
+        }
+        error = null
+        model.closeTurn(current)
     }
 
     private fun align() {

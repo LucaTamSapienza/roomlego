@@ -72,16 +72,29 @@ fun Detail.canonical(building: Building) = copy(
 
 // L'Edge gestisce il retry dopo la ricevuta. Le correzioni dell'autore
 // restano locali fino alla conferma o all'arrivo di una versione pubblicata.
-fun Detail.merge(local: Detail?): Detail {
-    var merged = copy(localEdits = local?.localEdits)
-    for (saved in local?.rooms.orEmpty()) {
+fun Floorplan.sameRoom(other: Floorplan) = requestId == other.requestId &&
+    roomId == other.roomId && buildingId == other.buildingId && authorUid == other.authorUid
+
+fun Detail.merge(local: Detail?, uid: String? = null): Detail {
+    if (local == null || local.buildingId != buildingId) return this
+    var merged = copy(localEdits = local.localEdits?.filter {
+        it.buildingId == buildingId && (uid == null || it.authorUid == uid)
+    })
+    for (saved in local.rooms) {
+        if (saved.buildingId != buildingId || (uid != null && saved.authorUid != uid)) continue
         val remote = rooms.find { it.requestId == saved.requestId }
+        require(remote == null || remote.sameRoom(saved)) {
+            "Identità della stanza incoerente. Dati locali conservati."
+        }
         if (remote == null && !saved.confirmed &&
             (saved.syncStatus == "PENDING_SYNC" || saved.openings.any { it.confirmed } ||
-                local?.localEdits.orEmpty().any { it.requestId == saved.requestId })) {
+                local.localEdits.orEmpty().any { it.sameRoom(saved) })) {
             merged = merged.withRoom(saved)
         } else if (remote != null && !remote.confirmed && !saved.confirmed) {
-            merged = merged.withRoom(saved.copy(syncStatus = remote.syncStatus))
+            val synced = saved.copy(syncStatus = remote.syncStatus)
+            merged = if (local.localEdits.orEmpty().any { it.sameRoom(saved) }) {
+                merged.withEdit(synced)
+            } else merged.withRoom(synced)
         }
     }
     return merged

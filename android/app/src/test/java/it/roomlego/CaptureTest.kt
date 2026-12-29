@@ -52,6 +52,22 @@ class CaptureTest {
     }
 
     @Test
+    fun closureSurvivesDraftReloadAndStaysOutsideMetadata() {
+        val (complete, _) = draft(FRAME_COUNT)
+        assertNull(complete.closureDegrees)
+        val measured = complete.withClosure(7.5)
+        val restored = json.fromJson(json.toJson(measured), Draft::class.java)
+        assertEquals(7.5, restored.closureDegrees!!, 0.0)
+        assertFalse(restored.resumable)
+        val metadata = json.fromJson(restored.manifest, Metadata::class.java)
+        assertEquals(complete.manifest, json.toJson(metadata))
+        assertEquals(8, metadata.frames.size)
+        assertFalse(File(directory, "f8.jpg").exists())
+        assertThrows(IllegalArgumentException::class.java) { draft(7).first.withClosure(7.5) }
+        assertThrows(IllegalArgumentException::class.java) { complete.copy(synthetic = true).withClosure(7.5) }
+    }
+
+    @Test
     fun partialDraftsKeepMetadataAndOnlyAlignOnce() {
         for (count in 1 until FRAME_COUNT) {
             val (draft, local) = draft(count)

@@ -25,6 +25,17 @@ class OrientationTest {
     }
 
     @Test
+    fun closureUsesFirstDirectionAcrossNorth() {
+        val first = Pose(358.0, 0.0, 0.0)
+        assertEquals(0.0, closureError(first, first), 0.0)
+        assertEquals(4.0, closureError(first, first.copy(heading = 2.0)), 0.0)
+        assertEquals(4.0, closureError(first, first.copy(heading = 354.0)), 0.0)
+        assertEquals(45.0, closureError(first, first.copy(heading = 313.0)), 0.0)
+        assertEquals("Scarto di chiusura stimato 5,0°", closureSummary(5.0))
+        assertEquals("Scarto di chiusura stimato 5,1° · oltre 5°", closureSummary(5.1))
+    }
+
+    @Test
     fun eightTargetsCoverOneTurn() {
         assertEquals(listOf(0, 45, 90, 135, 180, 225, 270, 315), (0 until FRAME_COUNT).map(::targetAngle))
     }

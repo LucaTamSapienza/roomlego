@@ -1,6 +1,7 @@
 package it.roomlego
 
 import kotlin.math.asin
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 
@@ -30,3 +31,12 @@ data class Pose(val heading: Double, val pitch: Double, val roll: Double) {
 fun targetAngle(index: Int) = index * 360 / FRAME_COUNT
 
 fun correction(target: Int, actual: Double) = (target - actual + 540.0) % 360.0 - 180.0
+
+// Scarto circolare dalla posa della prima inquadratura, dopo il riallineamento visivo.
+fun closureError(origin: Pose, current: Pose) = abs(correction(0, current.relativeTo(origin)))
+
+fun closureSummary(degrees: Double): String {
+    val value = String.format(java.util.Locale.ITALY, "%.1f", degrees)
+    val warning = if (degrees > 5) " · oltre 5°" else ""
+    return "Scarto di chiusura stimato $value°$warning"
+}

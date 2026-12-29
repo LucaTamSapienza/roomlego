@@ -73,6 +73,7 @@ class HttpFailure(val status: Int) : IOException(when (status) {
     409 -> "Conflitto di versione. Aggiorna dal Cloud prima di riprovare."
     413 -> "Invio oltre 20 MiB."
     422 -> "Dati rifiutati. Controlla misure, porte e posizioni."
+    503 -> "Servizio temporaneamente indisponibile (503). Attendi e riprova."
     else -> "Il server ha risposto con errore $status."
 })
 
@@ -106,7 +107,14 @@ class Api(private val servers: Servers) {
         json.fromJson(send(path(id), token), Detail::class.java)
 
     fun reconstruct(token: String, metadata: Metadata, folder: File): Floorplan {
-        val body = multipart(metadata, folder)
+        val parts = multipart(metadata, folder)
+        // Anche un 503 con Retry-After: 0 richiede un nuovo gesto dell’utente.
+        val body = object : RequestBody() {
+            override fun isOneShot() = true
+            override fun contentType() = parts.contentType()
+            override fun contentLength() = parts.contentLength()
+            override fun writeTo(sink: okio.BufferedSink) = parts.writeTo(sink)
+        }
         val reply = send("${servers.edge}/v1/reconstruct", token, "POST", body)
         return json.fromJson(reply, Floorplan::class.java)
     }

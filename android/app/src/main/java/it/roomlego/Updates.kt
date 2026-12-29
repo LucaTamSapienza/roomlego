@@ -16,6 +16,36 @@ import androidx.core.app.NotificationCompat
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 
+internal data class RoomNotice(
+    val roomId: String, val requestId: String?, val author: String, val version: Long, val status: String?
+)
+
+internal class RoomUpdates(private val uid: String, private val building: String) {
+    private var others: Map<String, Long>? = null
+    private var own = emptyList<RoomNotice>()
+    private val reported = mutableSetOf<String>()
+
+    fun receive(rooms: List<RoomNotice>): Boolean {
+        own = rooms.filter { it.author == uid && it.status == "SYNCED" }
+        val versions = rooms.filter { it.author != uid }.associate { it.roomId to it.version }
+        val previous = others
+        others = versions
+        return previous != null && versions.any { (id, version) -> version > (previous[id] ?: -1L) }
+    }
+
+    // La prima risposta del server può precedere la ricevuta dell’Edge o arrivare
+    // dopo la riapertura di una proposta ancora in attesa nella cache Room.
+    fun released(detail: Detail?): List<Floorplan> {
+        if (detail?.buildingId != building) return emptyList()
+        return detail.rooms.filter { local ->
+            local.buildingId == building && local.authorUid == uid && !local.confirmed &&
+                local.syncStatus == "PENDING_SYNC" && own.any {
+                    it.roomId == local.roomId && it.requestId == local.requestId
+                } && reported.add(local.requestId)
+        }
+    }
+}
+
 private const val CHANNEL = "roomlego_updates"
 
 private fun notify(context: Context, message: String) {
@@ -40,32 +70,43 @@ fun ObserveBuilding(ui: Ui, model: RoomModel) {
     if (ui.demo || !model.firebaseReady || ui.detail == null) return
     val context = LocalContext.current.applicationContext
     val building = ui.detail.buildingId
-    val enabled by rememberUpdatedState(ui.notifications)
+    val updates = remember(ui.scope, building) { RoomUpdates(ui.uid, building) }
+    fun changed(message: String) {
+        if (model.remoteChanged(ui.scope, building, message)) notify(context, message)
+    }
+    fun checkOwn() {
+        val released = updates.released(model.state.value.detail)
+        if (released.isNotEmpty()) {
+            changed("Edge ha sincronizzato la tua proposta. Aggiorna l’edificio per pubblicare.")
+        }
+    }
+    LaunchedEffect(updates, ui.detail) { checkOwn() }
     DisposableEffect(ui.scope, building) {
         val document = FirebaseFirestore.getInstance().collection("buildings").document(building)
         var lastVersion: Long? = null
-        var lastRooms: Map<String, Long>? = null
-        fun changed(message: String) {
-            model.remoteChanged(message)
-            if (enabled) notify(context, message)
-        }
+        var active = true
         val layout = document.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-            if (error != null || snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+            if (!active || error != null || snapshot == null || snapshot.metadata.isFromCache ||
+                snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
             val version = snapshot.getLong("layout.version") ?: 0L
             if (lastVersion != null && version > lastVersion!!) changed("Planimetria v$version disponibile. Aggiorna l’edificio.")
             lastVersion = version
         }
         val rooms = document.collection("rooms").addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-            if (error != null || snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
-            val versions = snapshot.documents.filter { it.getString("author_uid") != ui.uid }
-                .associate { it.id to (it.getLong("version") ?: 0L) }
-            val previous = lastRooms
-            if (previous != null && versions.any { (id, version) -> version > (previous[id] ?: -1L) }) {
+            if (!active || error != null || snapshot == null || snapshot.metadata.isFromCache ||
+                snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
+            val notices = snapshot.documents.mapNotNull {
+                val author = it.getString("author_uid") ?: return@mapNotNull null
+                RoomNotice(it.id, it.getString("request_id"), author, it.getLong("version") ?: 0L,
+                    it.getString("sync_status"))
+            }
+            if (updates.receive(notices)) {
                 changed("Nuova stanza o versione disponibile. Aggiorna l’edificio.")
             }
-            lastRooms = versions
+            checkOwn()
         }
         onDispose {
+            active = false
             layout.remove()
             rooms.remove()
         }

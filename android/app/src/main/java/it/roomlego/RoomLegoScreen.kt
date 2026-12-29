@@ -85,22 +85,31 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                     }
                 }
                 if (blocked) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (!signingIn) ui.message?.let {
-                    Text(it, color = if (ui.conflict) palette.error else mint, modifier = Modifier.padding(vertical = 8.dp))
-                }
-                if (ui.conflict) {
-                    OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
-                }
                 key(ui.page, ui.selected) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (!signingIn) ui.message?.let {
+                            Text(it, color = if (ui.conflict) palette.error else mint)
+                        }
+                        if (ui.conflict) {
+                            OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
+                        }
+                        if (ui.page == Page.EDIT) ui.remoteUpdate?.let { Text(it, color = mint) }
                         when (ui.page) {
                             Page.HOME -> Home(ui, model)
                             Page.SETTINGS -> Settings(ui, model)
                             Page.BUILDING -> BuildingScreen(ui, model)
                             Page.NEW -> RoomForm(ui.canUseTestImages, model::start)
                             Page.CAPTURE -> camera()
-                            Page.EDIT -> Editor(ui, model)
+                            Page.EDIT -> {
+                                val room = ui.room!!
+                                if (room.authorUid == ui.uid && !room.confirmed) {
+                                    for (line in room.reconstructionSummary()) {
+                                        Text(line, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                Editor(ui, model)
+                            }
                             Page.LAYOUT -> Builder(ui, model)
                             Page.LAB -> Lab(ui, model)
                         }
@@ -260,8 +269,15 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
         var discard by remember(draft.requestId) { mutableStateOf(false) }
         Text("${draft.name} · ${draft.count}/8 foto", fontWeight = FontWeight.Bold)
         if (draft.synthetic) Text("Immagini di test", color = mint)
+        draft.closureDegrees?.let {
+            Text(closureSummary(it), color = if (it > 5) palette.error else mint)
+        }
+        val received = detail.rooms.any { it.requestId == draft.requestId && it.authorUid == ui.uid }
+        if (received) Text("Proposta già presente nelle stanze. Puoi eliminare le foto locali.")
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (draft.count == FRAME_COUNT) {
+            if (received) {
+                Text("Foto locali")
+            } else if (draft.count == FRAME_COUNT) {
                 Button({ model.upload(draft) }, enabled = !ui.busy) { Text("Invia all’Edge") }
             } else if (draft.resumable) {
                 Button({ model.resume(draft) }, enabled = !ui.busy) { Text("Riprendi") }
@@ -300,8 +316,16 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
 fun CaptureScreen(
     burst: Burst, preview: PreviewView, pose: Pose?, sensorReady: Boolean,
     ready: Boolean, busy: Boolean, error: String?, retry: () -> Unit, shoot: () -> Unit,
-    reference: Bitmap?, review: Review?, align: () -> Unit, repeat: () -> Unit, accept: (Review) -> Unit
+    reference: Bitmap?, review: Review?, align: () -> Unit, repeat: () -> Unit, accept: (Review) -> Unit,
+    measureClosure: () -> Unit, skipClosure: () -> Unit
 ) {
+    val closing = burst.count == FRAME_COUNT
+    if (closing) {
+        Title("8 foto salvate")
+        Text("Ruota ancora a destra e ritrova la prima inquadratura. Quando le immagini coincidono, misura lo scarto.")
+        TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Salta il controllo") }
+        if (reference == null) return
+    }
     val number = "Foto ${burst.count + 1}/$FRAME_COUNT"
     if (review != null) {
         Title("$number · Nitidezza bassa")
@@ -314,7 +338,7 @@ fun CaptureScreen(
         }
         return
     }
-    Title(burst.name)
+    if (!closing) Title(burst.name)
     if (!sensorReady) {
         Text("Sensore di rotazione indisponibile.")
         return
@@ -326,8 +350,10 @@ fun CaptureScreen(
         return
     }
     if (reference != null) {
-        Text("$number · Obiettivo ${targetAngle(burst.count)}°", fontWeight = FontWeight.Bold)
-        Text("Torna nello stesso punto e riallinea la fotocamera alla prima inquadratura.")
+        if (!closing) {
+            Text("$number · Obiettivo ${targetAngle(burst.count)}°", fontWeight = FontWeight.Bold)
+            Text("Torna nello stesso punto e riallinea la fotocamera alla prima inquadratura.")
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Prima foto")
@@ -340,8 +366,9 @@ fun CaptureScreen(
                     .background(Color.Black))
             }
         }
-        Button(align, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Allinea e continua")
+        Button(if (closing) measureClosure else align, enabled = pose != null && !busy,
+            modifier = Modifier.fillMaxWidth()) {
+            Text(if (closing) "Misura lo scarto" else "Allinea e continua")
         }
         return
     }

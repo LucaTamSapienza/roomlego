@@ -107,6 +107,66 @@ class WorkflowTest {
         assertEquals(published, published.merge(synced))
     }
 
+    @Test
+    fun listenerMatchesOwnPendingEvenWhenReceiptArrivesAfterServerSnapshot() {
+        val pending = room("A").copy(confirmed = false, version = 0, syncStatus = "PENDING_SYNC")
+        val detail = building.withRoom(pending)
+        val notice = RoomNotice("A", pending.requestId, "luca", 0, "SYNCED")
+        val updates = RoomUpdates("luca", DEMO_BUILDING)
+        assertFalse(updates.receive(listOf(notice)))
+        assertTrue(updates.released(building).isEmpty())
+        assertTrue(updates.released(detail.copy(buildingId = "other")).isEmpty())
+        assertEquals(listOf(pending), updates.released(detail))
+        assertFalse(updates.receive(listOf(notice)))
+        assertTrue(updates.released(detail).isEmpty())
+        assertTrue(RoomUpdates("luca", DEMO_BUILDING).run {
+            receive(listOf(notice.copy(requestId = "another")))
+            released(detail).isEmpty()
+        })
+        val other = RoomUpdates("giovanni", DEMO_BUILDING)
+        assertFalse(other.receive(emptyList()))
+        assertTrue(other.receive(listOf(notice)))
+        assertTrue(other.released(detail).isEmpty())
+        assertFalse(other.receive(listOf(notice)))
+        assertTrue(other.receive(listOf(notice.copy(version = 1))))
+    }
+
+    @Test
+    fun offlineReleaseRetainsOnlyAuthorsEditsAcrossCacheReload() {
+        val proposal = room("A").copy(confirmed = false, version = 0)
+        val edit = proposal.copy(syncStatus = "PENDING_SYNC").edited(5.0, 3.0, emptyList())
+        val cache = json.fromJson(json.toJson(building.withEdit(edit)), Detail::class.java)
+        val local = building.merge(cache, "luca")
+        assertEquals(edit, local.rooms.single())
+        val remote = building.withRoom(proposal)
+        val synced = remote.merge(local, "luca")
+        assertEquals(edit.copy(syncStatus = "SYNCED"), synced.rooms.single())
+        assertEquals(synced.rooms, synced.localEdits)
+        assertEquals(proposal, remote.merge(local, "giovanni").rooms.single())
+        assertTrue(remote.merge(local, "giovanni").localEdits.orEmpty().isEmpty())
+        val confirmed = building.withRoom(room("A")).merge(synced, "luca")
+        assertEquals(room("A"), confirmed.rooms.single())
+        assertEquals(synced.rooms, confirmed.localEdits)
+        assertThrows(IllegalArgumentException::class.java) {
+            building.withRoom(proposal.copy(roomId = "B")).merge(local, "luca")
+        }
+    }
+
+    @Test
+    fun reconstructionSummaryHandlesMissingAndPartialTelemetry() {
+        val original = room("A")
+        assertEquals(1, original.reconstructionSummary().size)
+        val data = com.google.gson.JsonObject().apply {
+            addProperty("input_bytes", 45812)
+            addProperty("cloud_json_bytes", 3241)
+            addProperty("server_inference_ms", 121.5)
+            addProperty("server_fusion_ms", "invalid")
+            addProperty("server_cloud_sync_ms", 0)
+        }
+        assertEquals(listOf("Edge · 1 aperture · 0 arredi", "Invio 45812 byte · JSON Cloud 3241 byte",
+            "Inferenza 121,5 ms"), original.copy(telemetry = data).reconstructionSummary())
+    }
+
     private fun metadata() = Metadata("abc", DEMO_BUILDING, "TEST", Dimensions(4.0, 3.0), 60.0,
         List(8) { Frame(it, "f$it.jpg", if (it == 1) 47.6 else it * 45.0, 0.0) })
 
@@ -138,9 +198,12 @@ class WorkflowTest {
             val api = Api(Servers(server.url("/").toString().trimEnd('/'), server.url("/").toString().trimEnd('/')))
             val dir = images()
             val proposal = room("A").copy(confirmed = false, version = 0, requestId = "abc")
-            server.enqueue(MockResponse().setResponseCode(503))
+            server.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
             server.enqueue(MockResponse().setBody(json.toJson(proposal)))
-            assertThrows(HttpFailure::class.java) { api.reconstruct("demo-luca", metadata(), dir) }
+            val unavailable = assertThrows(HttpFailure::class.java) { api.reconstruct("demo-luca", metadata(), dir) }
+            assertTrue(unavailable.message!!.contains("503"))
+            assertEquals(1, server.requestCount)
+            assertTrue(File(dir, "f7.jpg").isFile)
             assertEquals(proposal, api.reconstruct("demo-luca", metadata(), dir))
             repeat(2) {
                 val request = server.takeRequest()

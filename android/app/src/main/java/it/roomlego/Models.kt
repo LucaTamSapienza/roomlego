@@ -50,6 +50,25 @@ data class Floorplan(
     val telemetry: JsonObject? = null
 )
 
+fun Floorplan.reconstructionSummary(): List<String> = buildList {
+    add("Edge · ${openings.size} aperture · ${furniture.size} arredi")
+    val data = telemetry ?: return@buildList
+    fun value(key: String) = runCatching { data.get(key)?.asDouble }.getOrNull()
+        ?.takeIf { it.isFinite() && it >= 0 }
+    val sizes = listOfNotNull(
+        value("input_bytes")?.let { "Invio ${it.toLong()} byte" },
+        value("cloud_json_bytes")?.let { "JSON Cloud ${it.toLong()} byte" }
+    )
+    if (sizes.isNotEmpty()) add(sizes.joinToString(" · "))
+    val times = listOf("Decodifica" to "server_decode_ms", "Inferenza" to "server_inference_ms",
+        "Fusione" to "server_fusion_ms", "Tentativo Cloud" to "server_cloud_sync_ms")
+    for ((label, key) in times) {
+        val ms = value(key) ?: continue
+        if (key == "server_cloud_sync_ms" && ms == 0.0) continue
+        add("$label ${String.format(java.util.Locale.ITALY, "%.1f", ms)} ms")
+    }
+}
+
 data class Wall(val id: String, val from: List<Double>, val to: List<Double>)
 data class Geometry(
     val widthM: Double,

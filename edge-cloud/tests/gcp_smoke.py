@@ -85,6 +85,7 @@ def create_user(cleanup, client, firebase, key):
 def exercise(cleanup, client, edge, cloud, key, project):
     import httpx
     from firebase_admin import firestore
+
     from test_compose import capture, confirm_and_assemble, wait_for_rooms
 
     firebase = cloud.firebase
@@ -130,6 +131,10 @@ def exercise(cleanup, client, edge, cloud, key, project):
             .raise_for_status()
             .json()
         )
+        if os.getenv("ROOMLEGO_GCP_LIMIT") == "1":
+            from multipart_limit import check_limit
+
+            check_limit(vision, os.environ["VISION_URL"], first_auth, building_id)
     assert benchmark["processed_on"] == "cloud"
     assert benchmark["sync_status"] == "PENDING_SYNC"
     assert benchmark["telemetry"]["cloud_json_bytes"] == 0

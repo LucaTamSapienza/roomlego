@@ -1,0 +1,11 @@
+*
+!*.py
+!uv.lock
+!pyproject.toml
+!weights/
+!weights/yolov8s-worldv2.pt
+!weights/vocabulary.pt
+!weights/depth/
+!weights/depth/*.json
+!weights/depth/*.safetensors
+test_*.py

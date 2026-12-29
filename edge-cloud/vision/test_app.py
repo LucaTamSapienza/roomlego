@@ -1,0 +1,233 @@
+import json
+from types import SimpleNamespace
+
+import cv2
+import httpx
+import numpy as np
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from app import LIMIT, app
+from geometry import Detection, fuse, project
+from sync import Cloud
+
+HEADERS = {"Authorization": "Bearer demo-luca"}
+
+
+def scene():
+    # Synthetic door at (200, 80)-(440, 560), against a light wall.
+    image = np.full((640, 640, 3), 230, np.uint8)
+    cv2.rectangle(image, (0, 560), (640, 639), (192, 165, 130), -1)
+    cv2.rectangle(image, (200, 80), (440, 560), (55, 96, 142), -1)
+    cv2.rectangle(image, (200, 80), (440, 560), (20, 25, 30), 8)
+    cv2.rectangle(image, (229, 110), (411, 320), (45, 80, 120), 6)
+    cv2.rectangle(image, (229, 353), (411, 530), (45, 80, 120), 6)
+    cv2.circle(image, (405, 337), 11, (30, 180, 230), -1)
+    return image
+
+
+def burst(n=8):
+    jpeg = cv2.imencode(".jpg", scene())[1].tobytes()
+    frames = [
+        {
+            "index": i,
+            "filename": f"f{i}.jpg",
+            "azimuth_deg": i * 360 / n,
+            "pitch_deg": 0,
+            "wall_hint": "W2",
+        }
+        for i in range(n)
+    ]
+    meta = {
+        "request_id": "burst_1",
+        "building_id": "bldg_casa_demo",
+        "room_name": "Studio",
+        "mode": "assisted",
+        "capture_fov_deg": 60,
+        "declared_dimensions_m": {"width": 4, "depth": 3},
+        "frames": frames,
+    }
+    files = [("files", (f["filename"], jpeg, "image/jpeg")) for f in reversed(frames)]
+    return meta, files
+
+
+def submit(client, meta, files, headers=HEADERS):
+    return client.post(
+        "/v1/reconstruct",
+        data={"metadata": json.dumps(meta)},
+        files=files,
+        headers=headers,
+    )
+
+
+@pytest.fixture
+def demo(monkeypatch, tmp_path):
+    monkeypatch.setenv("ROOMLEGO_DEMO", "1")
+    monkeypatch.setenv("DEPLOY_MODE", "edge")
+    monkeypatch.setenv("OUTBOX_PATH", str(tmp_path / "outbox.db"))
+    monkeypatch.setenv("CLOUD_API_URL", "http://api:8080")
+    monkeypatch.setenv("VISION_BACKEND", "opencv")
+    monkeypatch.delenv("ROOMLEGO_BENCHMARK", raising=False)
+
+
+def test_api(demo, monkeypatch):
+    sent = []
+
+    def handler(req):
+        assert req.headers["authorization"] == "Bearer demo-edge"
+        assert req.url.path == "/v1/buildings/bldg_casa_demo/proposals/burst_1"
+        sent.append(req.content)
+        return httpx.Response(200)
+
+    with TestClient(app) as client:
+        app.state.cloud.client = httpx.Client(transport=httpx.MockTransport(handler))
+        assert client.get("/health").json()["backend"] == "opencv"
+        meta, files = burst()
+        response = submit(client, meta, files)
+        assert response.status_code == 200
+        room = response.json()
+        assert room["author_uid"] == "luca" and room["sync_status"] == "SYNCED"
+        assert room["version"] == 0 and not room["confirmed"]
+        assert room["geometry"]["area_m2"] == 12
+        assert (
+            room["openings"][0]["type"] == "door"
+            and room["openings"][0]["wall_id"] == "W1"
+        )
+        assert room["telemetry"]["cloud_json_bytes"] == len(sent[0])
+        assert room["telemetry"]["input_bytes"] == len(response.request.content)
+        assert submit(client, meta, files).status_code == 200
+        assert len(sent) == 1
+        meta["room_name"] = "Altra"
+        assert submit(client, meta, files).status_code == 409
+
+
+def test_offline_restart(demo, monkeypatch):
+    received = []
+
+    def lost_ack(self, room, payload):
+        received.append(payload)
+        raise httpx.ReadTimeout("offline")
+
+    monkeypatch.setattr(Cloud, "put", lost_ack)
+    with TestClient(app) as client:
+        assert submit(client, *burst(6)).json()["sync_status"] == "PENDING_SYNC"
+    monkeypatch.setattr(
+        Cloud, "put", lambda self, room, payload: received.append(payload) or True
+    )
+    with TestClient(app) as client:
+        app.state.outbox.retry()
+        assert submit(client, *burst(6)).json()["sync_status"] == "SYNCED"
+        assert len(received) == 2 and received[0] == received[1]
+
+
+def test_rejection(demo):
+    with TestClient(app) as client:
+        meta, files = burst(7)
+        assert submit(client, meta, files, {}).status_code == 401
+        assert (
+            submit(
+                client, meta, files, {"Authorization": "Bearer demo-outsider"}
+            ).status_code
+            == 403
+        )
+        assert (
+            submit(
+                client, meta, files, {**HEADERS, "X-RoomLego-Benchmark": "1"}
+            ).status_code
+            == 403
+        )
+        assert submit(client, meta, files[:-1]).status_code == 422
+        assert (
+            submit(
+                client,
+                meta,
+                files[:-1]
+                + [("files", ("f0.jpg", b"\xff\xd8fake\xff\xd9", "image/jpeg"))],
+            ).status_code
+            == 422
+        )
+        meta["frames"][0]["azimuth_deg"] = -1
+        assert submit(client, meta, files).status_code == 422
+        assert (
+            client.post(
+                "/v1/reconstruct", headers={**HEADERS, "content-length": str(LIMIT + 1)}
+            ).status_code
+            == 413
+        )
+        stream = iter(
+            [
+                b'--X\r\nContent-Disposition: form-data; name="files"; filename="f.jpg"\r\n\r\n',
+                b"a" * LIMIT,
+            ]
+        )
+        assert (
+            client.post(
+                "/v1/reconstruct",
+                headers={**HEADERS, "content-type": "multipart/form-data; boundary=X"},
+                content=stream,
+            ).status_code
+            == 413
+        )
+
+
+def test_benchmark(demo, monkeypatch):
+    monkeypatch.setenv("ROOMLEGO_BENCHMARK", "1")
+    monkeypatch.setenv("DEPLOY_MODE", "cloud")
+    with TestClient(app) as client:
+        assert submit(client, *burst()).status_code == 403
+        response = submit(client, *burst(), {**HEADERS, "X-RoomLego-Benchmark": "1"})
+        assert response.json()["processed_on"] == "cloud"
+        assert response.json()["telemetry"]["cloud_json_bytes"] == 0
+
+
+def test_geometry():
+    frame = SimpleNamespace(azimuth_deg=360, pitch_deg=0, roll_deg=0)
+    assert project((230, 100, 410, 500), frame, (640, 640), 60, 4, 3)[
+        :2
+    ] == pytest.approx((0, 2))
+    frame.azimuth_deg = 54
+    assert project((230, 100, 410, 500), frame, (640, 640), 60, 4, 3)[3]
+    frame.azimuth_deg = 180
+    meta = SimpleNamespace(
+        declared_dimensions_m=SimpleNamespace(width=4, depth=3), capture_fov_deg=60
+    )
+    objects = [
+        Detection("desk", 0.7, (240, 100, 410, 500)),
+        Detection("door", 0.9, (80, 100, 200, 500)),
+        Detection("person", 0.8, (1, 1, 620, 600)),
+    ]
+    _, doors, furniture = fuse(meta, [(frame, (640, 640), objects)] * 2)
+    assert len(doors) == len(furniture) == 1
+    assert doors[0]["wall_id"] == furniture[0]["wall_id"] == "W3"
+    assert doors[0]["offset_m"] < 2 and furniture[0]["y_m"] > 2
+
+
+def test_production_denies_http(demo, monkeypatch):
+    monkeypatch.delenv("ROOMLEGO_DEMO")
+    with pytest.raises(ValueError):
+        Cloud()
+
+
+def test_production_membership(monkeypatch):
+    monkeypatch.delenv("ROOMLEGO_DEMO", raising=False)
+    monkeypatch.setenv("CLOUD_API_URL", "https://api.example")
+    monkeypatch.setenv("DEPLOY_MODE", "cloud")
+    monkeypatch.setenv("ROOMLEGO_BENCHMARK", "1")
+    monkeypatch.setenv("FIREBASE_PROJECT_ID", "test-project")
+    import firebase_admin
+
+    monkeypatch.setattr(firebase_admin, "initialize_app", lambda **kwargs: None)
+    cloud = Cloud()
+    with pytest.raises(HTTPException) as exc:
+        cloud.verify("demo-luca")
+    assert exc.value.status_code == 401
+    cloud.client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, json={"members": ["luca"]})
+        )
+    )
+    cloud.authorize("luca", "test", "bldg_casa_demo")
+    with pytest.raises(HTTPException) as exc:
+        cloud.authorize("outsider", "test", "bldg_casa_demo")
+    assert exc.value.status_code == 403

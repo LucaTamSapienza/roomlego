@@ -103,6 +103,11 @@ data class Opening(
     val needsReview: Boolean = false
 )
 
+internal fun Floorplan.forPublication(): Floorplan {
+    require(syncStatus == "SYNCED") { "Aggiorna dopo la sincronizzazione dell’Edge." }
+    return edited(geometry.widthM, geometry.depthM, openings)
+}
+
 fun Floorplan.edited(
     width: Double,
     depth: Double,

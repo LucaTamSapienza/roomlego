@@ -132,6 +132,56 @@ class WorkflowTest {
     }
 
     @Test
+    fun firstServerSnapshotDetectsOtherMembersChangesSinceCachedVersion() {
+        val previous = room("A").copy(confirmed = false, version = 0)
+        val cache = building.withRoom(previous)
+        val notice = RoomNotice("A", previous.requestId, "luca", 0, "SYNCED")
+        val updates = RoomUpdates("giovanni", DEMO_BUILDING, cache)
+        assertFalse(updates.receive(listOf(notice)))
+        val newer = notice.copy(version = 1)
+        assertTrue(RoomUpdates("giovanni", DEMO_BUILDING, cache).receive(listOf(newer)))
+        assertTrue(RoomUpdates("giovanni", DEMO_BUILDING, building).receive(listOf(notice)))
+        assertFalse(RoomUpdates("luca", DEMO_BUILDING, building).receive(listOf(newer)))
+    }
+
+    @Test
+    fun invalidLocalDraftSurvivesCacheAndSyncUntilCorrectedForPublication() {
+        val original = room("A").copy(confirmed = false, version = 0,
+            openings = listOf(Opening("D1", "W2", 1.5, 0.9, needsReview = true)))
+        val pending = original.copy(syncStatus = "PENDING_SYNC")
+        assertThrows(IllegalArgumentException::class.java) { pending.forPublication() }
+        val invalid = pending.resize(4.0, 1.6)
+        val cached = json.fromJson(json.toJson(building.withEdit(invalid)), Detail::class.java)
+        val synced = building.withRoom(original).merge(cached, "luca")
+        val saved = synced.rooms.single()
+        assertEquals(invalid.copy(syncStatus = "SYNCED"), saved)
+        assertEquals(synced.rooms, synced.localEdits)
+        assertTrue(saved.invalidTargets().isNotEmpty())
+        assertThrows(IllegalArgumentException::class.java) { saved.forPublication() }
+
+        val corrected = saved.resize(4.0, 3.0)
+        val local = synced.withEdit(corrected)
+        val payload = corrected.forPublication()
+        assertTrue(payload.openings.single().confirmed)
+        assertFalse(payload.openings.single().needsReview)
+        assertEquals(corrected, local.rooms.single())
+        assertFalse(local.rooms.single().openings.single().confirmed)
+        assertTrue(local.rooms.single().openings.single().needsReview)
+        val published = building.withRoom(payload.copy(confirmed = true, version = 1)).merge(local, "luca")
+        assertEquals(corrected, published.localEdits!!.single())
+        assertTrue(published.rooms.single().confirmed)
+    }
+
+    @Test
+    fun uploadConflictSuggestsCheckingForExistingProposalBeforeRetry() {
+        val feedback = uploadFeedback(HttpFailure(409).message!!, true)
+        assertTrue(feedback.contains("Bozza conservata"))
+        assertTrue(feedback.contains("già presente"))
+        assertFalse(feedback.contains("Invia all’Edge"))
+        assertFalse(HttpFailure(401).message!!.contains("Accesso scaduto"))
+    }
+
+    @Test
     fun offlineReleaseRetainsOnlyAuthorsEditsAcrossCacheReload() {
         val proposal = room("A").copy(confirmed = false, version = 0)
         val edit = proposal.copy(syncStatus = "PENDING_SYNC").edited(5.0, 3.0, emptyList())

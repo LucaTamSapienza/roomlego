@@ -54,6 +54,7 @@ internal fun EditorCanvas(
     var zoom by remember(shape) { mutableFloatStateOf(1f) }
     var pan by remember(shape) { mutableStateOf(Offset.Zero) }
     var moving by remember(plan, editable) { mutableStateOf<Floorplan?>(null) }
+    val selection by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onSelect)
     val commit by rememberUpdatedState(onMove)
     val error by rememberUpdatedState(onError)
@@ -66,7 +67,13 @@ internal fun EditorCanvas(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val map = projection(shape, Size(size.width.toFloat(), size.height.toFloat()), pad, zoom, pan)
-                val target = plan.hit(map.meters(down.position), 15.dp.toPx() / map.scale)
+                val target = plan.hit(map.meters(down.position), 15.dp.toPx() / map.scale, selection)
+                val movable = target.canDrag(selection, editable)
+                fun panTo(next: Offset) {
+                    val limit = Offset(size.width * (zoom - 1) / 2, size.height * (zoom - 1) / 2)
+                    pan = Offset(next.x.coerceIn(-limit.x, limit.x), next.y.coerceIn(-limit.y, limit.y))
+                }
+                val initialPan = pan
                 var dragged = false
                 var multi = false
                 try {
@@ -77,23 +84,22 @@ internal fun EditorCanvas(
                             multi = true
                             moving = null
                             zoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
-                            val next = pan + event.calculatePan()
-                            val limit = Offset(size.width * (zoom - 1) / 2, size.height * (zoom - 1) / 2)
-                            pan = Offset(next.x.coerceIn(-limit.x, limit.x), next.y.coerceIn(-limit.y, limit.y))
+                            panTo(pan + event.calculatePan())
                         } else if (!multi && finger != null) {
                             val delta = finger.position - down.position
                             if (!dragged && delta.getDistance() > viewConfiguration.touchSlop) {
                                 dragged = true
-                                select(target)
                             }
-                            if (dragged && editable && target != null && target !is PlanElement.Wall) {
+                            if (dragged && movable && target != null) {
                                 moving = plan.move(target, Point(delta.x / map.scale, delta.y / map.scale))
+                            } else if (dragged && zoom > 1f) {
+                                panTo(initialPan + delta)
                             }
                         }
                         if (dragged || multi) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                     if (!multi && !dragged) select(target)
-                    if (!multi && dragged && editable && target != null && target !is PlanElement.Wall) {
+                    if (!multi && dragged && movable && target != null) {
                         val result = moving
                         if (result != null) commit(result, target)
                         else error("Spazio insufficiente su questa parete.")

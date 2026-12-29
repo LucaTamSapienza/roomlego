@@ -26,7 +26,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val room = ui.room!!
     val editable = !room.confirmed && room.authorUid == ui.uid
     val enabled = editable && !ui.busy
-    var plan by rememberSaveable(room.requestId, stateSaver = planSaver) { mutableStateOf(room) }
+    var draft by rememberSaveable(room.requestId, stateSaver = planSaver) { mutableStateOf(room) }
+    // L’aggiornamento può cambiare lo stato anche per i passi già presenti in Annulla.
+    val plan = draft.copy(syncStatus = room.syncStatus)
+    val dirty = plan != room
     var selected by remember { mutableStateOf<PlanElement?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
@@ -34,14 +37,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     var removed by remember { mutableStateOf(emptyList<Furniture>()) }
     val invalid = remember(plan) { plan.invalidTargets() }
     val duplicates = remember(plan.furniture) { if (editable) furnitureDuplicates(plan.furniture) else emptyList() }
-    val preview = remember(plan) {
-        if (editable) runCatching {
-            plan.edited(plan.geometry.widthM, plan.geometry.depthM, plan.openings)
-        }.getOrNull() else plan
-    }
     val colors = MaterialTheme.colorScheme
     fun select(target: PlanElement?) {
         selected = target
+        if (ui.message != null) model.dismissEditorMessage()
         issue = null
         panel = null
     }
@@ -50,14 +49,14 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         if (plan != updated || hidden != removed) {
             if (history.size >= 24) history.removeAt(0)
             history.add(EditStep(plan, selected, removed))
-            plan = updated
+            draft = updated
             removed = hidden
         }
         select(target)
     }
     fun leave() {
         if (!ui.busy) {
-            if (plan != room) panel = Panel.EXIT else back()
+            if (dirty) panel = Panel.EXIT else back()
         }
     }
     BackHandler { leave() }
@@ -65,8 +64,8 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         room.confirmed -> "Sola lettura · v${room.version}"
         !editable -> "Sola lettura · Altro membro"
         ui.conflict -> "Conflitto · Ricarica dal Cloud"
+        dirty -> "Modifiche da salvare"
         room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud"
-        plan != room -> "Modifiche da salvare"
         else -> "Proposta · v0"
     }
     Column(Modifier.fillMaxSize().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -102,23 +101,26 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         }
         val target = selected
         val hint = when {
+            ui.failed -> ui.message
             issue != null -> issue
             target in invalid -> "Fuori misura o sovrapposto. Correggi con Misure."
-            invalid.isNotEmpty() -> "Controlla gli elementi in rosso nell’elenco prima di salvare."
-            ui.conflict && plan != room -> "Salva le modifiche locali prima di ricaricare."
-            ui.conflict -> ui.message
-            ui.remoteUpdate != null -> ui.remoteUpdate
-            ui.message != null && target == null && plan == room -> ui.message
-            editable && room.syncStatus == "PENDING_SYNC" -> "Salva e aggiorna l’edificio prima di pubblicare."
+            invalid.isNotEmpty() -> "Correggi gli elementi in rosso prima di pubblicare. Puoi salvare la bozza."
+            ui.conflict -> "Ricarica dal Cloud per verificare la versione."
+            ui.message != null -> ui.message
             target is PlanElement.Item && plan.item(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
             target is PlanElement.Aperture && plan.opening(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
             target != null && target !is PlanElement.Wall && editable -> "Trascina per spostare · Misure per la precisione"
+            editable && room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud. Aggiorna stato per verificare."
+            ui.remoteUpdate != null -> ui.remoteUpdate
             target == null && editable -> "Tocca una parete per aggiungere un elemento."
             else -> null
         }
         // Mantiene ferma la pianta quando cambia la selezione durante un trascinamento.
-        Text(hint.orEmpty(), color = if (issue != null || invalid.isNotEmpty() || ui.conflict) colors.error else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val warning = ui.failed || issue != null || invalid.isNotEmpty() || ui.conflict
+        Text(hint.orEmpty(), color = if (warning) colors.error else colors.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall, minLines = 2,
+            maxLines = if (ui.failed) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+        ui.listenerError?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(target?.let { plan.label(it) } ?: "${number(plan.geometry.areaM2)} m²",
@@ -135,7 +137,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             if (editable) {
                 TextButton({
                     val last = history.removeAt(history.lastIndex)
-                    plan = last.plan
+                    draft = last.plan
                     removed = last.removed
                     select(last.selected)
                 }, enabled = enabled && history.isNotEmpty(), contentPadding = PaddingValues(6.dp)) {
@@ -190,16 +192,15 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     }
                 }
             }
-            if (ui.conflict) {
-                OutlinedButton({ model.refresh() }, Modifier.fillMaxWidth(), enabled = enabled && plan == room) {
-                    Text("Ricarica dal Cloud")
+            if (ui.conflict || room.syncStatus == "PENDING_SYNC") {
+                OutlinedButton({ model.refreshRoom(plan) }, Modifier.fillMaxWidth(), enabled = enabled) {
+                    Text(if (ui.conflict) "Ricarica dal Cloud" else "Aggiorna stato")
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ model.saveRoom(preview!!, false) }, Modifier.weight(1f),
-                    enabled = enabled && preview != null) { Text("Salva") }
+                OutlinedButton({ model.saveRoom(plan) }, Modifier.weight(1f), enabled = enabled) { Text("Salva") }
                 Button({ panel = Panel.PUBLISH }, Modifier.weight(1f),
-                    enabled = enabled && preview != null && room.syncStatus == "SYNCED" && !ui.conflict) {
+                    enabled = enabled && invalid.isEmpty() && room.syncStatus == "SYNCED" && !ui.conflict) {
                     Text("Pubblica")
                 }
             }
@@ -233,7 +234,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             change(plan.copy(furniture = plan.furniture - batch.toSet()), null, removed + batch)
         }
         Panel.DELETE -> Confirm("Eliminare ${plan.label(selected!!).lowercase()}?",
-            "Puoi annullare la rimozione prima di salvare.", "Elimina", close) {
+            "Puoi annullare la rimozione finché resti nell’editor.", "Elimina", close) {
             val next = when (val item = selected) {
                 is PlanElement.Aperture -> plan.copy(openings = plan.openings.filterNot { it.id == item.id })
                 is PlanElement.Item -> plan.copy(furniture = plan.furniture.filterNot { it.id == item.id })
@@ -247,10 +248,15 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             "La stanza sarà visibile ai membri dell’edificio. La versione 1 sarà definitiva e in sola lettura anche per te.",
             "Pubblica v1", close) {
             close()
-            model.saveRoom(preview!!, true)
+            model.publishRoom(plan)
         }
-        Panel.EXIT -> Confirm("Uscire senza salvare?", "Le modifiche successive all’ultimo salvataggio andranno perse.",
-            "Esci", close, back)
+        Panel.EXIT -> AlertDialog(onDismissRequest = close, title = { Text("Salvare prima di uscire?") },
+            text = { Text("Puoi conservare la bozza sul dispositivo e riprendere la correzione in seguito.") },
+            confirmButton = { Button({ close(); model.saveRoom(plan, exit = true) }) { Text("Salva ed esci") } },
+            dismissButton = {
+                TextButton(close) { Text("Annulla") }
+                TextButton(back) { Text("Esci senza salvare") }
+            })
         Panel.ARCHIVE -> ui.archivedEdit?.let { local ->
             AlertDialog(onDismissRequest = close, title = { Text("Bozza locale") }, text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -265,9 +271,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(status)
                 Text("Porte in verde · Finestre in azzurro")
-                Text("Pizzica per ingrandire. Usa due dita per spostare la pianta.")
-                if (editable) Text("Tocca una parete per aggiungere un elemento. Seleziona un oggetto e apri Misure per regolarlo. Usa Stanza per cambiare le quote della stanza.")
+                Text("Pizzica per ingrandire. Trascina lo sfondo o usa due dita per spostare la pianta.")
+                if (editable) Text("Tocca una parete per aggiungere un elemento. Seleziona un oggetto, poi trascinalo o apri Misure per regolarlo. Usa Stanza per cambiare le quote della stanza.")
                 ui.message?.let { Text(it) }
+                ui.listenerError?.let { Text(it, color = colors.error) }
                 ui.remoteUpdate?.let { Text(it) }
                 if (room.telemetry != null) {
                     HorizontalDivider()

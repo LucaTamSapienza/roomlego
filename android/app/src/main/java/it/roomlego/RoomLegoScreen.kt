@@ -87,14 +87,15 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                     }
                 }
                 if (blocked) LinearProgressIndicator(Modifier.fillMaxWidth())
-                key(ui.page, ui.selected) {
+                key(ui.page, ui.selected, ui.room?.confirmed) {
                     if (ui.page == Page.EDIT) {
                         Editor(ui, model, back)
                     } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (!signingIn) ui.message?.let {
-                            Text(it, color = if (ui.conflict) palette.error else mint)
+                            Text(it, color = if (ui.failed || ui.conflict) palette.error else mint)
                         }
+                        ui.listenerError?.let { Text(it, color = palette.error) }
                         if (ui.conflict) {
                             OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
                         }

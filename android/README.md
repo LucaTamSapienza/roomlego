@@ -226,8 +226,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    l’app conserva gli otto JPEG. Attendi, verifica la connessione e aggiorna
    l’edificio. Se la proposta è già presente, puoi eliminare le foto locali.
    Altrimenti tocca di nuovo **Invia all’Edge** per ritentare con lo stesso UUID.
-   Se l’Edge ha risposto con una proposta in attesa del Cloud, salva le modifiche
-   locali e usa **Aggiorna e sincronizza** nell’edificio quando torna la rete.
+   Se l’Edge ha risposto con una proposta in attesa del Cloud, usa **Aggiorna stato**
+   nell’editor quando torna la rete. L’app salva prima le modifiche locali.
 4. Nell’editor scegli **Stanza** per verificare le quote. Tocca la parete destra
    sulla pianta o scegli **Parete · Destra** in **Elenco**. Con **+ Porta** inserisci
    una porta da 90 cm al centro della parete libera. Per ripulire le vecchie proposte
@@ -246,39 +246,40 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Le bozze e la cache Room sono indicizzate per modalità, utente e URL Cloud.
 Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salvato in Room.
-Le correzioni dell’editor si conservano con **Salva**. Se una
-pubblicazione concorrente precede la conferma, il confronto con la bozza resta
-accessibile dalla stanza pubblicata.
 
 ## Editor 2D e arredi
 
 Tocca una parete, un’apertura o un arredo sulla pianta. La selezione si evidenzia
 e i comandi sotto la pianta cambiano in base all’elemento. **Elenco** permette di
 raggiungere gli stessi elementi anche quando si sovrappongono. Pizzica per
-ingrandire e usa due dita per spostare la pianta. **Vista 3D** mostra la stanza
+ingrandire. Per spostare la vista trascina lo sfondo o un elemento non selezionato
+con un dito, oppure usa due dita. **Vista 3D** mostra la stanza
 con le modifiche correnti.
 
 - **Stanza** modifica larghezza e profondità. Gli arredi conservano la distanza
   dalle pareti di riferimento. Se un elemento esce dal perimetro o due aperture
   si sovrappongono, l’app li segnala in rosso sulla pianta e in **Elenco**.
-  Correggili prima di salvare.
+  Puoi salvare la bozza e correggerli prima di pubblicare.
 - Seleziona una parete per usare **+ Porta**, **+ Finestra** o **+ Arredo**.
   Le pareti in senso orario sono Alto (W1), Destra (W2), Basso (W3) e Sinistra (W4).
   Le porte sono verdi e le finestre azzurre. La porta parte da 90 cm e la finestra
   da 120 cm, ridotti alla lunghezza della parete per le finestre più strette.
-  L’app cerca lo spazio disponibile più vicino al centro.
-- Trascina un’apertura o un arredo per spostarlo lungo la parete o su un’altra
-  parete. L’app orienta gli arredi in base alla parete e limita il centro
-  all’intervallo disponibile. **Misure** permette di indicare la parete e la
+  L’app cerca lo spazio disponibile più vicino al centro. **+ Arredo** propone
+  una scrivania al centro della parete. Scegli il tipo per usare le sue misure
+  convenzionali e apri **Modifica misure** per personalizzarle.
+- Tocca un’apertura o un arredo per selezionarlo, poi trascinalo con un dito
+  per spostarlo lungo la parete o su un’altra parete. L’app orienta gli arredi
+  in base alla parete e limita il centro all’intervallo disponibile. **Misure** permette di indicare la parete e la
   distanza del centro dal suo inizio in senso orario. Per gli arredi controlla
-  anche tipo, larghezza, profondità e altezza. **Elimina** rimuove l’elemento.
+  anche tipo, larghezza, profondità e altezza. I campi mostrano i metri con
+  precisione al millimetro. **Elimina** rimuove l’elemento.
 - **Annulla** ripristina fino a 24 modifiche nella sessione corrente. Un trascinamento
   conta come una modifica. **Doppioni** propone arredi dello stesso tipo con punteggio
   positivo e almeno l’80% di sovrapposizione rispetto all’ingombro più piccolo.
   L’app suggerisce il punteggio maggiore e, a parità, il primo ID in ordine
   lessicografico. Esamina le coppie o usa **Seleziona tutti i suggerimenti**,
   controlla le rimozioni e scegli **Applica**. **Ripristina doppioni** recupera
-  gli arredi rimossi in questo modo prima del salvataggio.
+  gli arredi rimossi in questo modo finché resti nell’editor.
 - **Dettagli** mostra lo stato e, se disponibile, la telemetria Edge con conteggi,
   byte del multipart e del JSON Cloud, tempi di decodifica, inferenza, fusione
   e tentativo di sincronizzazione. Quest’ultimo riguarda la richiesta iniziale.
@@ -288,12 +289,21 @@ sono convenzionali. Il contorno ambra segnala un elemento da verificare
 perché vicino a uno spigolo, sovrapposto o ambiguo tra più scatti. Gli arredi manuali hanno `confidence` pari a zero. App e API ammettono
 una sporgenza fino a 1 mm più un margine numerico di `1e-9` m per lato.
 
-**Salva** conserva le modifiche in Room. Con una proposta in attesa del Cloud,
-salva e aggiorna l’edificio prima di pubblicare. In caso di conflitto usa
-**Ricarica dal Cloud**. **Pubblica** richiede la conferma esplicita con
-**Pubblica v1**. La versione 1 blocca le modifiche anche per l’autore. Le stanze
-pubblicate e le proposte degli altri membri sono in sola lettura. Se un’altra
-pubblicazione precede la tua, usa **Confronta bozza locale** sulla stanza pubblicata.
+**Salva** conserva la bozza in Room e lascia aperto l’editor. Le aperture
+mantengono gli avvisi di verifica e lo stato di conferma. **Annulla** funziona
+anche dopo il salvataggio. Se esci con modifiche in sospeso, puoi scegliere
+**Salva ed esci**, **Esci senza salvare** o **Annulla**. Salva prima di lasciare
+l’app in background, perché il sistema può chiudere il processo.
+
+Con una proposta in attesa del Cloud, **Aggiorna stato** salva le modifiche
+e verifica la sincronizzazione nell’editor. In caso di conflitto **Ricarica dal
+Cloud** conserva la bozza e verifica la versione remota. **Pubblica** richiede
+una pianta valida e sincronizzata. **Pubblica v1** salva prima la bozza e
+conferma le aperture nella copia inviata. Se l’invio fallisce, l’editor mostra
+l’errore e conserva la bozza locale. La versione 1 blocca le modifiche anche
+per l’autore. Le stanze pubblicate e le proposte degli altri membri sono in sola
+lettura. Se un’altra pubblicazione precede la tua, usa **Confronta bozza locale**
+sulla stanza pubblicata.
 
 La planimetria ruota gli arredi insieme alle stanze. Le quote esterne indicano
 l’ingombro complessivo, mentre l’area somma le stanze. Due tratti verdi delimitano
@@ -312,12 +322,13 @@ porta 8001 serve solo per il laboratorio.
    temporanea senza creare una stanza. Le immagini da 1280 × 1600 px hanno testo
    e cerchi, senza rettangoli decorativi. Puoi anche selezionare una bozza completa.
    Per una scansione privata, apri il laboratorio **prima dell’upload ordinario**.
-2. Scegli una o cinque serie. Il dialogo indica entrambi i destinatari e il numero
+2. Scegli la rete effettiva (**Wi-Fi**, **Hotspot** o **Altra**) e una o cinque
+   serie. La rete è dichiarata da chi esegue il test. Il dialogo indica entrambi i destinatari e il numero
    di invii. Per foto private conferma che sono senza persone e autorizza
    esplicitamente l’invio a entrambi i server. Solo **Invia e misura** avvia la serie.
-3. Ogni serie usa gli stessi originali per Edge e Cloud Vision, poi li ridimensiona
+3. Ogni serie usa gli stessi originali per Edge e Cloud Vision e li ridimensiona
    sul telefono con OpenCV (`INTER_AREA`, lato lungo massimo 960 px, JPEG 85).
-   La terza prova include lettura, riduzione e ricodifica in `resize_ms`.
+   L'ordine ruota fra le serie. La prova ridotta include lettura, riduzione e ricodifica in `resize_ms`.
    La bozza originale rimane intatta. I file temporanei vengono rimossi a fine serie.
 4. **Esporta tutte le misure · CSV** apre il selettore di destinazione Android.
    Il file privato `files/benchmark-<hash>.csv` raccoglie progressivamente le righe
@@ -327,6 +338,15 @@ porta 8001 serve solo per il laboratorio.
 Ogni misura apre una nuova connessione per includere lo stesso tipo di costo
 in tutti e tre i percorsi. Un invio fallito resta nel CSV senza ritrasmissione
 automatica. [Esempio su Cloud Run](../benchmarks/results/android-cloud/README.md).
+
+Un avvio del laboratorio genera un nuovo `session_id`. Il CSV riporta anche
+`captured_at_utc`, `app_version`, `network`, `deployment` e `auth_ms` per la
+verifica del token e dell'edificio sul server. L'app rileva Cloud Run dal
+dominio HTTPS del servizio Vision, la demo usa `local` e le altre destinazioni
+restano `unknown`. La scelta **Altra** lascia la rete vuota. Prima della prima
+misura il telefono calcola `capture_sha256` su pose, dimensioni e foto
+originali, senza nome stanza, ID utente o edificio. Al primo nuovo test i campi
+aggiunti restano vuoti sulle righe storiche. Conserva l'export in privato.
 
 Ogni richiesta usa `POST /v1/reconstruct`, header `X-RoomLego-Benchmark: 1`,
 multipart fino a 20 MiB e un nuovo UUID `run_id` come `request_id`. Il
@@ -341,7 +361,7 @@ il flusso e vanno escluse dalle valutazioni su ambienti reali.
 `total_ms` parte prima del resize e termina dopo la lettura e verifica della
 risposta e la pulizia dei file ridotti. `sent_bytes` e `received_bytes` sono
 byte applicativi del corpo. `wan_body_bytes` conta i corpi della prova Cloud
-e vale zero per Edge, assumendo Edge su LAN. Queste misure escludono header,
+e resta vuoto per Edge. Lo zero storico indica una misura assente. I dati escludono header,
 TLS, traffico di autenticazione e ritrasmissioni. `first_inference` segnala
 la prima inferenza del processo, separatamente dalla latenza di avvio.
 
@@ -369,9 +389,10 @@ Lo scarto di chiusura è la distanza angolare minima dalla direzione iniziale
 e può includere un errore di riallineamento manuale. L’app segnala valori
 superiori a 5° e lascia all’utente la scelta di ripetere l’acquisizione.
 Dopo una ripresa, il riferimento è la posa scelta con **Allinea e continua**.
-La misura resta nella bozza Room fino all’invio o all’eliminazione, anche
-dopo la chiusura dell’app. Il multipart e il file `metadata.json` mantengono
-gli otto scatti originali. Se chiudi l’app prima della misura, ritrovi la bozza
+Lo scarto copre solo il tratto successivo. Room e il manifest privato
+`metadata.json` registrano `closure_deg` e `closure_partial` fino all'invio
+o all'eliminazione. Il multipart di Android e il replay omettono questi campi.
+Se chiudi l’app prima della misura, ritrovi la bozza
 completa pronta per l’invio.
 
 Per continuare una scansione interrotta, apri lo stesso edificio con lo stesso
@@ -410,17 +431,25 @@ Firebase dell’utente autenticato. Gli indirizzi si modificano in **Server** se
 Con Firebase configurato, l’app osserva in sola lettura `buildings/{b}` e
 `buildings/{b}/rooms` mentre l’edificio è aperto. I dati confermati dal server
 segnalano nuove versioni del layout e nuove stanze o versioni degli altri membri.
-Per l’autore, anche la prima lettura dal server può segnalare che una proposta
+Il primo confronto usa la cache locale, anche per gli aggiornamenti avvenuti
+ad app chiusa. Per l’autore, anche la prima lettura dal server può segnalare che una proposta
 locale `PENDING_SYNC` è arrivata nel Cloud. Il confronto usa edificio, autore,
 ID della stanza e ID della richiesta. **Attiva notifiche** abilita anche la
-notifica locale, con permesso Android 13+.
+notifica locale, con permesso Android 13+. Gli avvisi successivi hanno notifiche
+distinte. Se un listener si interrompe, l’app mostra un avviso. Aggiorna
+l’edificio e riaprilo per riattivare l’ascolto.
 
 Per verificare il flusso offline in demo, lascia l’Edge raggiungibile e ferma
 l’API prima dell’invio. Salva le correzioni dell’autore, chiudi e riapri l’app
 e verifica la proposta in attesa. Riavvia l’API e attendi il retry dell’Edge.
-Con Firebase, per la stessa prova occorre una verifica dei membri già riuscita
-e ancora valida sull’Edge prima di interrompere il collegamento verso il Cloud.
-Alla riconnessione, salva eventuali modifiche aperte e scegli **Aggiorna e
+Con Firebase, avvia la prova subito dopo un accesso e una verifica dei membri
+riusciti. Il token del telefono e la verifica dei membri sull’Edge hanno
+una validità di circa un’ora ciascuno, calcolata dall’ultimo rinnovo. Anche
+i certificati per verificare il token devono essere disponibili sull’Edge.
+Un riavvio dell’Edge durante l’interruzione può impedire la verifica. In caso
+di errore di accesso o rete ripristina Internet e riprova prima di uscire
+dall’account.
+Alla riconnessione scegli **Aggiorna stato** nell’editor o **Aggiorna e
 sincronizza** nell’edificio. L’app rilegge l’API e conserva le correzioni
 locali. Verifica che la proposta compaia una sola volta e che l’autore possa
 pubblicarla. Dal secondo account aggiorna l’edificio e verifica la sola lettura.

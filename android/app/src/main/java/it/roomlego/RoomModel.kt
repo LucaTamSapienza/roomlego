@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import java.io.File
 import java.io.IOException
@@ -39,6 +40,8 @@ data class Ui(
     val busy: Boolean = false,
     val message: String? = null,
     val conflict: Boolean = false,
+    val failed: Boolean = false,
+    val listenerError: String? = null,
     val layoutDraft: Layout? = null,
     val report: List<Measurement> = emptyList(),
     val hasCsv: Boolean = false,
@@ -87,7 +90,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun runTask(upload: Boolean = false, action: suspend () -> Unit) {
         if (ui.busy) return
-        update(ui.copy(busy = true, message = null))
+        update(ui.copy(busy = true, message = null, failed = false))
         viewModelScope.launch {
             try {
                 action()
@@ -95,13 +98,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 throw cancel
             } catch (error: Exception) {
                 val message = when (error) {
-                    is HttpFailure, is IllegalArgumentException -> error.message
-                    is IOException -> if (upload) "Invio interrotto. Verifica la rete e aggiorna l’edificio prima di riprovare."
+                    is FirebaseNetworkException -> "Firebase irraggiungibile. Ripristina Internet e riprova."
+                    is HttpFailure, is IllegalArgumentException -> error.message ?: "Dati non validi. Verifica le modifiche."
+                    is IOException -> if (upload) "Invio interrotto. Verifica la rete."
                         else "Connessione o file indisponibile. Riprova."
                     else -> "Operazione fallita. Controlla accesso e configurazione."
                 }
-                val feedback = if (upload) "$message Bozza conservata. Per reinviare, tocca Invia all’Edge." else message
-                update(ui.copy(message = feedback, conflict = ui.conflict || (error as? HttpFailure)?.status == 409))
+                val conflict = ui.conflict || (error as? HttpFailure)?.status == 409
+                val feedback = if (upload) uploadFeedback(message, conflict) else message
+                update(ui.copy(message = feedback, conflict = conflict, failed = true))
             } finally {
                 update(ui.copy(busy = false, progress = null))
             }
@@ -112,7 +117,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (ui.demo && ui.uid in demoUsers) return "demo-${ui.uid}"
         val user = auth?.currentUser
         require(user != null && user.uid == ui.uid) { "Accedi di nuovo." }
-        return user.getIdToken(false).await().token ?: error("Token assente")
+        return user.getIdToken(false).await().token
+            ?: throw IllegalArgumentException("Token Firebase indisponibile. Verifica la connessione e riprova.")
     }
 
     private fun api() = Api(Servers.parse(ui.servers.edge, ui.servers.cloud, ui.demo, ui.servers.vision))
@@ -127,7 +133,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun loginDemo(uid: String) = runTask {
-        require(uid in demoUsers)
+        require(uid in demoUsers) { "Utente demo non disponibile." }
         auth?.signOut()
         prefs.edit().putString("demo", uid).apply()
         update(Ui(uid, true, addresses(true), busy = true))
@@ -185,7 +191,15 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(message = status))
     }
 
-    fun refresh() = runTask {
+    fun refresh() = runTask { refreshBuilding() }
+
+    fun refreshRoom(plan: Floorplan) = runTask {
+        if (plan != ui.room) saveDraft(plan)
+        refreshBuilding()
+    }
+
+    private suspend fun refreshBuilding() {
+        val editing = if (ui.page == Page.EDIT) ui.room else null
         val sequence = ui.updateSequence
         val api = api()
         val token = token()
@@ -203,17 +217,26 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 pending.authorUid == ui.uid && pending.syncStatus == "PENDING_SYNC" &&
                     merged.rooms.any { it.sameRoom(pending) && it.syncStatus == "SYNCED" }
             }
+            val current = editing?.let { original ->
+                requireNotNull(merged.rooms.find { it.sameRoom(original) }) {
+                    "Stanza assente dal Cloud. La copia locale è conservata."
+                }
+            }
             val list = ui.buildings.map { if (it.buildingId == building.buildingId) building else it }
             storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(list))))
             saveDetail(merged)
             val draft = ui.layoutDraft
             val stale = draft != null && draft.version != (merged.layout?.version ?: 0)
             val message = when {
+                current?.confirmed == true -> "Stanza pubblicata · v1. Confronta la bozza locale."
+                current?.syncStatus == "SYNCED" -> "Proposta sincronizzata. Verifica e pubblica."
+                current != null -> "L’Edge deve ancora sincronizzare la proposta. Riprova più tardi."
                 stale -> "Nuova versione Cloud. La bozza 2D locale è conservata."
                 released -> "Proposta sincronizzata. Apri la stanza per verificare e pubblicare."
                 else -> "Stanze e planimetria aggiornate."
             }
-            update(ui.copy(page = Page.BUILDING, layout = null, selected = null, conflict = false,
+            update(ui.copy(page = if (current != null) Page.EDIT else Page.BUILDING,
+                layout = null, selected = current?.requestId, conflict = false,
                 buildings = list, remoteUpdate = ui.remoteUpdate.takeIf { sequence != ui.updateSequence },
                 message = message))
         }
@@ -241,20 +264,22 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (ui.busy) return
         ui.review?.shot?.file?.delete()
         val detail = ui.detail
-        update(ui.copy(page = page, message = null, conflict = false, burst = null, selected = null,
+        update(ui.copy(page = page, message = null, failed = false, conflict = false, burst = null, selected = null,
             review = null, reference = null,
             detail = if (page == Page.HOME) null else detail,
             layout = if (page == Page.LAYOUT) ui.layoutDraft ?: detail?.layout ?: detail?.emptyLayout() else null,
             layoutDraft = if (page == Page.HOME) null else ui.layoutDraft,
-            remoteUpdate = if (page == Page.HOME) null else ui.remoteUpdate))
+            remoteUpdate = if (page == Page.HOME) null else ui.remoteUpdate,
+            listenerError = if (page == Page.HOME) null else ui.listenerError))
     }
 
     fun edit(room: Floorplan) {
-        if (!ui.busy) update(ui.copy(page = Page.EDIT, selected = room.requestId, message = null))
+        if (!ui.busy) update(ui.copy(page = Page.EDIT, selected = room.requestId,
+            message = null, failed = false, conflict = false))
     }
 
     fun start(name: String, width: Double, depth: Double, synthetic: Boolean) = runTask {
-        require(!synthetic || ui.canUseTestImages)
+        require(!synthetic || ui.canUseTestImages) { "Immagini di test indisponibili per questo edificio." }
         val burst = Burst(app.filesDir, ui.detail!!.buildingId, name, width, depth, synthetic)
         if (synthetic) {
             withContext(Dispatchers.IO) { generateTestBurst(burst) }
@@ -263,7 +288,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun resume(draft: Draft) = runTask {
-        require(draft in ui.drafts)
+        require(draft in ui.drafts) { "Bozza non disponibile. Riapri l’edificio." }
         val building = ui.detail!!.buildingId
         val scope = ui.scope
         val (burst, reference) = withContext(Dispatchers.IO) {
@@ -346,9 +371,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun closeTurn(pose: Pose?) = runTask {
         val session = ui.burst ?: return@runTask
-        require(session.count == FRAME_COUNT && ui.reference != null)
+        require(session.count == FRAME_COUNT && ui.reference != null) { "Controllo di chiusura non disponibile." }
         val message = if (pose == null) "8 foto salvate. Controllo saltato." else {
-            val degrees = closureError(requireNotNull(session.origin), pose)
+            val origin = requireNotNull(session.origin) { "Posa iniziale mancante. Salta il controllo." }
+            val degrees = closureError(origin, pose)
             val draft = ui.drafts.single { it.requestId == session.id }.withClosure(degrees, session.resumed)
             withContext(Dispatchers.IO) { session.saveClosure(degrees) }
             storage.retain(draft)
@@ -372,8 +398,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun upload(draft: Draft) = runTask(upload = true) {
         require(draft in ui.drafts && draft.count == FRAME_COUNT && draft.scope == ui.scope &&
-            draft.buildingId == ui.detail?.buildingId)
-        require(ui.detail!!.rooms.none { it.requestId == draft.requestId }) { "Proposta già presente." }
+            draft.buildingId == ui.detail?.buildingId) { "Bozza incompleta o non disponibile per questo edificio." }
+        if (ui.detail!!.rooms.any { it.requestId == draft.requestId }) {
+            update(ui.copy(message = "Proposta già presente. Puoi eliminare le foto locali."))
+            return@runTask
+        }
         val metadata = json.fromJson(draft.manifest, Metadata::class.java)
         require(metadata.requestId == draft.requestId && metadata.buildingId == draft.buildingId &&
             metadata.frames.size == FRAME_COUNT) { "Dati della bozza incoerenti." }
@@ -398,20 +427,47 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (!removed) update(ui.copy(message = "Pianta ricevuta. Alcuni file locali sono rimasti sul dispositivo."))
     }
 
-    fun saveRoom(room: Floorplan, publish: Boolean) = runTask {
-        require(room.authorUid == ui.uid && !room.confirmed && ui.room?.sameRoom(room) == true &&
-            ui.room?.confirmed == false && ui.room?.syncStatus == room.syncStatus)
-        saveDetail(ui.detail!!.withEdit(room))
-        if (publish) {
-            require(room.syncStatus == "SYNCED") { "Aggiorna dopo la sincronizzazione dell’Edge." }
-            val api = api()
-            val token = token()
-            val saved = withContext(Dispatchers.IO) { api.confirm(token, room) }
-            require(saved.confirmed && saved.version == 1 && saved.sameRoom(room))
-            saveDetail(ui.detail!!.published(saved))
+    private suspend fun saveDraft(plan: Floorplan) {
+        val current = ui.room
+        require(plan.authorUid == ui.uid && !plan.confirmed && current != null &&
+            !current.confirmed && current.sameRoom(plan) && current.syncStatus == plan.syncStatus) {
+            "La stanza è cambiata. Verifica lo stato prima di salvare."
         }
-        update(ui.copy(page = Page.BUILDING, selected = null,
-            message = if (publish) "Stanza pubblicata · v1" else "Modifiche salvate sul dispositivo."))
+        saveDetail(ui.detail!!.withEdit(plan))
+    }
+
+    fun saveRoom(plan: Floorplan, exit: Boolean = false) = runTask {
+        saveDraft(plan)
+        update(ui.copy(page = if (exit) Page.BUILDING else Page.EDIT,
+            selected = if (exit) null else plan.requestId, message = "Modifiche salvate sul dispositivo."))
+    }
+
+    fun publishRoom(plan: Floorplan) = runTask {
+        saveDraft(plan)
+        val payload = plan.forPublication()
+        val api = api()
+        val token = token()
+        try {
+            val saved = withContext(Dispatchers.IO) { api.confirm(token, payload) }
+            require(saved.confirmed && saved.version == 1 && saved.sameRoom(plan)) {
+                "Risposta di pubblicazione incoerente."
+            }
+            saveDetail(ui.detail!!.published(saved))
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: HttpFailure) {
+            throw failure
+        } catch (failure: Exception) {
+            // La richiesta può essere riuscita anche se la risposta o la scrittura locale falliscono.
+            update(ui.copy(conflict = true, failed = true,
+                message = "Conferma incerta. Ricarica dal Cloud per verificare la versione."))
+            return@runTask
+        }
+        update(ui.copy(page = Page.BUILDING, selected = null, message = "Stanza pubblicata · v1"))
+    }
+
+    fun dismissEditorMessage() {
+        if (ui.page == Page.EDIT && !ui.busy) update(ui.copy(message = null, failed = false))
     }
 
     fun discardArchivedEdit() = runTask {
@@ -441,7 +497,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val api = api()
         val token = token()
         val saved = withContext(Dispatchers.IO) { api.save(token, layout) }
-        require(saved.version == layout.version + 1 && saved.buildingId == layout.buildingId)
+        require(saved.version == layout.version + 1 && saved.buildingId == layout.buildingId) {
+            "Risposta incoerente. Aggiorna dal Cloud per verificare la planimetria."
+        }
         val detail = ui.detail!!.copy(layout = saved)
         storage.published(snapshot(detail), layoutKey(detail))
         update(ui.copy(detail = detail, layout = saved, layoutDraft = null,
@@ -463,9 +521,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun benchmark(draft: Draft?, repeats: Int, network: TrialNetwork) = runTask {
-        require(ui.page == Page.LAB && repeats in setOf(1, 5))
+        require(ui.page == Page.LAB && repeats in setOf(1, 5)) { "Controlla il numero di prove nel laboratorio." }
         require(ui.servers.vision.isNotBlank()) { "Configura Cloud Vision in Server." }
-        require(if (draft == null) ui.demo else draft in ui.drafts && draft.count == FRAME_COUNT)
+        require(if (draft == null) ui.demo else draft in ui.drafts && draft.count == FRAME_COUNT) {
+            "Scegli una bozza completa di 8 foto."
+        }
         val api = api()
         val token = token()
         val csv = csvFile()
@@ -494,6 +554,12 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             }
         } finally {
             withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { temp.deleteRecursively() }
+        }
+    }
+
+    fun listenerFailed(scope: String, building: String) {
+        if (ui.scope == scope && ui.detail?.buildingId == building) {
+            update(ui.copy(listenerError = "Avvisi interrotti. Aggiorna l’edificio e riaprilo per riattivarli."))
         }
     }
 

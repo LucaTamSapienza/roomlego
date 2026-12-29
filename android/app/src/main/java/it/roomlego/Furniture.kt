@@ -10,6 +10,20 @@ val furnitureNames = linkedMapOf(
     "cabinet" to "Mobile"
 )
 
+internal fun Geometry.defaultFurniture(id: String, type: String, wall: String): Furniture {
+    val (width, depth, height) = when (type) {
+        "desk" -> Triple(1.2, 0.6, 0.75)
+        "chair" -> Triple(0.45, 0.45, 0.9)
+        "table" -> Triple(1.4, 0.8, 0.75)
+        "sofa" -> Triple(2.0, 0.9, 0.85)
+        "bed" -> Triple(1.6, 2.0, 0.5)
+        "bookshelf" -> Triple(0.8, 0.3, 1.8)
+        "cabinet" -> Triple(1.0, 0.5, 1.2)
+        else -> error("Tipo di arredo sconosciuto.")
+    }
+    return placeFurniture(id, type, wall, length(wall) / 2, width, depth, height)
+}
+
 // Le coordinate sono il centro dell'ingombro. La larghezza segue il muro.
 data class Furniture(
     val id: String,

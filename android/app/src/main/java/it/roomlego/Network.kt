@@ -67,13 +67,19 @@ fun multipart(metadata: Metadata, folder: File): MultipartBody {
     }
 }
 
+internal fun uploadFeedback(message: String, conflict: Boolean): String {
+    val advice = if (conflict) "Controlla se la proposta è già presente prima di reinviare."
+        else "Verifica lo stato dell’edificio prima di riprovare."
+    return "$message Bozza conservata. $advice"
+}
+
 class HttpFailure(val status: Int) : IOException(when (status) {
-    401 -> "Accesso scaduto. Accedi di nuovo."
+    401 -> "Verifica dell’accesso fallita. Controlla Internet e riprova prima di accedere di nuovo."
     403 -> "Accesso negato per questo edificio."
     409 -> "Conflitto di versione. Aggiorna dal Cloud prima di riprovare."
     413 -> "Invio oltre 20 MiB."
     422 -> "Dati rifiutati. Controlla misure, porte e posizioni."
-    503 -> "Servizio temporaneamente indisponibile (503). Attendi e riprova."
+    503 -> "Servizio indisponibile (503). Verifica la connessione al Cloud e riprova."
     else -> "Il server ha risposto con errore $status."
 })
 

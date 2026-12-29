@@ -12,6 +12,9 @@ internal sealed interface PlanElement {
     data class Item(val id: String) : PlanElement
 }
 
+internal fun PlanElement?.canDrag(selected: PlanElement?, editable: Boolean) =
+    editable && this == selected && (this is PlanElement.Item || this is PlanElement.Aperture)
+
 internal fun Floorplan.opening(target: PlanElement.Aperture) = openings.first { it.id == target.id }
 internal fun Floorplan.item(target: PlanElement.Item) = furniture.first { it.id == target.id }
 
@@ -91,7 +94,7 @@ private fun Bounds.distance(p: Point) = hypot(
     maxOf(left - p.x, 0.0, p.x - right), maxOf(top - p.y, 0.0, p.y - bottom)
 )
 
-internal fun Floorplan.hit(p: Point, radius: Double): PlanElement? {
+internal fun Floorplan.hit(p: Point, radius: Double, selected: PlanElement? = null): PlanElement? {
     val shape = geometry
     val aperture = openings.minByOrNull {
         val delta = abs(shape.project(it.wallId, p) - it.offsetM)
@@ -105,6 +108,9 @@ internal fun Floorplan.hit(p: Point, radius: Double): PlanElement? {
     val outside = p.x < 0 || p.y < 0 || p.x > shape.widthM || p.y > shape.depthM
     if (outside && shape.distance(wall, p) <= radius) return PlanElement.Wall(wall)
     val placement = Placement(roomId)
+    if (selected is PlanElement.Item && item(selected).footprint(placement).distance(p) <= radius / 2) {
+        return selected
+    }
     val item = furniture.asReversed().minByOrNull { it.footprint(placement).distance(p) }
     if (item != null && item.footprint(placement).distance(p) <= radius / 2) return PlanElement.Item(item.id)
     return if (shape.distance(wall, p) <= radius) PlanElement.Wall(wall) else null

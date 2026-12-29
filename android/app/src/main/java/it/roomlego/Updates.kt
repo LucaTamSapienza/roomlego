@@ -20,8 +20,8 @@ internal data class RoomNotice(
     val roomId: String, val requestId: String?, val author: String, val version: Long, val status: String?
 )
 
-internal class RoomUpdates(private val uid: String, private val building: String) {
-    private var others: Map<String, Long>? = null
+internal class RoomUpdates(private val uid: String, private val building: String, cached: Detail? = null) {
+    private var others = cached?.rooms?.filter { it.authorUid != uid }?.associate { it.roomId to it.version.toLong() }
     private var own = emptyList<RoomNotice>()
     private val reported = mutableSetOf<String>()
 
@@ -62,7 +62,7 @@ private fun notify(context: Context, message: String) {
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setAutoCancel(true)
         .build()
-    notifications.notify(1, notification)
+    notifications.notify(java.util.UUID.randomUUID().toString(), 1, notification)
 }
 
 @Composable
@@ -70,7 +70,7 @@ fun ObserveBuilding(ui: Ui, model: RoomModel) {
     if (ui.demo || !model.firebaseReady || ui.detail == null) return
     val context = LocalContext.current.applicationContext
     val building = ui.detail.buildingId
-    val updates = remember(ui.scope, building) { RoomUpdates(ui.uid, building) }
+    val updates = remember(ui.scope, building) { RoomUpdates(ui.uid, building, ui.detail) }
     fun changed(message: String) {
         if (model.remoteChanged(ui.scope, building, message)) notify(context, message)
     }
@@ -83,17 +83,27 @@ fun ObserveBuilding(ui: Ui, model: RoomModel) {
     LaunchedEffect(updates, ui.detail) { checkOwn() }
     DisposableEffect(ui.scope, building) {
         val document = FirebaseFirestore.getInstance().collection("buildings").document(building)
-        var lastVersion: Long? = null
+        var lastVersion = ui.detail.layout?.version?.toLong() ?: 0L
         var active = true
         val layout = document.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-            if (!active || error != null || snapshot == null || snapshot.metadata.isFromCache ||
+            if (!active) return@addSnapshotListener
+            if (error != null) {
+                model.listenerFailed(ui.scope, building)
+                return@addSnapshotListener
+            }
+            if (snapshot == null || snapshot.metadata.isFromCache ||
                 snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
             val version = snapshot.getLong("layout.version") ?: 0L
-            if (lastVersion != null && version > lastVersion!!) changed("Planimetria v$version disponibile. Aggiorna l’edificio.")
+            if (version > lastVersion) changed("Planimetria v$version disponibile. Aggiorna l’edificio.")
             lastVersion = version
         }
         val rooms = document.collection("rooms").addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-            if (!active || error != null || snapshot == null || snapshot.metadata.isFromCache ||
+            if (!active) return@addSnapshotListener
+            if (error != null) {
+                model.listenerFailed(ui.scope, building)
+                return@addSnapshotListener
+            }
+            if (snapshot == null || snapshot.metadata.isFromCache ||
                 snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
             val notices = snapshot.documents.mapNotNull {
                 val author = it.getString("author_uid") ?: return@mapNotNull null

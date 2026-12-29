@@ -22,6 +22,37 @@ class EditorGeometryTest {
     }
 
     @Test
+    fun onlySelectedObjectsMoveAndTheSelectedFootprintTakesPriority() {
+        val target = PlanElement.Item("A")
+        val overlap = plan.replace(desk.copy(id = "B"))
+        val point = Point(1.0, 0.3)
+        assertEquals(PlanElement.Item("B"), overlap.hit(point, 0.15))
+        assertEquals(target, overlap.hit(point, 0.15, target))
+        assertFalse(target.canDrag(null, true))
+        assertFalse(target.canDrag(target, false))
+        assertTrue(target.canDrag(target, true))
+        val aperture = PlanElement.Aperture("A")
+        assertFalse(aperture.canDrag(target, true))
+        assertTrue(aperture.canDrag(aperture, true))
+        val wall = PlanElement.Wall("W1")
+        assertFalse(wall.canDrag(wall, true))
+    }
+
+    @Test
+    fun newFurnitureStartsCenteredAndFieldsHideFloatingPointNoise() {
+        for (type in furnitureNames.keys) for (wall in directions.keys) {
+            val item = shape.defaultFurniture("F1", type, wall)
+            assertEquals(type, item.type)
+            assertEquals(shape.length(wall) / 2, item.offset(shape), 1e-9)
+            assertEquals(0.0, item.confidence, 0.0)
+            item.validate(shape)
+        }
+        assertEquals("1,3", field(1.3000000000000003))
+        assertEquals("0,751", field(0.7506))
+        assertEquals("2", field(2.0))
+    }
+
+    @Test
     fun furnitureDragRotatesToEachWallAndPreservesMeasurements() {
         val target = PlanElement.Item("A")
         for (wall in directions.keys) {

@@ -1,3 +1,5 @@
+import sqlite3
+from contextlib import closing
 from unittest.mock import Mock
 
 import firebase_admin
@@ -5,11 +7,12 @@ import google.auth
 import httpx
 import pytest
 from fastapi import HTTPException
+from firebase_admin import auth
 from google.auth import impersonated_credentials
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
 
-from sync import Cloud
+from sync import Cloud, Outbox
 
 API = "https://api.example"
 EDGE = "edge@test-project.iam.gserviceaccount.com"
@@ -31,7 +34,6 @@ def auth_mocks(monkeypatch):
     monkeypatch.setattr(
         service_account.IDTokenCredentials, "from_service_account_file", Mock()
     )
-    monkeypatch.setattr(httpx.Client, "put", Mock(return_value=httpx.Response(200)))
 
 
 @pytest.fixture
@@ -42,6 +44,24 @@ def membership_cloud(auth_mocks):
     with httpx.Client(transport=httpx.MockTransport(handler), timeout=3) as client:
         cloud.client = client
         yield cloud, handler
+
+
+@pytest.mark.parametrize(
+    "failure, status",
+    [
+        (auth.CertificateFetchError("unavailable", None), 503),
+        (google.auth.exceptions.TransportError("offline"), 503),
+        (auth.InvalidIdTokenError("invalid"), 401),
+        (auth.ExpiredIdTokenError("expired", None), 401),
+        (ValueError("malformed"), 401),
+    ],
+)
+def test_token_verification_failure(auth_mocks, monkeypatch, failure, status):
+    monkeypatch.setattr(auth, "verify_id_token", Mock(side_effect=failure))
+    with pytest.raises(HTTPException) as error:
+        Cloud().verify("token")
+    assert error.value.status_code == status
+    assert error.value.detail == HTTPException(status).detail
 
 
 def test_membership_get_allows_cold_start(membership_cloud):
@@ -70,7 +90,9 @@ def test_membership_timeout_without_cache_returns_503(membership_cloud):
 
 
 @pytest.mark.parametrize(
-    "denial", [httpx.Response(403), httpx.Response(200, json={"members": []})]
+    "denial",
+    [httpx.Response(s) for s in (401, 403, 404)]
+    + [httpx.Response(200, json={"members": []})],
 )
 def test_membership_denial_invalidates_cache(membership_cloud, denial):
     cloud, handler = membership_cloud
@@ -88,7 +110,63 @@ def test_membership_denial_invalidates_cache(membership_cloud, denial):
     assert error.value.status_code == 503
 
 
-def test_edge_adc_uses_impersonated_id_token_and_refreshes_when_needed(auth_mocks):
+@pytest.mark.parametrize("status", [408, 429, 500, 503, 504])
+def test_transient_membership_keeps_original_deadline(
+    membership_cloud, monkeypatch, status
+):
+    cloud, handler = membership_cloud
+    clock = Mock(return_value=100)
+    monkeypatch.setattr("sync.time.monotonic", clock)
+    handler.return_value = httpx.Response(status)
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 503
+    handler.return_value = httpx.Response(200, json={"members": ["alice"]})
+    cloud.authorize("alice", "token", "building")
+    handler.return_value = httpx.Response(status)
+    clock.return_value = 3699
+    cloud.authorize("alice", "token", "building")
+    for uid, building in (("bob", "building"), ("alice", "other")):
+        with pytest.raises(HTTPException) as error:
+            cloud.authorize(uid, "token", building)
+        assert error.value.status_code == 503
+    handler.side_effect = httpx.ConnectError("offline")
+    cloud.authorize("alice", "token", "building")
+    clock.return_value = 3700
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(302),
+        httpx.Response(400),
+        httpx.Response(200),
+        httpx.Response(200, json={"members": ["alice", None]}),
+    ],
+)
+def test_unknown_membership_fails_closed(membership_cloud, response):
+    cloud, handler = membership_cloud
+    handler.return_value = httpx.Response(200, json={"members": ["alice"]})
+    cloud.authorize("alice", "token", "building")
+    handler.return_value = response
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 503
+    handler.return_value = httpx.Response(503)
+    cloud.authorize("alice", "token", "building")
+    cloud.mode = "cloud"
+    with pytest.raises(HTTPException) as error:
+        cloud.authorize("alice", "token", "building")
+    assert error.value.status_code == 503
+
+
+def test_edge_adc_uses_impersonated_id_token_and_refreshes_when_needed(
+    auth_mocks, monkeypatch
+):
+    monkeypatch.setattr(httpx.Client, "put", Mock(return_value=httpx.Response(200)))
     cloud = Cloud()
     google.auth.default.assert_called_once()
     source, _ = google.auth.default.return_value
@@ -101,6 +179,7 @@ def test_edge_adc_uses_impersonated_id_token_and_refreshes_when_needed(auth_mock
         include_email=True,
     )
     service_account.IDTokenCredentials.from_service_account_file.assert_not_called()
+
     token = impersonated_credentials.IDTokenCredentials.return_value
     token.valid = False
 
@@ -141,3 +220,91 @@ def test_only_production_edge_uses_edge_credentials(auth_mocks, monkeypatch, mod
     impersonated_credentials.Credentials.assert_not_called()
     impersonated_credentials.IDTokenCredentials.assert_not_called()
     service_account.IDTokenCredentials.from_service_account_file.assert_not_called()
+
+
+def proposal(key):
+    return {
+        "request_id": key,
+        "building_id": "building",
+        "telemetry": {"cloud_json_bytes": 0},
+    }
+
+
+@pytest.mark.parametrize(
+    "status, limit", [(409, 1), (422, 1), (401, 3), (403, 3), (404, 3)]
+)
+def test_persistent_rejection_is_durable_and_isolated(
+    membership_cloud, tmp_path, status, limit
+):
+    cloud, handler = membership_cloud
+    cloud.credentials = None
+    path = tmp_path / "outbox.db"
+    outbox = Outbox(path, cloud)
+    handler.return_value = httpx.Response(status, text="private details")
+    assert outbox.submit(proposal("first"), "digest")["sync_status"] == "PENDING_SYNC"
+    for _ in range(4):
+        outbox.retry()
+    assert handler.call_count == limit
+    outbox = Outbox(path, cloud)
+    handler.return_value = httpx.Response(200)
+    outbox.retry()
+    assert outbox.submit(proposal("first"), "digest")["sync_status"] == "PENDING_SYNC"
+    assert outbox.submit(proposal("second"), "digest")["sync_status"] == "SYNCED"
+    assert handler.call_count == limit + 1
+    assert outbox.counts() == (0, 1)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(
+            "SELECT payload,synced FROM proposals WHERE id='first'"
+        ).fetchone() == (handler.call_args_list[0].args[0].content, 0)
+        assert db.execute("SELECT status FROM rejections").fetchone() == (status,)
+    assert not outbox.requeue("second")
+    assert outbox.requeue("first")
+    assert outbox.counts() == (1, 0)
+    outbox.retry()
+    assert outbox.counts() == (0, 0)
+    assert (
+        handler.call_args.args[0].content == handler.call_args_list[0].args[0].content
+    )
+
+
+@pytest.mark.parametrize("status", [408, 425, 429, 503, 403])
+def test_retry_recovers_with_original_bytes(membership_cloud, tmp_path, status):
+    cloud, handler = membership_cloud
+    cloud.credentials = None
+    outbox = Outbox(tmp_path / "outbox.db", cloud)
+    handler.side_effect = [httpx.Response(status), httpx.Response(200)]
+    outbox.submit(proposal("first"), "digest")
+    assert outbox.counts() == (1, 0)
+    outbox.retry()
+    assert outbox.counts() == (0, 0)
+    first, second = handler.call_args_list
+    assert first.args[0].content == second.args[0].content
+
+
+def test_legacy_outbox_and_unexpected_failure(tmp_path, caplog):
+    path = tmp_path / "legacy.db"
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(
+            "CREATE TABLE proposals (id TEXT PRIMARY KEY, digest TEXT, payload BLOB, synced INTEGER DEFAULT 0)"
+        )
+        db.executemany(
+            "INSERT INTO proposals VALUES (?, ?, ?, ?)",
+            [
+                ("first", "a", b'{"a":1}', 0),
+                ("second", "b", b'{"b":2}', 0),
+                ("done", "c", b'{"c":3}', 1),
+            ],
+        )
+    cloud = Mock()
+    cloud.put.side_effect = [RuntimeError("private details"), True, True]
+    outbox = Outbox(path, cloud)
+    outbox.retry()
+    assert outbox.counts() == (1, 0)
+    outbox.retry()
+    assert outbox.counts() == (0, 0)
+    assert [call.args[1] for call in cloud.put.call_args_list] == [
+        b'{"a":1}',
+        b'{"b":2}',
+        b'{"a":1}',
+    ]
+    assert "private details" not in caplog.text

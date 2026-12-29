@@ -107,8 +107,19 @@ def assess_depth(captures):
             issues.append(f"insufficient_{key}s")
         if key == "capture_id" and len(set(ids)) != len(ids):
             issues.append("duplicate_capture")
-    if any(report["issues"] for report in reports):
-        issues.append("invalid_or_inaccurate_capture")
+    if any(
+        {"missing_provenance", "invalid_burst", "incomplete_walls"}.intersection(
+            report["issues"]
+        )
+        for report in reports
+    ):
+        issues.append("incomplete_capture")
+    insufficient = bool(issues)
+    if any(
+        {"wall_error", "dimension_error"}.intersection(report["issues"])
+        for report in reports
+    ):
+        issues.append("inaccurate_capture")
     errors = [
         sample["error_cm"]
         for report in reports
@@ -118,8 +129,13 @@ def assess_depth(captures):
     spread = round(max(errors) - min(errors), 8) if errors else None
     if spread is not None and spread > LIMIT_CM:
         issues.append("unstable_errors")
+    decision = "candidate_for_review"
+    if insufficient:
+        decision = "insufficient_evidence"
+    elif issues:
+        decision = "assisted"
     return {
-        "decision": "assisted" if issues else "candidate_for_review",
+        "decision": decision,
         "limit_cm": LIMIT_CM,
         "pose_limit_deg": POSE_LIMIT_DEG,
         "signed_error_range_cm": spread,

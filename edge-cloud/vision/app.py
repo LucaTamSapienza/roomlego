@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import io
+import logging
 import os
 import time
 from contextlib import asynccontextmanager, suppress
@@ -8,7 +9,7 @@ from typing import Annotated, Literal
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -21,6 +22,7 @@ from geometry import fuse, opencv
 from sync import Cloud, Outbox
 
 LIMIT = 20 * 1024 * 1024
+logger = logging.getLogger(__name__)
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")]
 Dimension = Annotated[float, Field(gt=0, le=100, strict=True)]
 
@@ -179,7 +181,10 @@ def process(meta, files, size, uid, mode, detect):
 
 async def retry(outbox):
     while True:
-        await run_in_threadpool(outbox.retry)
+        try:
+            await run_in_threadpool(outbox.retry)
+        except Exception:  # noqa: BLE001 - keep the background worker alive
+            logger.warning("Outbox retry failed, rescheduling")
         await asyncio.sleep(5)
 
 
@@ -216,7 +221,11 @@ app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/health")
-def health():
+def health(response: Response):
+    if app.state.cloud.mode == "edge":
+        pending, rejected = app.state.outbox.counts()
+        response.headers["X-RoomLego-Outbox-Pending"] = str(pending)
+        response.headers["X-RoomLego-Outbox-Rejected"] = str(rejected)
     return {"status": "ok", "backend": app.state.backend, "mode": app.state.cloud.mode}
 
 
@@ -235,11 +244,15 @@ async def reconstruct(request: Request):
         raise HTTPException(400) from None
     if size > LIMIT:
         raise HTTPException(413)
+    start = time.perf_counter()
     uid = await run_in_threadpool(cloud.verify, auth[1])
+    auth_seconds = time.perf_counter() - start
     async with app.state.lock:
         meta, files, size = await parse(request)
         try:
+            start = time.perf_counter()
             await run_in_threadpool(cloud.authorize, uid, auth[1], meta.building_id)
+            auth_seconds += time.perf_counter() - start
             room, digest = await run_in_threadpool(
                 process, meta, files, size, uid, cloud.mode, app.state.detect
             )
@@ -254,5 +267,6 @@ async def reconstruct(request: Request):
             headers={
                 "X-RoomLego-First-Inference": str(int(cold)),
                 "X-RoomLego-Backend": app.state.backend,
+                "X-RoomLego-Auth-Ms": f"{auth_seconds * 1000:.3f}",
             },
         )

@@ -47,7 +47,7 @@ def test_two_rooms_and_cardinal_frames_only():
 def test_repeated_or_incomplete_captures_fall_back():
     a, b = synthetic_capture("a"), synthetic_capture("b")
     for captures in ([], [a], [a, a], [a, dict(b, room_id=a["room_id"])]):
-        assert assess_depth(captures)["decision"] == "assisted"
+        assert assess_depth(captures)["decision"] == "insufficient_evidence"
     b["rows"][1]["index"] = 0
     assert "invalid_burst" in assess_depth([a, b])["captures"][1]["issues"]
 
@@ -68,7 +68,7 @@ def test_ineligible_center_has_no_error(change, reason):
     a, b = synthetic_capture("a"), synthetic_capture("b")
     b["rows"][2].update(change)
     result = assess_depth([a, b])
-    assert result["decision"] == "assisted"
+    assert result["decision"] == "insufficient_evidence"
     sample = result["captures"][1]["samples"][1]
     assert sample["excluded"] == reason
     assert "error_cm" not in sample
@@ -79,7 +79,7 @@ def test_occlusion_and_missing_measurement():
     b["visibility"]["W3"] = "occluded"
     del b["distances_m"]["W4"]
     result = assess_depth([a, b])
-    assert result["decision"] == "assisted"
+    assert result["decision"] == "insufficient_evidence"
     samples = result["captures"][1]["samples"]
     assert samples[2]["excluded"] == "wall_not_verified"
     assert samples[3]["excluded"] == "invalid_reference"
@@ -96,3 +96,13 @@ def test_error_and_instability_cannot_cancel_out():
     assert "unstable_errors" in result["issues"]
     assert "wall_error" in result["captures"][0]["issues"]
     assert "dimension_error" in result["captures"][1]["issues"]
+
+
+def test_incomplete_evidence_retains_measured_errors():
+    a, b = synthetic_capture("a"), synthetic_capture("b")
+    a["rows"][0]["median_center_m"] = 2
+    b["rows"][2]["valid_center_pixels"] = 399
+    result = assess_depth([a, b])
+    assert result["decision"] == "insufficient_evidence"
+    assert "inaccurate_capture" in result["issues"]
+    assert "incomplete_capture" in result["issues"]

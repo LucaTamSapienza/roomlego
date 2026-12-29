@@ -82,15 +82,14 @@ def _rays(box, frame, shape, fov):
 
 
 def _project(azimuth, sides, width, depth):
-    wall, center = intersect(azimuth, width, depth)
+    wall, _ = intersect(azimuth, width, depth)
     length = width if wall % 2 == 0 else depth
     left, right = (intersect(azimuth + side, width, depth) for side in sides)
     start = left[1] if left[0] == wall else 0
     end = right[1] if right[0] == wall else length
     corner = left[0] != wall or right[0] != wall
-    if corner:
-        # Keep the visible segment even when the central ray hits the vertex.
-        center = (start + end) / 2
+    # Perspective shifts the projected pixel midpoint in oblique views.
+    center = (start + end) / 2
     return (
         wall,
         center,
@@ -176,7 +175,7 @@ def _views(observations, fov, w, d):
                 det.label,
                 det.confidence,
                 getattr(frame, "index", index),
-                box[0] == 0 or box[2] == width,
+                box[0] <= 3 or box[2] >= width - 3,
                 azimuth,
                 sides,
                 levels,

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from geometry import Detection, _suppress_furniture, fuse, project
+from geometry import Detection, _suppress_furniture, _views, fuse, project
 
 
 def view(yaw, *boxes, fov=80):
@@ -39,6 +39,24 @@ def test_adjacent_frames_across_zero_and_clipped_edge():
     assert items[0]["wall_id"] == "W1"
     assert items[0]["w_m"] == plan(second)[2][0]["w_m"]
     assert plan(second, first) == plan(first, second)
+
+
+def test_oblique_center_is_midpoint_of_projected_wall_segment():
+    frame, shape, detections = view(45, ("door", 0.9, 20, 40, 100, 500))
+    wall, center, span, corner = project(detections[0].box, frame, shape, 80, 4, 4)
+    assert wall == 0 and not corner
+    start, end = (2 + 2 * tan(radians(angle)) for angle in (20, 40))
+    assert center == pytest.approx((start + end) / 2)
+    assert span == pytest.approx(end - start)
+
+
+@pytest.mark.parametrize("margin, clipped", [(2, True), (3, True), (4, False)])
+@pytest.mark.parametrize("left", [True, False])
+def test_near_horizontal_edge_is_clipped(margin, clipped, left):
+    x1, x2 = (margin, 180) if left else (460, 640 - margin)
+    box = Detection("door", 0.9, (x1, 100, x2, 500))
+    observation = (view(0)[0], (640, 640), [box])
+    assert next(_views([observation], 80, 4, 4)).clipped is clipped
 
 
 def test_corner_changes_wall_and_exact_vertex_survives():

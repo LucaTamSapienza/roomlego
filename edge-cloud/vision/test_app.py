@@ -1,5 +1,8 @@
+import asyncio
 import json
+import time
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import cv2
 import httpx
@@ -8,7 +11,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import LIMIT, app, decode
+from app import LIMIT, app, decode, retry
 from geometry import Detection, fuse, project
 from sync import Cloud
 
@@ -224,6 +227,43 @@ def test_rejection(demo):
         )
 
 
+def test_auth_time_and_rejection_headers(demo, monkeypatch):
+    clock = Mock(side_effect=[10, 10.001, 50, 50.002])
+    monkeypatch.setattr(
+        "app.time", SimpleNamespace(perf_counter=clock, monotonic=time.monotonic)
+    )
+    with TestClient(app) as client:
+        app.state.cloud.client = httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: httpx.Response(422, text="private details")
+            )
+        )
+        response = submit(client, *burst())
+        assert response.headers["X-RoomLego-Auth-Ms"] == "3.000"
+        assert response.json()["sync_status"] == "PENDING_SYNC"
+        assert "private details" not in response.text
+        health = client.get("/health")
+        assert health.headers["X-RoomLego-Outbox-Pending"] == "0"
+        assert health.headers["X-RoomLego-Outbox-Rejected"] == "1"
+        assert health.json() == {"status": "ok", "backend": "opencv", "mode": "edge"}
+        assert "burst_1" not in str(health.headers)
+
+
+def test_retry_survives_failed_scan(monkeypatch, caplog):
+    outbox = Mock()
+    outbox.retry.side_effect = [RuntimeError("private details"), None]
+
+    async def sleep(seconds):
+        assert seconds == 5
+        if outbox.retry.call_count == 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr("app.asyncio.sleep", sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(retry(outbox))
+    assert "private details" not in caplog.text
+
+
 def test_benchmark(demo, monkeypatch):
     monkeypatch.setenv("ROOMLEGO_BENCHMARK", "1")
     monkeypatch.setenv("DEPLOY_MODE", "cloud")
@@ -231,6 +271,7 @@ def test_benchmark(demo, monkeypatch):
         assert submit(client, *burst()).status_code == 403
         response = submit(client, *burst(), {**HEADERS, "X-RoomLego-Benchmark": "1"})
         assert response.json()["processed_on"] == "cloud"
+        assert float(response.headers["X-RoomLego-Auth-Ms"]) >= 0
         assert response.json()["telemetry"]["cloud_json_bytes"] == 0
 
 

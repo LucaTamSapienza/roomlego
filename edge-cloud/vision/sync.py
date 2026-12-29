@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -9,6 +10,16 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 from google.auth.exceptions import GoogleAuthError
+
+MAX_REJECTIONS = 3
+logger = logging.getLogger(__name__)
+
+
+class Rejected(Exception):
+    """A PUT returned a client error that needs operator attention."""
+
+    def __init__(self, status):
+        self.status = status
 
 
 def edge_credentials(audience):
@@ -81,8 +92,10 @@ class Cloud:
             raise HTTPException(401)
         try:
             return auth.verify_id_token(token, app=self.firebase)["uid"]
-        except (FirebaseError, ValueError, GoogleAuthError):
+        except (auth.InvalidIdTokenError, ValueError):
             raise HTTPException(401) from None
+        except (FirebaseError, GoogleAuthError, OSError):
+            raise HTTPException(503) from None
 
     def authorize(self, uid, token, building):
         if self.demo:
@@ -96,20 +109,34 @@ class Cloud:
                 headers={"Authorization": f"Bearer {token}"},
                 timeout=httpx.Timeout(3, read=15),
             )
-        except httpx.TransportError:
+        except httpx.RequestError:
+            response = None
+        if (
+            response is None
+            or response.status_code in (408, 429)
+            or response.is_server_error
+        ):
             if self.mode == "edge" and self.members.get(key, 0) > time.monotonic():
                 return
             raise HTTPException(503) from None
-        self.members.pop(key, None)
-        if response.status_code != 200:
+        if response.status_code in (401, 403, 404):
+            self.members.pop(key, None)
             raise HTTPException(403)
+        if response.status_code != 200:
+            raise HTTPException(503)
         try:
             members = response.json()["members"]
         except (ValueError, KeyError, TypeError):
             raise HTTPException(503) from None
-        if not isinstance(members, list) or uid not in members:
+        if not isinstance(members, list) or not all(
+            isinstance(m, str) for m in members
+        ):
+            raise HTTPException(503)
+        if uid not in members:
+            self.members.pop(key, None)
             raise HTTPException(403)
-        self.members[key] = time.monotonic() + 3600
+        if self.mode == "edge":
+            self.members[key] = time.monotonic() + 3600
 
     def put(self, room, payload):
         if not self.url:
@@ -130,6 +157,10 @@ class Cloud:
                 "Content-Type": "application/json",
             },
         )
+        if result.is_client_error and result.status_code not in (408, 425, 429):
+            if result.status_code == 401 and self.credentials:
+                self.credentials.token = None
+            raise Rejected(result.status_code)
         return result.is_success
 
 
@@ -145,6 +176,11 @@ class Outbox:
         with closing(sqlite3.connect(path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, digest TEXT, payload BLOB, synced INTEGER DEFAULT 0)"
+            )
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS rejections (
+                    id TEXT PRIMARY KEY, status INTEGER NOT NULL, attempts INTEGER NOT NULL
+                )"""
             )
 
     def submit(self, room, digest):
@@ -174,22 +210,69 @@ class Outbox:
 
     def send(self, key):
         with self.lock, closing(sqlite3.connect(self.path)) as db, db:
-            payload, synced = db.execute(
-                "SELECT payload,synced FROM proposals WHERE id=?", (key,)
+            payload, synced, attempts = db.execute(
+                """SELECT payload, synced, COALESCE(attempts, 0)
+                   FROM proposals LEFT JOIN rejections USING (id) WHERE id=?""",
+                (key,),
             ).fetchone()
             if synced:
                 return True
+            if attempts >= MAX_REJECTIONS:
+                return False
             try:
                 if not self.cloud.put(json.loads(payload), payload):
                     return False
+            except Rejected as error:
+                # Credentials or permissions can recover. A conflict or invalid
+                # payload cannot be fixed by replaying the same bytes.
+                attempts = (
+                    attempts + 1 if error.status in (401, 403, 404) else MAX_REJECTIONS
+                )
+                db.execute(
+                    "INSERT OR REPLACE INTO rejections VALUES (?, ?, ?)",
+                    (key, error.status, attempts),
+                )
+                return False
             except (httpx.HTTPError, GoogleAuthError):
                 # The durable payload is retried after network or credential failures.
                 return False
+            except Exception:  # noqa: BLE001 - isolate SDK failures from the durable queue
+                logger.warning("Outbox delivery failed, retaining proposal")
+                return False
             db.execute("UPDATE proposals SET synced=1 WHERE id=?", (key,))
+            db.execute("DELETE FROM rejections WHERE id=?", (key,))
             return True
+
+    def requeue(self, key):
+        """Local operator recovery after correcting the cause of a rejection."""
+        with self.lock, closing(sqlite3.connect(self.path)) as db, db:
+            return (
+                db.execute(
+                    "DELETE FROM rejections WHERE id=? AND attempts >= ?",
+                    (key, MAX_REJECTIONS),
+                ).rowcount
+                == 1
+            )
+
+    def counts(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            pending, rejected = db.execute(
+                """SELECT COUNT(*), COUNT(CASE WHEN attempts >= ? THEN 1 END)
+                   FROM proposals LEFT JOIN rejections USING (id) WHERE synced=0""",
+                (MAX_REJECTIONS,),
+            ).fetchone()
+        return pending - rejected, rejected
 
     def retry(self):
         with closing(sqlite3.connect(self.path)) as db:
-            keys = db.execute("SELECT id FROM proposals WHERE synced=0").fetchall()
+            keys = db.execute(
+                """SELECT id FROM proposals LEFT JOIN rejections USING (id)
+                   WHERE synced=0 AND COALESCE(attempts, 0) < ? ORDER BY proposals.rowid""",
+                (MAX_REJECTIONS,),
+            ).fetchall()
         for (key,) in keys:
-            self.send(key)
+            try:
+                self.send(key)
+            except Exception:  # noqa: BLE001 - a single unreadable row must not block others
+                # Keep the row for recovery and avoid logging payloads or credentials.
+                logger.warning("Outbox row unavailable, retrying later")

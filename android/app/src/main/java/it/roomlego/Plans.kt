@@ -173,7 +173,9 @@ fun Editor(ui: Ui, model: RoomModel) {
     var entries by remember(room.requestId) {
         mutableStateOf(room.openings.map { Entry(it, it.offsetM.toString(), it.widthM.toString()) })
     }
-    var items by remember(room.requestId) { mutableStateOf(room.furniture) }
+    var allItems by remember(room.requestId) { mutableStateOf(room.furniture) }
+    var removedIds by remember(room.requestId) { mutableStateOf(emptySet<String>()) }
+    val items = allItems.filterNot { it.id in removedIds }
     val width = meters(w)
     val depth = meters(d)
     val shape = if (width != null && depth != null) Geometry(width, depth) else room.geometry
@@ -277,12 +279,11 @@ fun Editor(ui: Ui, model: RoomModel) {
             Text("Aggiungi finestra")
         }
     }
-    FurniturePanel(shape, display.furniture, !ui.busy) { updated ->
-        items = updated.map { item ->
-            val original = items.find { it.id == item.id }
-            if (original?.rebase(room.geometry, shape) == item) original
-            else item.rebase(shape, room.geometry)
-        }
+    FurniturePanel(shape, display.furniture, !ui.busy, removedIds,
+        onRemoveDuplicates = { removedIds = removedIds + it },
+        onUndoReview = { removedIds = emptySet() }
+    ) { updated ->
+        allItems = mergeFurnitureEdits(allItems, updated, removedIds, room.geometry, shape)
     }
     result.exceptionOrNull()?.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     OutlinedButton({ model.saveRoom(preview!!, false) }, Modifier.fillMaxWidth(),

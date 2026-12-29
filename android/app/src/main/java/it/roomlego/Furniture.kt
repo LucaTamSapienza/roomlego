@@ -71,3 +71,47 @@ fun Geometry.placeFurniture(
     val center = onWall(wall, offset) + Point(0.0, depth / 2).rotate((wall.last().digitToInt() - 1) * 90)
     return Furniture(id, type, wall, center.x, center.y, width, depth, height, confidence)
 }
+
+internal data class FurnitureDuplicate(val keep: Furniture, val remove: Furniture, val overlap: Double)
+
+// Conserva posizione e ordine originali degli arredi rimossi fino al salvataggio.
+internal fun mergeFurnitureEdits(
+    originals: List<Furniture>, updated: List<Furniture>, removedIds: Set<String>,
+    originalShape: Geometry, displayShape: Geometry
+): List<Furniture> {
+    val changes = updated.associateBy { it.id }.toMutableMap()
+    val existing = originals.mapNotNull { original ->
+        if (original.id in removedIds) return@mapNotNull original
+        val item = changes.remove(original.id) ?: return@mapNotNull null
+        if (original.rebase(originalShape, displayShape) == item) original
+        else item.rebase(displayShape, originalShape)
+    }
+    return existing + changes.values.map { it.rebase(displayShape, originalShape) }
+}
+
+private fun Bounds.sharedFraction(other: Bounds): Double {
+    val width = minOf(right, other.right) - maxOf(left, other.left)
+    val depth = minOf(bottom, other.bottom) - maxOf(top, other.top)
+    if (width <= 0 || depth <= 0) return 0.0
+    val smallerArea = minOf(this.width * this.depth, other.width * other.depth)
+    return (width * depth / smallerArea).coerceAtMost(1.0)
+}
+
+internal fun furnitureDuplicates(items: List<Furniture>): List<FurnitureDuplicate> {
+    val placement = Placement("local")
+    val ranked = items.filter { it.confidence > 0 }
+        .sortedWith(compareByDescending<Furniture> { it.confidence }.thenBy { it.id })
+    val retained = mutableListOf<Pair<Furniture, Bounds>>()
+    return buildList {
+        for (item in ranked) {
+            val bounds = item.footprint(placement)
+            // Confronta solo con gli arredi già conservati, anche nelle catene di sovrapposizioni.
+            val match = retained.firstNotNullOfOrNull { (keep, footprint) ->
+                if (keep.type != item.type) return@firstNotNullOfOrNull null
+                val overlap = bounds.sharedFraction(footprint)
+                if (overlap >= 0.8 - 1e-12) FurnitureDuplicate(keep, item, overlap) else null
+            }
+            if (match == null) retained.add(item to bounds) else add(match)
+        }
+    }
+}

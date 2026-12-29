@@ -1,4 +1,4 @@
-# RoomLego · Android 0.4
+# RoomLego · Android 0.5
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -76,6 +76,15 @@ l’interno. Vision stima la posizione e la larghezza, mentre profondità e alte
 iniziali sono convenzionali. Il contorno ambra segnala `needs_review` presso un angolo.
 Con **Modifica** verifica il tipo, la parete, la distanza del centro e le tre misure
 in metri. **Applica** registra la revisione e **Rimuovi arredo** scarta un falso positivo.
+
+**Rivedi possibili doppioni** confronta una coppia alla volta. Cerca arredi dello
+stesso tipo con punteggio positivo e almeno l’80% dell’ingombro più piccolo in
+comune, anche su pareti diverse. Suggerisce di tenere il punteggio maggiore
+(a parità, il primo ID in ordine lessicografico). Ogni confronto usa un arredo
+che resta. Scegli **Tieni entrambi** o **Rimuovi** e verifica gli ID prima di
+**Applica alla bozza**. **Annulla** scarta la selezione. Dopo l’applicazione,
+**Annulla rimozioni dei doppioni** ripristina gli arredi fino al salvataggio
+e conserva le altre modifiche.
 
 Con **Aggiungi arredo** scegli il tipo e inserisci le misure senza valori precompilati.
 Il campo `confidence` vale zero per gli inserimenti manuali, che non hanno un punteggio

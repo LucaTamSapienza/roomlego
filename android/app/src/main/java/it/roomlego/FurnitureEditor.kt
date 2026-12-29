@@ -17,12 +17,31 @@ fun FurniturePanel(
     shape: Geometry,
     items: List<Furniture>,
     editable: Boolean,
+    removedIds: Set<String> = emptySet(),
+    onRemoveDuplicates: (Set<String>) -> Unit = {},
+    onUndoReview: () -> Unit = {},
     onChange: (List<Furniture>) -> Unit
 ) {
     var selected by remember { mutableStateOf<Furniture?>(null) }
     var editing by remember { mutableStateOf(false) }
     HorizontalDivider()
     Text("Arredi · ${items.size}", style = MaterialTheme.typography.titleMedium)
+    if (editable) {
+        val duplicates = remember(items) { furnitureDuplicates(items) }
+        var reviewing by remember(items) { mutableStateOf(false) }
+        OutlinedButton({ reviewing = true }, Modifier.fillMaxWidth(), enabled = duplicates.isNotEmpty()) {
+            Text("Rivedi possibili doppioni (${duplicates.size})")
+        }
+        if (removedIds.isNotEmpty()) {
+            TextButton(onUndoReview) { Text("Annulla rimozioni dei doppioni") }
+        }
+        if (reviewing) {
+            DuplicateReview(shape, duplicates, { reviewing = false }) { ids ->
+                onRemoveDuplicates(ids)
+                reviewing = false
+            }
+        }
+    }
     if (items.isNotEmpty()) {
         Text("Larghezza × profondità × altezza. Per i suggerimenti Edge, profondità e altezza iniziali sono convenzionali.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -48,13 +67,13 @@ fun FurniturePanel(
         }
     }
     if (!editable) return
-    OutlinedButton({ selected = null; editing = true }, Modifier.fillMaxWidth(), enabled = items.size < 512) {
+    OutlinedButton({ selected = null; editing = true }, Modifier.fillMaxWidth(), enabled = items.size + removedIds.size < 512) {
         Text("Aggiungi arredo")
     }
     if (editing) {
         val current = selected
         val id = current?.id ?: generateSequence(1) { it + 1 }.map { "F$it" }
-            .first { candidate -> items.none { it.id == candidate } }
+            .first { candidate -> candidate !in removedIds && items.none { it.id == candidate } }
         FurnitureDialog(shape, current, id, { editing = false }, { updated ->
             onChange(if (current == null) items + updated else items.map { if (it.id == id) updated else it })
             editing = false
@@ -63,6 +82,56 @@ fun FurniturePanel(
             editing = false
         })
     }
+}
+
+@Composable
+private fun DuplicateReview(
+    shape: Geometry,
+    duplicates: List<FurnitureDuplicate>,
+    close: () -> Unit,
+    apply: (Set<String>) -> Unit
+) {
+    var index by remember { mutableIntStateOf(0) }
+    var removals by remember { mutableStateOf(emptySet<String>()) }
+    val pair = duplicates.getOrNull(index)
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Possibili doppioni · ${minOf(index + 1, duplicates.size)}/${duplicates.size}") },
+        text = {
+            key(index) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (pair != null) {
+                        Text("Area in comune · ${number(pair.overlap * 100)}% dell’ingombro più piccolo")
+                        DuplicateDetails("Da conservare", pair.keep, shape)
+                        HorizontalDivider()
+                        DuplicateDetails("Possibile doppione", pair.remove, shape)
+                        OutlinedButton({ index++ }, Modifier.fillMaxWidth()) { Text("Tieni entrambi") }
+                        Button({
+                            removals = removals + pair.remove.id
+                            index++
+                        }, Modifier.fillMaxWidth()) { Text("Rimuovi ${pair.remove.id}") }
+                    } else {
+                        Text("Rimozioni selezionate · ${removals.size}")
+                        if (removals.isNotEmpty()) Text(removals.joinToString(", "))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (pair == null && removals.isNotEmpty()) {
+                Button({ apply(removals) }) { Text("Applica alla bozza") }
+            }
+        },
+        dismissButton = { TextButton(close) { Text(if (removals.isEmpty()) "Chiudi" else "Annulla") } }
+    )
+}
+
+@Composable
+private fun DuplicateDetails(label: String, item: Furniture, shape: Geometry) {
+    Text(label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+    Text("${item.name} · ${item.id} · ${item.wallId}", style = MaterialTheme.typography.titleMedium)
+    Text("Centro ${number(item.offset(shape))} m · Detector ${field(item.confidence)}")
+    Text("${number(item.wM)} × ${number(item.dM)} × ${number(item.hM)} m")
 }
 
 @Composable

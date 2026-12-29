@@ -1,0 +1,45 @@
+# Secrets and environment files
+.env
+.env.*
+*.pem
+*.key
+*service-account*.json
+google-services.json
+firebase_app_id_file.json
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.iml
+
+# Python / Edge-Cloud
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.pt
+*.onnx
+*.safetensors
+*.pth
+
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfvars
+infra/terraform/.terraform.lock.hcl
+
+# Raw benchmark captures (keep aggregated CSV/plots, ignore heavy raw photos)
+benchmarks/raw_photos/

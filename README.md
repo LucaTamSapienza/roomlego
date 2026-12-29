@@ -44,6 +44,8 @@ docker compose -p roomlego --env-file /dev/null -f edge-cloud/compose.yaml start
 
 The [local report](benchmarks/results/local/README.md) records 30 successful HTTP requests across two public panoramas, with YOLO running in two containers on the same Mac. The second container simulated the cloud endpoint. The replay used loopback and resized images on the Mac. WAN, Cloud Run and publication latency remain to be measured. See the [replay guide](benchmarks/README.md) for authorized datasets and the [Android guide](android/README.md) for the separate on-device resize path.
 
+The [Huawei Benchmark Lab report](benchmarks/results/huawei-local/README.md) covers 15 requests from Android over USB to two local YOLO containers. For one synthetic burst, resizing on the phone reduced the median request body by 45.8% and increased median total time by 18.2% compared with the original JPEGs on the same simulated cloud endpoint.
+
 ## Tests
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
@@ -62,7 +64,7 @@ ROOMLEGO_FIREBASE_E2E=1 python -m pytest -q edge-cloud/api/test_firebase_emulato
 
 ## Scope and deployment
 
-The current workflow uses assisted dimensions and manual refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is experimental and the decision on automatic geometry awaits measured rooms. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
+The current workflow uses assisted dimensions. The local demo refreshes manually. With Firebase configured, the release app listens for room and layout changes in Firestore while the building is open. It alerts the user to updates and retrieves the latest data through the API on refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is experimental and the decision on automatic geometry awaits measured rooms. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
 
 The release app uses Firebase ID tokens and HTTPS. The production Edge verifies membership and sends proposals with a Google ID token for the API audience. Firestore rules grant members read access and restrict writes to the backend. See [Terraform and initial building setup](infra/terraform/README.md) for provisioning and [the API guide](edge-cloud/api/README.md) for the contract.
 

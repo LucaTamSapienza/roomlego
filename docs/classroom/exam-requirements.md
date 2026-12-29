@@ -1,6 +1,6 @@
 # Regole d'Esame e Requisiti del Corso (MECC 2026-2027)
 
-Sintesi delle informazioni ufficiali da Google Classroom (aggiornate al 14/12/2026), dal catalogo Sapienza 2026/2027 e dalle slide introduttive del corso (`01_INTRODUCTION_27.pdf`, slide 1-8 e 13-24).
+Sintesi delle informazioni ufficiali da Google Classroom (verificato il 29/12/2026, nessun nuovo vincolo), dal catalogo Sapienza 2026/2027 e dalle slide introduttive del corso (`01_INTRODUCTION_27.pdf`, slide 1-8 e 13-24).
 
 - **Corso**: Mobile Edge and Cloud Computing (10620854, 6 CFU)
 - **Docente**: Roberto Beraldi (`beraldi@diag.uniroma1.it` / `roberto.beraldi@uniroma1.it`)
@@ -39,6 +39,8 @@ Per un progetto **Type A (3-Tier)**, in cui il **PC dello studente funge da Edge
 3. **Cloud service**: backend/API nel Cloud con storage e retrieval dei dati.
 4. **Communication**: comunicazione reale sia **Mobile <-> Edge** sia **Edge <-> Cloud**.
 5. **Evaluation**: risultati sperimentali e discussione critica usando metriche scelte fra **latency, execution time, bandwidth, energy o accuracy** (non è imposto misurarle tutte e cinque, ma servono misure reali e ben discusse).
+
+**Scelta dello stack**. Java, Kotlin e Python figurano tra le conoscenze preferite. I materiali consultati lasciano libera la scelta di provider e framework. Restano vincolanti i cinque requisiti della slide 3. [Catalogo 2026/27](https://corsidilaurea.uniroma1.it/it/course/33515/attendance/lesson/76a6cda9-0d31-4562-a93f-e5f7c429572a/2/1/faa5acee-e732-480f-96d7-cdade9804c7f/291370cf-443d-4a21-a0ae-ce4eec814d7f?channel=0)
 
 ### Concetti chiave del corso da richiamare nel design e all'orale (Slide 7, 13-24)
 

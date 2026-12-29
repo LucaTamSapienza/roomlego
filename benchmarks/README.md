@@ -2,6 +2,8 @@
 
 [Prova locale con YOLO sui due panorami pubblici](results/local/README.md) con 30 richieste su loopback, dati originali e grafico riproducibile.
 
+[Benchmark Lab su Huawei](results/huawei-local/README.md) con 15 richieste su USB, un burst sintetico e resize sul telefono. Entrambi i percorsi usano container locali sul Mac.
+
 Usare solo burst autorizzati senza persone. Tenere JPEG, manifest e annotazioni in una directory privata esterna al repository. L'invio richiede `--authorize-upload` e gli URL espliciti. La demo accetta solo loopback. Per la prova con Firebase, omettere `--demo` e usare HTTPS per il Cloud. Il token è richiesto interattivamente, senza registrarlo nel CSV.
 
 Per un test locale avviare due container dalla stessa immagine con `ROOMLEGO_DEMO=1` e `ROOMLEGO_BENCHMARK=1`. Pubblicare la porta 8000 su loopback alle porte 8000 e 8001 rispettivamente con `DEPLOY_MODE=edge` e `DEPLOY_MODE=cloud`. Dalla directory `edge-cloud/vision` eseguire

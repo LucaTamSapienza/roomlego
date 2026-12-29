@@ -112,6 +112,10 @@ async def parse(request):
 
 
 def decode(data):
+    # Huawei CameraX appends 1196 bytes, their little-endian length and the ctrace tag.
+    footer = (1196).to_bytes(4, "little") + b"ctrace\x00\x00"
+    if data.endswith(footer):
+        data = data[: -(1196 + len(footer))]
     if not data.startswith(b"\xff\xd8") or not data.endswith(b"\xff\xd9"):
         raise HTTPException(422)
     try:

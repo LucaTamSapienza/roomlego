@@ -8,11 +8,16 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import LIMIT, app
+from app import LIMIT, app, decode
 from geometry import Detection, fuse, project
 from sync import Cloud
 
 HEADERS = {"Authorization": "Bearer demo-luca"}
+CTRACE = (
+    bytes(range(256)) * 4
+    + bytes(range(172))
+    + bytes.fromhex("ac0400006374726163650000")
+)
 
 
 def scene():
@@ -69,6 +74,54 @@ def demo(monkeypatch, tmp_path):
     monkeypatch.setenv("CLOUD_API_URL", "http://api:8080")
     monkeypatch.setenv("VISION_BACKEND", "opencv")
     monkeypatch.delenv("ROOMLEGO_BENCHMARK", raising=False)
+
+
+def test_decode_ctrace():
+    jpeg = cv2.imencode(".jpg", scene())[1].tobytes()
+    np.testing.assert_array_equal(decode(jpeg + CTRACE), decode(jpeg))
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        b"garbage",
+        CTRACE[:-8] + b"badtag\x00\x00",
+        CTRACE[:-12] + (1195).to_bytes(4, "little") + CTRACE[-8:],
+        CTRACE[1:],
+        b"extra" + CTRACE,
+        CTRACE + b"extra",
+    ],
+)
+def test_decode_rejects_invalid_trailer(suffix):
+    jpeg = cv2.imencode(".jpg", scene())[1].tobytes()
+    with pytest.raises(HTTPException) as exc:
+        decode(jpeg + suffix)
+    assert exc.value.status_code == 422
+
+
+@pytest.mark.parametrize("trailer", [b"", CTRACE])
+def test_decode_rejects_truncated_jpeg(trailer):
+    jpeg = cv2.imencode(".jpg", scene())[1].tobytes()
+    for truncated in (jpeg[:-2], jpeg[: len(jpeg) // 2], jpeg[:20] + b"\xff\xd9"):
+        with pytest.raises(HTTPException) as exc:
+            decode(truncated + trailer)
+        assert exc.value.status_code == 422
+
+
+def test_api_ctrace(demo, monkeypatch):
+    monkeypatch.setattr(Cloud, "put", lambda self, room, payload: True)
+    meta, files = burst()
+    uploads = [
+        (field, (name, jpeg + CTRACE, mime)) for field, (name, jpeg, mime) in files
+    ]
+    with TestClient(app) as client:
+        response = submit(client, meta, uploads)
+        assert response.status_code == 200
+        assert response.json()["telemetry"]["input_bytes"] == len(
+            response.request.content
+        )
+        assert submit(client, meta, uploads).status_code == 200
+        assert submit(client, meta, files).status_code == 409
 
 
 def test_api(demo, monkeypatch):

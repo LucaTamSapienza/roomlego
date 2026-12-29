@@ -195,7 +195,9 @@ fun Editor(ui: Ui, model: RoomModel) {
             it.offsetM + it.widthM / 2 <= shape.length(it.wallId) },
         furniture = items.map { it.rebase(room.geometry, shape) }
     ) else room
-    Plan(listOf(Placement(room.roomId)), listOf(display))
+    val placement = listOf(Placement(room.roomId))
+    View3DButton(placement, listOf(display), room.roomName)
+    Plan(placement, listOf(display))
     Text("Porte in verde · Finestre in azzurro", style = MaterialTheme.typography.bodyMedium)
     room.telemetry?.let { telemetry ->
         var show by remember { mutableStateOf(false) }
@@ -328,6 +330,7 @@ fun Builder(ui: Ui, model: RoomModel) {
         }
         return
     }
+    View3DButton(layout.rooms, plans, detail.name)
     Plan(layout.rooms, plans, layout.connections)
     val reachable = layout.reachable().size
     val reach = if (layout.rooms.size == 1) "1 stanza raggiungibile" else "$reachable su ${layout.rooms.size} stanze raggiungibili"

@@ -42,6 +42,7 @@ roomlego/
 ├── infra/terraform/  # Terraform IaC for GCP Cloud Run, IAM, and supporting cloud resources
 ├── benchmarks/       # Reproducible benchmark scripts, aggregated CSVs, and plots
 └── docs/
+    ├── implementation-plan.md             # Full implementation blueprint (UI, stack, DB, auth, algorithms, DoD)
     ├── roadmap.md                         # Phased roadmap, Day 1-2 spike, 2-person parallel split
     ├── technical-spec.md                  # Architecture, API/JSON contract, Edge/Cloud design, metrics
     └── classroom/
@@ -52,6 +53,7 @@ roomlego/
 
 ## Documentation
 
+- [Full Implementation Plan](docs/implementation-plan.md)
 - [Project Roadmap & Parallel Split](docs/roadmap.md)
 - [Technical Specification](docs/technical-spec.md)
 - [Course & Classroom Requirements](docs/classroom/README.md)

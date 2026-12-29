@@ -304,6 +304,7 @@ def test_production_denies_demo_and_http(monkeypatch):
 
 def test_production_identities(monkeypatch):
     monkeypatch.setattr(main, "demo", False)
+    monkeypatch.delenv("FIREBASE_AUTH_EMULATOR_HOST", raising=False)
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "test")
     monkeypatch.setenv("EDGE_SERVICE_ACCOUNT", "edge@example.invalid")
     monkeypatch.setenv("EDGE_SERVICE_ACCOUNT_ID", "123")

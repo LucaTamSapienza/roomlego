@@ -18,17 +18,17 @@ TOOLS = ROOT / "scripts"
 EXPORT = runpy.run_path(str(TOOLS / "export-capture.py"))
 
 
-def capture(key, missing=None, extra=None, video=False):
+def capture(key, missing=None, extra=None, video=False, count=8):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as archive:
         manifest = {
             "request_id": key,
-            "frames": [{"index": i, "filename": f"f{i}.jpg"} for i in range(8)],
+            "frames": [{"index": i, "filename": f"f{i}.jpg"} for i in range(count)],
         }
         if video:
             for frame in manifest["frames"]:
                 frame["pose_source"] = "video"
-        for name in EXPORT["FILES"] + ([extra] if extra else []):
+        for name in EXPORT["FILES"][: count + 1] + ([extra] if extra else []):
             if name == missing:
                 continue
             content = (
@@ -80,10 +80,15 @@ class ClassroomTest(unittest.TestCase):
                     shlex.split(args[-1])[:-1], ["run-as", "it.roomlego", "sh", "-c"]
                 )
             self.assertIn(f"*/{key[:8]}*", shlex.split(first[-1])[-1])
-            self.assertIn(
-                f"cd no_backup/captures/{folder} && if test -f sensors.csv; then tar",
-                shlex.split(second[-1])[-1],
+            command = shlex.split(second[-1])[-1]
+            self.assertTrue(
+                command.startswith(
+                    f"cd no_backup/captures/{folder} && set -- metadata.json "
+                )
             )
+            self.assertIn("if test -f f8.jpg; then set -- $@ f8.jpg", command)
+            self.assertIn("if test -f sensors.csv; then set -- $@ sensors.csv", command)
+            self.assertTrue(command.endswith("tar -cf - $@"))
         with patch("subprocess.run") as run:
             run.return_value.stdout = ((folder + "\n") * 2).encode()
             with self.assertRaises(ValueError):
@@ -113,11 +118,31 @@ class ClassroomTest(unittest.TestCase):
             )
             self.assertTrue((target / "sensors.csv").is_file())
 
+    def test_dense_video_and_legacy_video_archives(self):
+        for n in (8, 16):
+            key = str(uuid4())
+            with tempfile.TemporaryDirectory() as d:
+                target = EXPORT["save_capture"](
+                    Path(d), key, capture(key, video=True, count=n)
+                )
+                self.assertEqual(len(list(target.glob("*.jpg"))), n)
+        with tempfile.TemporaryDirectory() as d:
+            for data in [
+                capture(key, video=True, count=12),
+                capture(key, count=16),
+                capture(key, video=True, count=16, missing="f15.jpg"),
+            ]:
+                with self.assertRaises(ValueError):
+                    EXPORT["save_capture"](Path(d), key, data)
+                self.assertEqual(list(Path(d).iterdir()), [])
+
     def test_copy_and_refuse_overwrite(self):
         key = str(uuid4())
         with tempfile.TemporaryDirectory() as d:
             target = EXPORT["save_capture"](Path(d), key, capture(key))
             self.assertEqual(target, Path(d) / key)
-            self.assertEqual({p.name for p in target.iterdir()}, set(EXPORT["FILES"]))
+            self.assertEqual(
+                {p.name for p in target.iterdir()}, set(EXPORT["FILES"][:9])
+            )
             with self.assertRaises(FileExistsError):
                 EXPORT["save_capture"](Path(d), key, capture(key))

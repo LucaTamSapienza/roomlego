@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val model by viewModels<RoomModel>()
     private val burst get() = model.state.value.burst
     private var capture by mutableStateOf<ImageCapture?>(null)
+    private var field by mutableStateOf<CaptureField?>(null)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var provider: ProcessCameraProvider? = null
@@ -68,10 +69,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onDispose {
                         provider?.unbindAll()
                         capture = null
+                        field = null
                         error = null
                     }
                 }
-                CaptureScreen(session, preview, pose, sensorReady, capture != null,
+                CaptureScreen(session, preview, pose, field, sensorReady, capture != null,
                     busy || ui.busy, error, ::bindCamera, ::shoot, ui.reference, ui.review,
                     ::align, model::repeatShot, model::accept, ::measureClosure, { model.closeTurn(null) })
             }
@@ -131,7 +133,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     .setJpegQuality(90)
                     .build()
                 val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, photo)
-                burst?.takeIf { it.count == 0 }?.fov = horizontalFov(bound.cameraInfo, photo)
+                val fov = horizontalFov(bound.cameraInfo, photo)
+                burst?.takeIf { it.count == 0 }?.fov = fov
+                field = photo.resolutionInfo?.let { info ->
+                    val crop = info.cropRect
+                    val ratio = if (info.rotationDegrees % 180 == 0) {
+                        crop.height().toDouble() / crop.width()
+                    } else {
+                        crop.width().toDouble() / crop.height()
+                    }
+                    CaptureField(fov, ratio)
+                }
                 capture = photo
             } catch (failure: Exception) {
                 error = "Fotocamera posteriore indisponibile. Riprova."

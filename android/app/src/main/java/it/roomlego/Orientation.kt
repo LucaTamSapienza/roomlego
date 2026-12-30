@@ -3,7 +3,10 @@ package it.roomlego
 import kotlin.math.asin
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.tan
 
 const val FRAME_COUNT = 8
 
@@ -29,6 +32,40 @@ data class Pose(val heading: Double, val pitch: Double, val roll: Double) {
 }
 
 fun targetAngle(index: Int) = index * 360 / FRAME_COUNT
+
+internal data class CaptureField(val horizontalFov: Double, val heightOverWidth: Double) {
+    // Estimate at the bottom centre of the photo, assuming a flat floor and
+    // a rectilinear camera held 1.45 m above it at the centre of the room.
+    fun floorDistance(pose: Pose): Double? {
+        if (horizontalFov <= 0 || horizontalFov >= 180 || !horizontalFov.isFinite() ||
+            heightOverWidth <= 0 || !heightOverWidth.isFinite()) return null
+        val halfWidth = tan(Math.toRadians(horizontalFov / 2))
+        val halfHeight = halfWidth * heightOverWidth
+        val pitch = Math.toRadians(pose.pitch)
+        val roll = Math.toRadians(pose.roll)
+        // The bottom ray is one focal length forward and half a frame down.
+        val down = halfHeight * cos(roll)
+        val verticalDrop = down * cos(pitch) - sin(pitch)
+        if (verticalDrop <= 1e-9) return null
+        val forward = cos(pitch) + down * sin(pitch)
+        val sideways = halfHeight * sin(roll)
+        return 1.45 * hypot(forward, sideways) / verticalDrop
+    }
+}
+
+// Leave room for a typical half-metre desk in front of the nearest wall.
+// Keep one target throughout the sweep to preserve overlap between photos.
+internal fun floorTarget(room: Dimensions) =
+    (minOf(room.width, room.depth) / 2 - 0.5).coerceIn(1.2, 1.8)
+
+internal fun framingHint(pose: Pose, field: CaptureField?, target: Double = 1.45): String = when {
+    abs(pose.roll) > 5 -> "Raddrizza il telefono."
+    pose.pitch < -20 -> "Punta più in alto."
+    // Avoid sacrificing the upper half of the room with a narrow lens.
+    pose.pitch > 0 || (pose.pitch > -18 && (field?.floorDistance(pose) ?: 0.0) > target) ->
+        "Punta più in basso."
+    else -> "Mantieni l’inclinazione."
+}
 
 fun correction(target: Int, actual: Double) = (target - actual + 540.0) % 360.0 - 180.0
 

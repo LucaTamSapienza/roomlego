@@ -364,8 +364,8 @@ private fun CaptureList(ui: Ui, model: RoomModel) {
 }
 
 @Composable
-fun CaptureScreen(
-    burst: Burst, preview: PreviewView, pose: Pose?, sensorReady: Boolean,
+internal fun CaptureScreen(
+    burst: Burst, preview: PreviewView, pose: Pose?, field: CaptureField?, sensorReady: Boolean,
     ready: Boolean, busy: Boolean, error: String?, retry: () -> Unit, shoot: () -> Unit,
     reference: Bitmap?, review: Review?, align: () -> Unit, repeat: () -> Unit, accept: (Review) -> Unit,
     measureClosure: () -> Unit, skipClosure: () -> Unit
@@ -424,6 +424,10 @@ fun CaptureScreen(
         return
     }
     Guide(burst, pose)
+    if (pose != null) {
+        Text("${framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM))} Includi la base dei mobili.",
+            style = MaterialTheme.typography.bodyMedium)
+    }
     AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(300.dp)
         .clip(RoundedCornerShape(18.dp)).background(Color.Black))
     Button(shoot, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth().height(56.dp)) {
@@ -449,7 +453,7 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         Dimension("Larghezza", width, Modifier.weight(1f)) { width = it }
         Dimension("Profondità", depth, Modifier.weight(1f)) { depth = it }
     }
-    Text("Dal centro, tieni il telefono verticale con la lente a circa 1,45 m. " +
+    Text("Dal centro, tieni il telefono in formato ritratto vicino al corpo, con la lente a circa 1,45 m da terra. " +
         "Inquadra la prima parete e i piedi dei mobili. Ruota sul posto di 45° a destra dopo ogni foto.",
         color = palette.onSurfaceVariant)
     Button(
@@ -492,7 +496,7 @@ private fun Guide(burst: Burst, pose: Pose?) {
     val instruction = when {
         pose == null -> "Tieni il telefono verticale"
         burst.count == 0 -> "Inquadra la prima parete"
-        abs(delta) <= 5 -> "Mantieni la posizione"
+        abs(delta) <= 3 -> "Mantieni la posizione"
         delta > 0 -> "Ruota a destra di ${delta.roundToInt()}°"
         else -> "Ruota a sinistra di ${(-delta).roundToInt()}°"
     }

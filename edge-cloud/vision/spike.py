@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from app import Metadata, decode
+from geometry import _views
 from models import Depth, Yolo
 
 
@@ -45,12 +46,20 @@ def burst_frames(directory):
 def diagnose(directory):
     yolo, depth = Yolo(), Depth()
     rows = []
+    meta = Metadata.model_validate_json((directory / "metadata.json").read_text())
+    dims = meta.declared_dimensions_m
     for frame, image in burst_frames(directory):
         start = time.monotonic()
         detections = yolo(image)
         detected = time.monotonic()
         meters = depth(image, detections)
         end = time.monotonic()
+        views = _views(
+            [(frame, image.shape, detections)],
+            meta.capture_fov_deg,
+            dims.width,
+            dims.depth,
+        )
         rows.append(
             {
                 "index": frame.index,
@@ -60,6 +69,7 @@ def diagnose(directory):
                 "width_px": image.shape[1],
                 "height_px": image.shape[0],
                 "objects": Counter(item.label for item in detections),
+                "placement": Counter(v.placement for v in views if v.footprint),
                 **center(meters),
                 "yolo_ms": round((detected - start) * 1000),
                 "depth_ms": round((end - detected) * 1000),

@@ -4,7 +4,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from geometry import SIZES, Detection, _suppress_furniture, _views, fuse, project
+from geometry import (
+    SIZES,
+    Detection,
+    _camera,
+    _suppress_furniture,
+    _views,
+    fuse,
+    project,
+)
 
 
 def view(yaw, *boxes, fov=80):
@@ -302,6 +310,24 @@ def test_footprints_in_small_room_and_malformed_boxes(yaw):
         assert min(center, limit - center) >= size / 2 - 0.001
 
 
+@pytest.mark.parametrize("roll", [-90, -15, 15, 90])
+def test_pixel_rays_follow_android_device_to_world_matrix(roll):
+    # Portrait, rear camera facing north. Android sends atan2(R[6], R[7]).
+    # Evaluate R @ [image right, image up, -1] independently of the projector.
+    from math import atan2, hypot
+
+    a = radians(roll)
+    rows = ((cos(a), -sin(a), 0), (0, 0, -1), (sin(a), cos(a), 0))
+    pose = SimpleNamespace(azimuth_deg=0, pitch_deg=0, roll_deg=roll)
+    ray = _camera(pose, (800, 600), 90)
+    for u, v in [(300, 400), (500, 300), (240, 512)]:
+        camera = ((u - 300) / 300, (400 - v) / 300, -1)
+        east, north, up = (sum(x * y for x, y in zip(row, camera)) for row in rows)
+        assert ray(u, v) == pytest.approx(
+            (atan2(east, north), atan2(up, hypot(east, north)))
+        )
+
+
 def synthetic(yaw, pitch, roll, fov, *objects):
     """Project upright front faces from a camera at the center of the room."""
     frame = SimpleNamespace(azimuth_deg=yaw, pitch_deg=pitch, roll_deg=roll)
@@ -315,8 +341,8 @@ def synthetic(yaw, pitch, roll, fov, *objects):
                 up = z - 1.45
                 forward = distance * cos(pitch) + up * sin(pitch)
                 vertical = up * cos(pitch) - distance * sin(pitch)
-                u = (x * cos(roll) - vertical * sin(roll)) / forward
-                v = (x * sin(roll) + vertical * cos(roll)) / forward
+                u = (x * cos(roll) + vertical * sin(roll)) / forward
+                v = (-x * sin(roll) + vertical * cos(roll)) / forward
                 pixels.append((400 + focal * u, 500 - focal * v))
         xs, ys = zip(*pixels)
         detections.append(Detection(label, 0.8, (min(xs), min(ys), max(xs), max(ys))))
@@ -567,3 +593,172 @@ def test_seam_sliver_in_adjacent_frame_does_not_make_a_wall_ghost():
         plan(whole, fragment, width=12, depth=12)[2]
         == plan(whole, width=12, depth=12)[2]
     )
+
+
+def test_placement_records_the_reason_for_a_wall_guess():
+    scene = synthetic(0, 0, 0, 80, ("chair", 0, 3.2, 0.5, 0))
+    dets = scene[2]
+    dets.extend(
+        [
+            Detection("desk", 0.9, (50, 720, 390, 1000)),
+            Detection("wardrobe", 0.8, (0, 130, 170, 500)),
+            Detection("monitor", 0.7, (560, 130, 720, 240)),
+            Detection("whiteboard", 0.9, (420, 160, 730, 420)),
+        ]
+    )
+    views = list(_views([scene], 80, 10, 10))
+    assert [v.placement for v in views] == [
+        "floor",
+        "bottom_cut",
+        "side_cut",
+        "no_support",
+        "wall_mounted",
+    ]
+    assert all("placement" not in item for item in plan(scene, width=10, depth=10)[2])
+
+
+def split_face(label, heading, distance, center, width, fov=60):
+    """Visible interval on a north-facing vertical face, in a portrait JPEG."""
+    yaw = radians(heading)
+    left = max(center - width / 2, distance * tan(yaw - radians(fov / 2)))
+    right = min(center + width / 2, distance * tan(yaw + radians(fov / 2)))
+    assert right > left
+    focal = 450 / tan(radians(fov / 2))
+    points = []
+    for x in (left, right):
+        z = distance * cos(yaw) + x * sin(yaw)
+        for h in (0, SIZES[label][1]):
+            points.append(
+                (
+                    450 + focal * (x * cos(yaw) - distance * sin(yaw)) / z,
+                    600 + focal * (1.45 - h) / z,
+                )
+            )
+    xs, ys = zip(*points)
+    box = max(0, min(xs)), min(ys), min(900, max(xs)), min(1200, max(ys))
+    frame = SimpleNamespace(azimuth_deg=heading % 360, pitch_deg=0, roll_deg=0)
+    return frame, (1200, 900), [Detection(label, 0.8, box)]
+
+
+@pytest.mark.parametrize("kind,width", [("sofa", 2.4), ("desk", 1.65), ("bed", 1.8)])
+def test_complementary_side_cuts_recover_one_center(kind, width):
+    meta = SimpleNamespace(
+        declared_dimensions_m=SimpleNamespace(width=10, depth=10), capture_fov_deg=60
+    )
+    pair = [split_face(kind, yaw, 2.9, 0.12, width) for yaw in (-22.5, 22.5)]
+    items = fuse(meta, pair)[2]
+    assert items == fuse(meta, pair[::-1])[2]
+    (item,) = items
+    assert item["x_m"] == pytest.approx(5.12, abs=0.01)
+    assert item["y_m"] == pytest.approx(5 - 2.9 - SIZES[kind][0] / 2, abs=0.01)
+    assert item["w_m"] == pytest.approx(width, abs=0.01)
+    assert item["needs_review"]
+
+
+def test_seam_rejects_occlusion_conflicts_and_missing_bases():
+    from geometry import _join_fragments
+
+    left = split_face("sofa", -22.5, 3, 0, 2.4)
+    right = split_face("sofa", 22.5, 3, 0, 2.4)
+
+    def joined(*frames):
+        return list(_join_fragments(list(_views(frames, 60, 10, 10)), 10, 10))
+
+    assert len(joined(left, right)) == 1
+    assert len(joined(left, right, right)) == 3
+    assert len(joined(left, split_face("sofa", 22.5, 3.8, 0, 2.4))) == 2
+    assert len(joined(left, split_face("sofa", 22.5, 1.8, 0, 2.4))) == 2
+    person = Detection("person", 0.9, (0, 100, 800, 1190))
+    assert len(joined(left, (right[0], right[1], right[2] + [person]))) == 2
+    assert len(joined(left, split_face("desk", 22.5, 3, 0, 1.6))) == 2
+
+
+def test_wide_silhouette_with_both_bases_missing_is_one_unmeasured_guess():
+    from geometry import _join_fragments
+
+    pair = [split_face("sofa", yaw, 1.9, 0, 2.1) for yaw in (-22.5, 22.5)]
+
+    def results(frames):
+        return list(_join_fragments(list(_views(frames, 60, 10, 10)), 10, 10))
+
+    (joined,) = results(pair)
+    assert joined.placement == "shared_outline" and joined.distance is None
+    assert joined.footprint[0] == pytest.approx(5, abs=0.01)
+    assert joined.footprint[1] == pytest.approx(0.45)
+    assert results(pair[::-1])[0].footprint == joined.footprint
+    assert len(results([pair[0], pair[1], pair[1]])) == 3
+
+
+def test_repeated_desk_rows_and_adjacent_wide_objects_do_not_form_a_chain():
+    from geometry import _join_fragments
+
+    parallel = [
+        split_face("desk", yaw, 1.6, x, 1.2)
+        for yaw in (-22.5, 22.5)
+        for x in (-0.7, 0.7)
+    ]
+    frames = [
+        (parallel[i][0], parallel[i][1], parallel[i][2] + parallel[i + 1][2])
+        for i in (0, 2)
+    ]
+    assert len(list(_join_fragments(list(_views(frames, 60, 10, 10)), 10, 10))) >= 2
+    seats = [split_face("student_desk", yaw, 1.6, 0, 0.8) for yaw in (-22.5, 22.5)]
+    assert len(list(_join_fragments(list(_views(seats, 60, 10, 10)), 10, 10))) == 2
+
+
+@pytest.mark.parametrize(
+    "headings,cut", [((0, 45), -1), ((315, 0), 1), ((315, 0, 45), 0)]
+)
+def test_full_frame_crop_can_match_when_one_endpoint_is_unobserved(headings, cut):
+    from geometry import _join_fragments
+
+    frames = [split_face("sofa", a, 1.55, 0, 2.4) for a in headings]
+    views = list(_views(frames, 60, 10, 10))
+    (joined,) = list(_join_fragments(views, 10, 10))
+    assert joined.placement == "shared_outline" and joined.distance is None
+    assert joined.cut == cut and joined.clipped == bool(cut)
+    assert list(_join_fragments(views[::-1], 10, 10)) == [joined]
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+def test_relative_margin_is_optional_and_cannot_trigger_a_join(scale):
+    frame = synthetic(0, 0, 0, 80, ("chair", 0, 3.2, 0.5, 0))[0]
+    scene = (
+        frame,
+        (1000 * scale, 800 * scale),
+        [Detection("desk", 0.9, tuple(x * scale for x in (8, 540, 315, 750)))],
+    )
+    (view,) = _views([scene], 80, 10, 10, margin=0.015)
+    assert view.placement == "near_edge" and view.distance is None
+    assert not view.clipped and view.cut == 0
+    (regular,) = _views([scene], 80, 10, 10)
+    assert regular.placement == "floor"
+
+
+@pytest.mark.parametrize(
+    ("elevation", "room", "top", "reason"),
+    [
+        (0.1, 10, 0.3, "above_horizon"),
+        (-0.01, 10, 0.1, "out_of_range"),
+        (-0.4, 4, -0.2, "outside_room"),
+        (-0.4, 10, 0.5, "implausible_height"),
+    ],
+)
+def test_wall_fallback_diagnostics(elevation, room, top, reason):
+    from geometry import _placement
+
+    _, distance, source = _placement(
+        "desk", 0, 2, 1, (-0.2, 0.2), (elevation, top), (0, elevation), 0, room, room
+    )
+    assert distance is None and source == reason
+
+
+def test_seam_ablation_keeps_original_wall_guess():
+    frames = [split_face("desk", yaw, 3.2, 0, 1.35) for yaw in (337.5, 22.5)]
+    meta = SimpleNamespace(
+        declared_dimensions_m=SimpleNamespace(width=10, depth=10), capture_fov_deg=60
+    )
+    (measured,) = fuse(meta, frames)[2]
+    (guess,) = fuse(meta, frames, join_fragments=False)[2]
+    assert measured["y_m"] == pytest.approx(5 - 3.2 - 0.65 / 2)
+    assert guess["y_m"] == pytest.approx(0.65 / 2)

@@ -16,6 +16,7 @@ class Detection:
     label: str
     confidence: float
     box: tuple[float, float, float, float]
+    normal_hint: float | None = None
 
 
 def opencv(image):
@@ -69,8 +70,10 @@ def _camera(frame, shape, fov):
     def ray(u, v):
         x = (u - pixels / 2) / focal
         y = (height / 2 - v) / focal
-        horizontal = x * cos(roll) + y * sin(roll)
-        vertical = y * cos(roll) - x * sin(roll)
+        # Android Pose.roll is atan2(R[6], R[7]). With positive roll
+        # the right edge of a portrait JPEG points up in world space.
+        horizontal = x * cos(roll) - y * sin(roll)
+        vertical = y * cos(roll) + x * sin(roll)
         forward = cos(pitch) - vertical * sin(pitch)
         up = sin(pitch) + vertical * cos(pitch)
         return yaw + atan2(horizontal, forward), atan2(up, hypot(horizontal, forward))
@@ -256,6 +259,9 @@ class _View:
     footprint: tuple[float, float, float, float] | None
     distance: float | None
     partial: bool
+    placement: str
+    cut: int
+    front: float | None
 
 
 def _placement(label, wall, offset, span, sides, levels, base, plane, w, d):
@@ -266,17 +272,20 @@ def _placement(label, wall, offset, span, sides, levels, base, plane, w, d):
     low, high = WIDTHS.get(label, (depth * 0.6, depth * 1.8))
     angle, elevation = base
     distance = None
+    reason = "above_horizon" if plane is not None else "no_support"
     if plane is not None and elevation < 0:
         radius = (CAMERA_HEIGHT_M - plane) / -tan(elevation)
         normal = radius * cos(angle - wall * pi / 2)
         lateral = radius * sin(angle - wall * pi / 2)
         apparent_height = radius * (tan(levels[1]) - tan(elevation))
-        if (
-            0.55 <= radius <= 8
-            and abs(lateral) <= length / 2
-            and 0 < normal <= across / 2 + 0.1
-            and 0.55 * height <= apparent_height <= 1.75 * height
-        ):
+        if not 0.55 <= radius <= 8:
+            reason = "out_of_range"
+        elif abs(lateral) > length / 2 or not 0 < normal <= across / 2 + 0.1:
+            reason = "outside_room"
+        elif not 0.55 * height <= apparent_height <= 1.75 * height:
+            reason = "implausible_height"
+        else:
+            reason = "floor" if plane == 0 else "support"
             distance = radius
             offset = length / 2 + lateral
             span = radius * (sin(sides[1]) - sin(sides[0]))
@@ -292,14 +301,17 @@ def _placement(label, wall, offset, span, sides, levels, base, plane, w, d):
     x, y, dx, dy = _footprint(wall, offset, span, depth, w, d)
     x += (0, -inset, 0, inset)[wall]
     y += (inset, 0, -inset, 0)[wall]
-    return (x, y, dx, dy), distance
+    return (x, y, dx, dy), distance, reason
 
 
 def _base_obscured(det, detections):
     """A foreground box covering most of the lower edge makes it unreliable."""
     x1, y1, x2, y2 = det.box
     for other in detections:
-        if other.label not in SIZES and other.label != "person":
+        # A mounted panel behind a desk is background, not a foreground occluder.
+        if other.label in WALL_ITEMS or (
+            other.label not in SIZES and other.label != "person"
+        ):
             continue
         if det.label in SURFACE_ITEMS and other.label in SUPPORTS:
             continue
@@ -366,7 +378,7 @@ def _row_position(view, visible, w, d):
         and radius * -tan(view.levels[0]) <= CAMERA_HEIGHT_M + 0.15
     ):
         return None
-    footprint, distance = _placement(
+    footprint, distance, _ = _placement(
         view.label,
         view.wall,
         view.offset,
@@ -379,11 +391,18 @@ def _row_position(view, visible, w, d):
         d,
     )
     if distance is not None:
-        return replace(view, footprint=footprint, distance=distance)
+        return replace(view, footprint=footprint, distance=distance, placement="row")
     return None
 
 
-def _views(observations, fov, w, d):
+def _near_edge(box, width, height, margin):
+    x1, y1, x2, y2 = box
+    return (
+        min(x1, width - x2) <= width * margin or min(y1, height - y2) <= height * margin
+    )
+
+
+def _views(observations, fov, w, d, *, margin=0.0):
     for index, (frame, shape, detections) in enumerate(observations):
         height, width = shape[:2]
         ray = _camera(frame, shape, fov)
@@ -407,11 +426,17 @@ def _views(observations, fov, w, d):
             wall, offset, span, corner = _project(azimuth, sides, w, d)
             if levels[0] >= levels[1] or sides[0] >= sides[1]:
                 continue
+            placement = "opening"
             footprint = None
             distance = None
             clipped = box[0] <= 3 or box[2] >= width - 3
             partial = clipped or box[1] <= 3 or box[3] >= height - 3
             if det.label in SIZES:
+                # A detector can place a cropped edge slightly inside the JPEG.
+                # Abstain from using it to measure range. Only a definite cut
+                # (3 px) can authorize a join across neighboring frames.
+                near_edge = _near_edge(box, width, height, margin)
+                partial = partial or near_edge
                 blocked = _base_obscured(det, detections)
                 if (
                     not partial
@@ -424,12 +449,63 @@ def _views(observations, fov, w, d):
                     hidden.append(len(observed))
                 partial = partial or blocked
                 plane = None if partial else _base_plane(det, detections)
+                if det.label in WALL_ITEMS:
+                    placement = "wall_mounted"
+                elif box[3] >= height - 3:
+                    placement = "bottom_cut"
+                elif clipped:
+                    placement = "side_cut"
+                elif box[1] <= 3:
+                    placement = "top_cut"
+                elif blocked:
+                    placement = "occluded"
+                elif near_edge:
+                    placement = "near_edge"
+                else:
+                    placement = None
                 base = ray((box[0] + box[2]) / 2, box[3])
-                footprint, distance = _placement(
+                footprint, distance, reason = _placement(
                     det.label, wall, offset, span, sides, levels, base, plane, w, d
                 )
+                placement = placement or reason
             elif span < MIN_SPAN_M:
                 continue
+            cut = int(box[2] >= width - 3) - int(box[0] <= 3)
+            front = None
+            if (
+                cut
+                and det.label in WIDE_ITEMS
+                and placement == "side_cut"
+                and min(box[1], height - box[3]) > max(3, height * margin)
+                and not blocked
+                and abs(frame.roll_deg) <= 8
+            ):
+                front = _front_distance(ray, box, wall)
+            if (
+                placement == "bottom_cut"
+                and det.normal_hint is not None
+                and not blocked
+            ):
+                if cut and det.label in WIDE_ITEMS:
+                    front = det.normal_hint
+                elif not clipped:
+                    cosine = cos(azimuth - wall * pi / 2)
+                    if cosine > 0:
+                        hint = det.normal_hint / cosine
+                        footprint, distance, _ = _placement(
+                            det.label,
+                            wall,
+                            offset,
+                            span,
+                            sides,
+                            levels,
+                            (azimuth, atan2(-CAMERA_HEIGHT_M, hint)),
+                            0,
+                            w,
+                            d,
+                        )
+                        if distance is not None:
+                            placement = "depth"
             observed.append(
                 _View(
                     det.label,
@@ -446,6 +522,9 @@ def _views(observations, fov, w, d):
                     footprint,
                     distance,
                     partial,
+                    placement,
+                    cut,
+                    front,
                 )
             )
         if hidden:
@@ -461,6 +540,246 @@ def _overlap(a, b, shift=0):
 
 def _extent(interval):
     return interval[1] - interval[0]
+
+
+# A wide object split at the same seam can have two visible lower edges
+# but no complete box. Keep this recovery away from repetitive seating.
+WIDE_ITEMS = {
+    "sofa",
+    "bed",
+    "desk",
+    "teacher_desk",
+    "table",
+    "bookshelf",
+    "wardrobe",
+    "cabinet",
+    "dresser",
+    "counter",
+    "piano",
+}
+
+
+def _front_distance(ray, box, wall):
+    """Distance to a wall-parallel front face, from the lowest visible foot."""
+    x1, _, x2, y2 = box
+    estimates = []
+    for x in (x1, x2):
+        bearing, elevation = ray(x, y2)
+        if elevation >= 0:
+            return None
+        estimates.append(
+            CAMERA_HEIGHT_M * cos(bearing - wall * pi / 2) / -tan(elevation)
+        )
+    # The lower edge touches one of the feet. At the opposite end the
+    # rectangle can extend below the floor, making the distance too small.
+    return max(estimates)
+
+
+def _shared_front(left, right, w, d):
+    if (
+        left.frame == right.frame
+        or left.wall != right.wall
+        or left.label != right.label
+        or left.front is None
+        or right.front is None
+    ):
+        return None
+    wall = left.wall
+    length, across = (w, d) if wall % 2 == 0 else (d, w)
+    a = remainder(left.azimuth - wall * pi / 2, 2 * pi)
+    b = remainder(right.azimuth - wall * pi / 2, 2 * pi)
+    start, seam_end = (a + x for x in left.sides)
+    seam_start, end = (b + x for x in right.sides)
+    if not (-pi / 2 < start < seam_start < seam_end < end < pi / 2):
+        return None
+    if seam_end - seam_start < max(
+        radians(3), 0.2 * min(_extent(left.sides), _extent(right.sides))
+    ):
+        return None
+    normal = (left.front + right.front) / 2
+    if abs(left.front - right.front) > min(0.25, 0.12 * normal):
+        return None
+    if _overlap(left.levels, right.levels) < 0.7 * max(
+        _extent(left.levels), _extent(right.levels)
+    ):
+        return None
+    depth, height = SIZES[left.label]
+    if not 0.55 <= normal <= min(8, across / 2 - depth + 0.1):
+        return None
+    for v, theta in ((left, a), (right, b)):
+        apparent = CAMERA_HEIGHT_M + normal * tan(v.levels[1]) / cos(theta)
+        if not 0.55 * height <= apparent <= 1.75 * height:
+            return None
+    edges = [length / 2 + normal * tan(t) for t in (start, end)]
+    offset = sum(edges) / 2
+    span = edges[1] - edges[0]
+    low, high = WIDTHS[left.label]
+    if edges[0] < 0 or edges[1] > length or not low <= span <= high:
+        return None
+    inset = max(0, across / 2 - normal - depth)
+    x, y, dx, dy = _footprint(wall, offset, span, depth, w, d)
+    footprint = (
+        x + (0, -inset, 0, inset)[wall],
+        y + (inset, 0, -inset, 0)[wall],
+        dx,
+        dy,
+    )
+    center = atan2(offset - length / 2, normal)
+    return replace(
+        left,
+        azimuth=wall * pi / 2 + center,
+        sides=[start - center, end - center],
+        confidence=max(left.confidence, right.confidence),
+        distance=hypot(normal, offset - length / 2),
+        offset=offset,
+        span=span,
+        footprint=footprint,
+        clipped=False,
+        partial=False,
+        placement="shared_depth"
+        if "bottom_cut" in (left.placement, right.placement)
+        else "shared_front",
+        cut=0,
+        front=None,
+    )
+
+
+def _same_silhouette(left, right):
+    """Match only complementary crops, never two fully visible neighbors."""
+    if (
+        left.frame == right.frame
+        or left.label != right.label
+        or left.cut == -1
+        or right.cut == 1
+        or left.placement != "bottom_cut"
+        or right.placement != "bottom_cut"
+    ):
+        return False
+    shift = remainder(right.azimuth - left.azimuth, 2 * pi)
+    # The right-hand frame must reveal more of the right side, and vice versa.
+    if not (
+        left.sides[0] < shift + right.sides[0] < left.sides[1] < shift + right.sides[1]
+    ):
+        return False
+    if _overlap(left.sides, right.sides, shift) < radians(3):
+        return False
+    height = max(_extent(v.levels) for v in (left, right))
+    return _overlap(left.levels, right.levels) >= 0.7 * height
+
+
+def _silhouettes(views, w, d):
+    """Two or three adjoining crops may describe one broad object.
+
+    A middle crop may extend a pair only if the object fills its entire
+    width. Ambiguous alternatives, cycles and repeating rows stay separate.
+    No distance is inferred from appearances alone.
+    """
+    candidates = [
+        i
+        for i, v in enumerate(views)
+        if v.clipped and v.placement == "bottom_cut" and v.label in WIDE_ITEMS
+    ]
+    links = {
+        i: [j for j in candidates if _same_silhouette(views[i], views[j])]
+        for i in candidates
+    }
+    incoming = [0] * len(views)
+    for targets in links.values():
+        for j in targets:
+            incoming[j] += 1
+    used = set()
+    for i in candidates:
+        # If a detector misses one end of a broad object, a view that
+        # fills the frame can start a chain, but never split a longer chain.
+        if views[i].cut == -1 or incoming[i] != 0:
+            continue
+        chain = [i]
+        while len(chain) < 3:
+            possible = links[chain[-1]]
+            if len(possible) != 1:
+                break
+            (j,) = possible
+            if incoming[j] != 1:
+                break
+            chain.append(j)
+            if views[j].cut == -1:
+                break
+        first, last = views[i], views[chain[-1]]
+        if (
+            len(chain) < 2
+            or links[chain[-1]]
+            or (first.cut == 0 and last.cut == 0)
+            or len({views[k].frame for k in chain}) != len(chain)
+        ):
+            continue
+        start = first.azimuth + first.sides[0]
+        width = remainder(last.azimuth + last.sides[1] - start, 2 * pi)
+        if not radians(12) < width < radians(125):
+            continue
+        azimuth = start + width / 2
+        sides = [-width / 2, width / 2]
+        wall, offset, span, corner = _project(azimuth, sides, w, d)
+        fp, _, _ = _placement(
+            first.label,
+            wall,
+            offset,
+            span,
+            sides,
+            first.levels,
+            (azimuth, 0),
+            None,
+            w,
+            d,
+        )
+        used.update(chain)
+        yield replace(
+            first,
+            azimuth=azimuth,
+            sides=sides,
+            wall=wall,
+            offset=offset,
+            span=span,
+            corner=corner,
+            footprint=fp,
+            confidence=max(views[k].confidence for k in chain),
+            clipped=first.cut == 0 or last.cut == 0,
+            cut=-1 if first.cut == 0 else (1 if last.cut == 0 else 0),
+            front=None,
+            placement="shared_outline",
+        )
+    for i, view in enumerate(views):
+        if i not in used:
+            yield view
+
+
+def _join_fragments(views, w, d):
+    yield from _silhouettes(list(_join_fronts(views, w, d)), w, d)
+
+
+def _join_fronts(views, w, d):
+    """Only join mutually unambiguous right-edge / left-edge pairs."""
+    pairs = []
+    counts = [0] * len(views)
+    candidates = [(i, v) for i, v in enumerate(views) if v.front is not None]
+    for i, left in candidates:
+        if left.cut != 1:
+            continue
+        for j, right in candidates:
+            if right.cut != -1:
+                continue
+            joined = _shared_front(left, right, w, d)
+            if joined is not None:
+                pairs.append((i, j, joined))
+                counts[i] += 1
+                counts[j] += 1
+    used = set()
+    for i, j, joined in pairs:
+        if counts[i] == counts[j] == 1:
+            used.update((i, j))
+            yield joined
+    for i, v in enumerate(views):
+        if i not in used:
+            yield v
 
 
 def _similarity(a, b):
@@ -701,7 +1020,7 @@ def _suppress_furniture(proposals, groups=None):
     return furniture
 
 
-def fuse(meta, observations):
+def fuse(meta, observations, *, join_fragments=True, margin=0.0):
     w, d = meta.declared_dimensions_m.width, meta.declared_dimensions_m.depth
     corners = [(0, 0), (w, 0), (w, d), (0, d)]
     walls = [
@@ -716,8 +1035,13 @@ def fuse(meta, observations):
         "area_m2": round(w * d, 6) or w * d,
         "walls": walls,
     }
+    observations_by_view = list(
+        _views(observations, meta.capture_fov_deg, w, d, margin=margin)
+    )
     views = sorted(
-        _views(observations, meta.capture_fov_deg, w, d),
+        _join_fragments(observations_by_view, w, d)
+        if join_fragments
+        else observations_by_view,
         key=lambda v: (
             v.partial,
             -v.confidence,

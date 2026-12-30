@@ -99,7 +99,7 @@ class Depth:
             path, local_files_only=True
         ).eval()
 
-    def __call__(self, image, detections):
+    def unmasked(self, image):
         import torch
 
         rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
@@ -108,6 +108,10 @@ class Depth:
             depth = self.processor.post_process_depth_estimation(
                 output, target_sizes=[image.shape[:2]]
             )[0]["predicted_depth"].numpy()
+        return depth
+
+    def __call__(self, image, detections):
+        depth = self.unmasked(image)
         for det in detections:
             if det.label not in ("door", "window"):
                 x1, y1, x2, y2 = map(round, det.box)

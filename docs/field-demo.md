@@ -1,4 +1,4 @@
-# RoomLego 0.10 sul campo
+# RoomLego 0.11 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
 
@@ -20,11 +20,13 @@
 
 Il primo scatto punta verso W1. Misurate in senso orario. W1 in alto parte da sinistra, W2 a destra dall'alto, W3 in basso da destra e W4 a sinistra dal basso. La dimensione immessa a mano è un dato di ingresso. Per valutare il modello usate le posizioni degli oggetti prima dell'editing.
 
-Per verificare le posizioni prima dell’editing, confrontate gli stessi otto scatti in locale con il [protocollo sui centri](../benchmarks/results/vision-10/README.md). Il prototipo usa l’orientamento dichiarato e le misure campione. Non usate le foto private per la prova Cloud.
+Prima dell’editing misurate gli errori sui centri con il [protocollo di confronto](../benchmarks/results/vision-11/README.md). Usate in locale gli stessi otto scatti per la prova standard e quella calibrata. Tenete le foto private fuori dalla prova Cloud.
+
+Per la prova calibrata, da **Nuova stanza** toccate **Calibra posizione e altezza (facoltativo)**. Misurate l'altezza dell’obiettivo e la distanza orizzontale dall’asse del corpo alla lente. Selezionate **Al centro** o **Altro punto** e in quest’ultimo caso inserite le distanze dell’asse da W4 e W1. Per file rivolte verso la lavagna attivate **Aula** e misurate un banco e una sedia, schienale incluso. In casa lasciate **Aula** disattivata.
 
 ## 2. Acquisire e conservare gli originali
 
-1. Inserite le dimensioni misurate. Dal centro, tenete il telefono vicino al corpo in formato ritratto con la lente a circa 1,45 m. Seguite le indicazioni di inclinazione per includere la base dei mobili. Annotate se perdete la parte alta delle porte. Ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
+1. Inserite le dimensioni misurate. Tenete il telefono in formato ritratto all’altezza dichiarata, ruotando intorno al punto scelto. Con le impostazioni standard partite dal centro a circa 1,45 m da terra. Iniziate perpendicolarmente a W1. Seguite le indicazioni di inclinazione per includere la base dei mobili. Annotate se perdete la parte alta delle porte. Ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
 2. All'ottava foto tornate alla direzione iniziale e scegliete **Misura lo scarto**. Il controllo riutilizza la prima foto. Dopo una ripresa dello scatto il riferimento è quello del riallineamento.
 3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina gli originali dal telefono quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per conservare una copia scegliete **Conserva per le prove → Salva copia** prima dell’invio. Seguite la [procedura di export locale](../android/README.md#copie-private-per-le-prove) per il replay con annotazioni. Tenete fuori da Git JPEG, manifest e annotazioni.
 4. Per una stanza già sincronizzata senza originali, usate una nuova acquisizione misurata per il benchmark. Mantenete separata la vecchia proposta.

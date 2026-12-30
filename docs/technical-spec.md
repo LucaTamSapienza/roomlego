@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il [piano di ricostruzione](reconstruction-plan.md) separa l’algoritmo ordinario dalle prove offline. Il §3 descrive il contratto attuale. Android 0.10 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
+Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android 0.11 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 
@@ -100,6 +100,15 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
     "mode": "assisted",
     "declared_dimensions_m": { "width": 4.2, "depth": 3.5 },
     "capture_fov_deg": 62.0,
+    "calibration": {
+      "camera_height_m": 1.5,
+      "x_m": 2.1,
+      "y_m": 1.8,
+      "radius_m": 0.2,
+      "classroom": true,
+      "desk": { "width_m": 0.8, "depth_m": 0.47, "height_m": 0.74 },
+      "chair": { "width_m": 0.48, "depth_m": 0.51, "height_m": 0.86 }
+    },
     "frames": [
       { "index": 0, "filename": "f0.jpg", "azimuth_deg": 0, "pitch_deg": 0 },
       { "index": 1, "filename": "f1.jpg", "azimuth_deg": 45, "pitch_deg": 0 },
@@ -112,6 +121,9 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
     ]
   }
   ```
+- `calibration` è facoltativo. Se manca, Vision usa il centro della stanza, altezza 1,45 m e raggio zero. Un invio precedente senza calibrazione conserva la stessa impronta per il retry.
+- Se presente, il blocco richiede `camera_height_m` tra 0,8 e 2,2 m e le coordinate dell’asse di rotazione `x_m` da sinistra (W4) e `y_m` dal fronte (W1). Il raggio orizzontale `radius_m` è tra 0 e 0,8 m, zero se omesso. L’intero cerchio della lente deve restare strettamente dentro la stanza. Con azimut θ in senso orario da W1 la posizione sul piano è `(x_m + radius_m · sin θ, y_m − radius_m · cos θ)`.
+- `classroom` è falso per default. Se vero indica le file rivolte a W1. Solo in questo caso si accettano `desk` e `chair`, indipendenti e facoltativi. Ogni esemplare richiede tre dimensioni tra 0,2 e 2,5 m e un’altezza inferiore a quella della lente. Valori incompatibili producono HTTP 422. La calibrazione resta un parametro di Vision e non compare nella proposta sincronizzata.
 - `files` è una parte binaria `image/jpeg` per frame, con nome corrispondente. Limite 20 MiB per l'intero multipart e 24 megapixel per frame. Vision accetta 6–8 frame con indici consecutivi. Gli angoli dell'esempio sono gli obiettivi della guida, mentre l'acquisizione reale invia gli azimut misurati. `roll_deg` è facoltativo e `wall_hint` viene ignorato.
 
 **Response**: `200 OK` (`application/json`, esempio sintetico con valori segnaposto per la telemetria)

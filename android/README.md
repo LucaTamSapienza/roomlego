@@ -1,4 +1,4 @@
-# RoomLego · Android 0.10 (build 11)
+# RoomLego · Android 0.11 (build 12)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,7 +26,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.9.1 --to-version 0.10 --timeout 3600
+  --model ANE-LX1 --from-version 0.10 --to-version 0.11 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -442,8 +442,22 @@ con la diretta. Quando le inquadrature coincidono, tocca **Allinea e continua**.
 La posa attuale diventa lo zero della guida senza aggiungere uno scatto. Con
 due foto salvate, la guida riparte dalla foto 3/8 a 90°.
 
-Per le foto usa il formato ritratto, con il telefono vicino al corpo. Tieni la
-lente a circa 1,45 m da terra. Inquadra il centro della prima parete. Dal
+### Calibrazione facoltativa
+
+In **Nuova stanza** inserisci larghezza e profondità in metri. Con le impostazioni
+standard parti dal centro, con la lente a circa 1,45 m da terra e il telefono
+vicino al corpo. Per una prova misurata scegli **Calibra posizione e altezza (facoltativo)**.
+
+1. Misura da terra fino all’obiettivo posteriore e mantieni quella quota per tutto il giro.
+2. Scegli **Al centro** oppure **Altro punto**. Guarda la parete frontale W1, tocca sulla pianta il punto in cui ruoterai e correggi le distanze da sinistra (W4) e dal fronte (W1).
+3. Il **Raggio** è la distanza orizzontale dall’asse di rotazione del corpo alla lente. Lasciandolo vuoto si assume zero.
+4. Attiva **Aula** solo con file rivolte verso W1. Con **+ Banco campione** e **+ Sedia campione** puoi inserire larghezza, profondità e altezza di un esemplare per tipo. Misura la sedia fino alla sommità dello schienale. In una stanza di casa lascia disattivata **Aula**.
+
+Tutte le misure sono in metri. La bozza conserva la calibrazione per la ripresa,
+il nuovo invio e l’eventuale copia privata. Le proposte già salvate restano invariate.
+Per confrontare le stesse foto scegli **Conserva per le prove → Salva copia** prima dell’invio.
+
+Usa il formato ritratto e punta perpendicolarmente a W1, la lavagna in aula. Dal
 secondo scatto la guida consiglia di fermarti entro 3° dal bersaglio. Se il
 telefono pende di lato, raddrizzalo prima di regolare l’inclinazione verso
 il basso. La stima tiene conto della lente, del ritaglio e del lato più corto

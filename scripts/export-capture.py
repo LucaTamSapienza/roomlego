@@ -15,7 +15,7 @@ from pathlib import Path
 from uuid import UUID
 
 ARCHIVE = Path.home() / "Library/Application Support/RoomLego/captures"
-FILES = ["metadata.json"] + [f"f{i}.jpg" for i in range(8)]
+FILES = ["metadata.json"] + [f"f{i}.jpg" for i in range(16)]
 LIMIT = 20 * 1024 * 1024
 SENSOR_LIMIT = 4 * 1024 * 1024
 LOG = "sensors.csv"
@@ -41,8 +41,9 @@ def read_capture(adb, prefix):
     capture_id = str(UUID(folder.split("/")[1]))
     data = shell(
         f"cd no_backup/captures/{folder} && "
-        f"if test -f {LOG}; then tar -cf - {' '.join(FILES)} {LOG}; "
-        f"else tar -cf - {' '.join(FILES)}; fi"
+        f"set -- {' '.join(FILES[:9])} && "
+        f"if test -f f8.jpg; then set -- $@ {' '.join(FILES[9:])}; fi && "
+        f"if test -f {LOG}; then set -- $@ {LOG}; fi && tar -cf - $@"
     )
     return capture_id, data
 
@@ -59,11 +60,11 @@ def save_capture(folder, capture_id, data):
         # Never extract arbitrary paths, links or extra files from the stream.
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
             members = archive.getmembers()
-            if sorted(m.name for m in members) not in (
-                sorted(FILES),
-                sorted([*FILES, LOG]),
-            ):
-                raise ValueError("La copia deve contenere il manifest e otto scatti.")
+            names = sorted(m.name for m in members if m.name != LOG)
+            if names not in (sorted(FILES[:9]), sorted(FILES)) or sum(
+                m.name == LOG for m in members
+            ) > 1:
+                raise ValueError("La copia deve contenere il manifest e 8 o 16 scatti.")
             if any(not m.isfile() or not 0 < m.size <= LIMIT for m in members):
                 raise ValueError("Contenuto non valido.")
             if sum(m.size for m in members if m.name != LOG) > LIMIT + 65536:
@@ -82,7 +83,8 @@ def save_capture(folder, capture_id, data):
         frames = manifest["frames"]
         if (
             manifest["request_id"] != capture_id
-            or len(frames) != 8
+            or len(frames) != len(names) - 1
+            or (len(frames) == 16 and any(f.get("pose_source") != "video" for f in frames))
             or any(
                 frame["index"] != i or frame["filename"] != FILES[i + 1]
                 for i, frame in enumerate(frames)

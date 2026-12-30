@@ -20,8 +20,8 @@ class FurnitureReviewTest {
         assertNull(json.fromJson(data, Floorplan::class.java).review)
         data.add("review", JsonParser.parseString("""{
             "F1":{"frame":0,"box":[0.1,0.2,0.8,0.9],"placement":"bottom_cut","alternative":"table"},
-            "F2":{"frame":7,"box":[0,0,1,1],"placement":"floor","alternative":"unknown"},
-            "F3":{"frame":8,"box":[0,0,1,1],"placement":"floor"},
+            "F2":{"frame":15,"box":[0,0,1,1],"placement":"floor","alternative":"unknown"},
+            "F3":{"frame":16,"box":[0,0,1,1],"placement":"floor"},
             "F4":{"frame":1.5,"box":[0,0,1,1],"placement":"floor"},
             "F5":{"frame":2,"box":[0,0,1.1,1],"placement":"floor"},
             "F6":{"frame":2,"box":[0.8,0,0.1,1],"placement":"floor"},
@@ -30,7 +30,7 @@ class FurnitureReviewTest {
         }"""))
         val decoded = json.fromJson(data, Floorplan::class.java)
         assertEquals(mapOf("F1" to evidence,
-            "F2" to FurnitureReview(7, listOf(0.0, 0.0, 1.0, 1.0), "floor")), decoded.review)
+            "F2" to FurnitureReview(15, listOf(0.0, 0.0, 1.0, 1.0), "floor")), decoded.review)
         assertEquals(decoded, json.fromJson(json.toJson(decoded), Floorplan::class.java))
         data.add("review", JsonParser.parseString("[]"))
         assertEquals(room, json.fromJson(data, Floorplan::class.java))

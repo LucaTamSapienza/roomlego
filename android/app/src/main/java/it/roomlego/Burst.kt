@@ -11,7 +11,8 @@ import java.util.UUID
 class Burst private constructor(
     private val filesDir: File, initial: Metadata, val synthetic: Boolean,
     val directory: File = File(filesDir, "bursts/${initial.requestId}"),
-    val resumed: Boolean = initial.frames.isNotEmpty()
+    val resumed: Boolean = initial.frames.isNotEmpty(),
+    private val limit: Int = FRAME_COUNT
 ) {
     constructor(
         filesDir: File,
@@ -52,8 +53,8 @@ class Burst private constructor(
         }
     }
 
-    fun save(pending: File, pose: Pose, source: String) {
-        check(count < FRAME_COUNT && (count == 0 || origin != null))
+    fun save(pending: File, pose: Pose, source: String, timeNs: Long? = null) {
+        check(count < limit && (count == 0 || origin != null))
         val filename = "f$count.jpg"
         val image = File(directory, filename)
         val frame = Frame(count, filename, pose.relativeTo(origin ?: pose), pose.pitch, pose.roll)
@@ -61,7 +62,12 @@ class Burst private constructor(
             else manifest.openRead().use { json.fromJson(it.reader(), JsonObject::class.java) }
         data.addProperty("synthetic", synthetic)
         data.getAsJsonArray("frames").add(json.toJsonTree(frame).asJsonObject.apply {
-            addProperty("target_deg", targetAngle(count))
+            if (limit == VIDEO_FRAME_COUNT) {
+                addProperty("target_deg", videoAngle(count))
+                addProperty("elapsed_ns", requireNotNull(timeNs))
+            } else {
+                addProperty("target_deg", targetAngle(count))
+            }
             addProperty("pose_source", source)
             addProperty("bytes", pending.length())
         })
@@ -88,7 +94,7 @@ class Burst private constructor(
     }
 
     fun saveClosure(degrees: Double) {
-        require(count == FRAME_COUNT && !synthetic)
+        require(count == limit && !synthetic)
         val data = manifest.openRead().use { JsonParser.parseReader(it.reader()).asJsonObject }
         require(data.get("request_id").asString == id && data.getAsJsonArray("frames").size() == count)
         data.recordClosure(degrees, resumed)
@@ -98,19 +104,20 @@ class Burst private constructor(
     // Il giro viene pubblicato in un solo passaggio. Una ripresa fallita
     // lascia la sessione originale disponibile per un nuovo tentativo.
     internal fun saveVideo(result: VideoResult): Burst {
-        require(count == 0 && !synthetic && result.frames.size == FRAME_COUNT && !directory.exists())
+        require(count == 0 && !synthetic && result.frames.size == VIDEO_FRAME_COUNT && !directory.exists())
         val parent = directory.parentFile!!
         val staging = File(parent, ".video-$id")
-        val output = Burst(filesDir, metadata, false, staging)
+        val output = Burst(filesDir, metadata, false, staging, limit = VIDEO_FRAME_COUNT)
         try {
             if (!staging.mkdirs()) throw IOException()
             for (frame in result.frames) {
                 val pending = output.prepare()
                 frame.pixels.write(pending)
-                output.save(pending, frame.sample.pose, "video")
+                output.save(pending, frame.sample.pose, "video", frame.sample.timeNs)
             }
+            multipart(output.metadata, staging)
             if (directory.exists() || !staging.renameTo(directory)) throw IOException()
-            return Burst(filesDir, output.metadata, false, directory, resumed = false).apply {
+            return Burst(filesDir, output.metadata, false, directory, resumed = false, limit = VIDEO_FRAME_COUNT).apply {
                 origin = output.origin
             }
         } finally {
@@ -137,6 +144,8 @@ class Burst private constructor(
     }
 }
 
+internal val Draft.complete get() = count == FRAME_COUNT || (!synthetic && count == VIDEO_FRAME_COUNT)
+
 val Draft.resumable get() = !synthetic && count in 1 until FRAME_COUNT
 
 internal fun Draft.readMetadata(stored: JsonObject = JsonParser.parseString(manifest).asJsonObject): Metadata {
@@ -157,7 +166,7 @@ internal fun JsonObject.recordClosure(degrees: Double, resumed: Boolean) {
 }
 
 fun Draft.withClosure(degrees: Double, resumed: Boolean = false): Draft {
-    require(!synthetic && count == FRAME_COUNT)
+    require(!synthetic && complete)
     val local = JsonParser.parseString(manifest).asJsonObject
     local.recordClosure(degrees, resumed)
     return copy(manifest = local.toString())
@@ -169,7 +178,7 @@ val Draft.partialClosure: Boolean
     }.getOrNull() == true
 
 val Draft.closureDegrees: Double?
-    get() = if (synthetic || count != FRAME_COUNT) null else runCatching {
+    get() = if (synthetic || !complete) null else runCatching {
         JsonParser.parseString(manifest).asJsonObject.get("closure_deg")?.asDouble
             ?.takeIf { it in 0.0..180.0 }
     }.getOrNull()
@@ -177,7 +186,7 @@ val Draft.closureDegrees: Double?
 internal fun validateDraft(
     draft: Draft, scope: String, buildingId: String, local: JsonObject, directory: File
 ): Metadata {
-    require(draft.count in 1..FRAME_COUNT && draft.scope == scope && draft.buildingId == buildingId)
+    require((draft.complete || draft.resumable) && draft.scope == scope && draft.buildingId == buildingId)
     val stored = JsonParser.parseString(draft.manifest).asJsonObject
     val comparable = local.deepCopy()
     if (stored.has("closure_deg")) {
@@ -195,6 +204,8 @@ internal fun validateDraft(
     require(comparable.remove("synthetic") == JsonPrimitive(draft.synthetic))
     val entries = comparable.getAsJsonArray("frames")
     require(entries.size() == draft.count)
+    val video = draft.count == VIDEO_FRAME_COUNT
+    var previousTime = 0L
     for ((index, frame) in metadata.frames.withIndex()) {
         require(frame.index == index && frame.filename == "f$index.jpg" &&
             frame.azimuthDeg >= 0 && frame.azimuthDeg < 360 &&
@@ -202,10 +213,17 @@ internal fun validateDraft(
         val image = File(directory, frame.filename)
         val entry = entries[index].asJsonObject
         require(image.isFile && image.length() > 0 && entry.remove("bytes") == JsonPrimitive(image.length()))
-        require(entry.remove("target_deg") == JsonPrimitive(targetAngle(index)))
         val source = entry.remove("pose_source").asString
-        require(if (draft.synthetic) source == "synthetic" else source in setOf("capture_start", "tap") ||
-            source == "video" && draft.count == FRAME_COUNT)
+        if (video) {
+            require(source == "video" && entry.remove("target_deg") == JsonPrimitive(videoAngle(index)))
+            val time = entry.remove("elapsed_ns").asLong
+            require(time > previousTime)
+            previousTime = time
+        } else {
+            require(entry.remove("target_deg") == JsonPrimitive(targetAngle(index)))
+            require(if (draft.synthetic) source == "synthetic" else source in setOf("capture_start", "tap") ||
+                source == "video" && draft.count == FRAME_COUNT)
+        }
     }
     require(comparable == stored)
     return metadata

@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             RoomLegoScreen(ui, model, busy) {
                 val session = ui.burst!!
                 DisposableEffect(session) {
-                    videoMode = session.count == 0
+                    videoMode = session.count == 0 || session.count == VIDEO_FRAME_COUNT
                     bindCamera()
                     onDispose {
                         cancelVideo()

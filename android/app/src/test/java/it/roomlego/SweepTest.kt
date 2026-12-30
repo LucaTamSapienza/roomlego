@@ -30,34 +30,63 @@ class SweepTest {
 
     @Test
     fun sweepKeepsBestInWindowAndAnchorsToActualFirstFrame() {
-        val sweep = Sweep<Int>(Pose(358.0, -10.0, 0.0))
+        val sweep = Sweep<Double>(Pose(358.0, -10.0, 0.0))
         var time = 0L
-        fun offer(deg: Int, variance: Double = 200.0, roll: Double = 0.0): SweepGuide {
+        fun offer(deg: Double, variance: Double = 200.0, roll: Double = 0.0): SweepGuide {
             val p = Pose((358.0 + deg) % 360, -10.0, roll)
             return sweep.offer(TimedPose(++time, p), variance) { deg }
         }
-        assertFalse(offer(0, 79.9).candidate)
-        assertTrue(offer(0, 100.0).candidate)
-        offer(1, 300.0)
-        assertEquals(1, offer(3).target)
-        assertEquals(1, offer(60).target)
-        assertTrue(offer(60).delta < 0)
-        assertFalse(offer(46, roll = 10.0).candidate)
-        assertFalse(offer(46, 20.0).candidate)
+        assertFalse(offer(0.0, 79.9).candidate)
+        assertTrue(offer(0.0, 100.0).candidate)
+        offer(1.0, 300.0)
+        assertEquals(1, offer(3.0).target)
+        assertEquals(1, offer(60.0).target)
+        assertTrue(offer(60.0).delta < 0)
+        assertFalse(offer(23.5, roll = 10.0).candidate)
+        assertFalse(offer(23.5, 20.0).candidate)
         assertNull(sweep.result)
-        for (index in 1 until FRAME_COUNT) {
-            val center = targetAngle(index) + 1
+        for (index in 1 until VIDEO_FRAME_COUNT) {
+            val center = videoAngle(index) + 1
             offer(center - 4, 190.0)
             offer(center, 250.0)
-            if (index < FRAME_COUNT - 1) offer(center + 4)
+            if (index < VIDEO_FRAME_COUNT - 1) offer(center + 4)
         }
         val frames = requireNotNull(sweep.result)
-        assertEquals(FRAME_COUNT, frames.size)
+        assertEquals(VIDEO_FRAME_COUNT, frames.size)
         for ((i, frame) in frames.withIndex()) {
-            assertEquals(targetAngle(i) + 1, frame.pixels)
-            assertEquals(targetAngle(i).toDouble(), frame.sample.pose.relativeTo(frames.first().sample.pose), 0.0)
+            assertEquals(videoAngle(i) + 1, frame.pixels, 0.0)
+            assertEquals(videoAngle(i), frame.sample.pose.relativeTo(frames.first().sample.pose), 0.0)
         }
         assertTrue(frames.zipWithNext().all { it.first.sample.timeNs < it.second.sample.timeNs })
+    }
+
+    @Test
+    fun smoothTurnAcrossNorthKeepsMeasuredAnglesAndTimes() {
+        val sweep = Sweep<Double>(Pose(357.0, -8.0, 0.0))
+        for (i in 0..340) {
+            val pose = Pose((357.0 + i) % 360, -8.0, 0.0)
+            val guide = sweep.offer(TimedPose(1L + i * 50_000_000L, pose), 200.0) { pose.heading }
+            assertFalse(guide.tooFast)
+            if (sweep.result != null) break
+        }
+        val frames = requireNotNull(sweep.result)
+        assertEquals(16, frames.size)
+        val origin = frames.first().sample.pose
+        frames.forEachIndexed { index, frame ->
+            val angle = frame.sample.pose.relativeTo(origin)
+            assertEquals(22.5 * index, angle, 0.5)
+            assertEquals(1L + angle.toLong() * 50_000_000L, frame.sample.timeNs)
+        }
+    }
+
+    @Test
+    fun speedWarningUsesFrameTimesAcrossNorth() {
+        val sweep = Sweep<Int>(Pose(358.0, -8.0, 0.0))
+        fun guide(time: Long, heading: Double) =
+            sweep.offer(TimedPose(time, Pose(heading, -8.0, 0.0)), 120.0) { 0 }
+        assertFalse(guide(1, 358.0).tooFast)
+        assertTrue(guide(250_000_001, 7.0).tooFast)
+        assertFalse(guide(500_000_001, 11.0).tooFast)
     }
 
     @Test

@@ -46,6 +46,12 @@ internal class VideoFrame(image: ImageProxy, previous: VideoFrame?) {
             if (!image.compressToJpeg(Rect(0, 0, width, height), 92, it)) throw IOException()
         }
         rotateJpeg(file, rotation)
+        // Riserva spazio per i metadati e le intestazioni del multipart.
+        if (file.length() > (LIMIT - 65536) / VIDEO_FRAME_COUNT) {
+            val reduced = File(file.parentFile, "reduced.jpg")
+            resizeJpeg(file, reduced)
+            if (!reduced.renameTo(file)) throw IOException()
+        }
     }
 }
 

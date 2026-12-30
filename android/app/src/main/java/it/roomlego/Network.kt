@@ -60,7 +60,8 @@ data class Metadata(
 
 fun multipart(metadata: Metadata, folder: File): MultipartBody {
     metadata.validateCalibration()
-    require(metadata.frames.size in 6..8) { "Acquisizione incompleta." }
+    val video = metadata.frames.size == VIDEO_FRAME_COUNT
+    require(video || metadata.frames.size in 6..FRAME_COUNT) { "Acquisizione incompleta." }
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("metadata", json.toJson(metadata))
     for ((index, frame) in metadata.frames.withIndex()) {
@@ -71,7 +72,10 @@ fun multipart(metadata: Metadata, folder: File): MultipartBody {
         body.addFormDataPart("files", frame.filename, image.asRequestBody("image/jpeg".toMediaType()))
     }
     return body.build().also {
-        require(it.contentLength() in 1L..LIMIT) { "Invio oltre 20 MiB. Ripeti la cattura con foto più piccole." }
+        val bytes = it.contentLength()
+        require(bytes in 1L..LIMIT && (!video || bytes < LIMIT)) {
+            "Invio oltre 20 MiB. Ripeti la cattura con foto più piccole."
+        }
     }
 }
 
@@ -99,16 +103,22 @@ class Api(private val servers: Servers) {
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
+    private val videoClient by lazy {
+        client.newBuilder().callTimeout(310, TimeUnit.SECONDS)
+            .readTimeout(300, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).build()
+    }
+
     // A series alternates hosts. The LAN server may retire its idle socket
     // while Android is talking to Cloud Run. Start every measurement equally.
     internal val benchmarkClient by lazy {
         client.newBuilder().connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS)).build()
     }
 
-    private fun send(url: String, token: String? = null, method: String = "GET", body: RequestBody? = null): String {
+    private fun send(url: String, token: String? = null, method: String = "GET", body: RequestBody? = null,
+        http: OkHttpClient = client): String {
         val request = Request.Builder().url(url).method(method, body)
         if (token != null) request.header("Authorization", "Bearer $token")
-        return client.newCall(request.build()).execute().use {
+        return http.newCall(request.build()).execute().use {
             if (!it.isSuccessful) throw HttpFailure(it.code)
             it.body?.string().orEmpty()
         }
@@ -137,7 +147,8 @@ class Api(private val servers: Servers) {
             override fun contentLength() = parts.contentLength()
             override fun writeTo(sink: okio.BufferedSink) = parts.writeTo(sink)
         }
-        val reply = send("${servers.edge}/v1/reconstruct", token, "POST", body)
+        val http = if (metadata.frames.size == VIDEO_FRAME_COUNT) videoClient else client
+        val reply = send("${servers.edge}/v1/reconstruct", token, "POST", body, http)
         return json.fromJson(reply, Floorplan::class.java)
     }
 

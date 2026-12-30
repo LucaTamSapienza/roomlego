@@ -18,9 +18,11 @@ class CaptureArchiveTest {
     private val archive get() = CaptureArchive(files, privateFiles, scope, building)
     private fun work(id: String) = File(files, "bursts/$id")
 
-    private fun fixture(synthetic: Boolean = false, calibration: Calibration? = null): Draft {
+    private fun fixture(synthetic: Boolean = false, calibration: Calibration? = null, video: Boolean = false): Draft {
         val id = UUID.randomUUID().toString()
-        val frames = List(FRAME_COUNT) { Frame(it, "f$it.jpg", targetAngle(it).toDouble(), 0.0) }
+        val frames = List(if (video) VIDEO_FRAME_COUNT else FRAME_COUNT) {
+            Frame(it, "f$it.jpg", if (video) videoAngle(it) else targetAngle(it).toDouble(), 0.0)
+        }
         val metadata = Metadata(id, building, "Studio", Dimensions(4.0, 3.0), 60.0, frames, calibration = calibration)
         val draft = Draft(scope, id, building, metadata.roomName, json.toJson(metadata), frames.size, synthetic)
         val local = JsonParser.parseString(draft.manifest).asJsonObject
@@ -31,8 +33,9 @@ class CaptureArchiveTest {
             image.writeBytes(byteArrayOf(1, frame.index.toByte(), 2))
             local["frames"].asJsonArray[frame.index].asJsonObject.apply {
                 addProperty("bytes", image.length())
-                addProperty("target_deg", targetAngle(frame.index))
-                addProperty("pose_source", if (synthetic) "synthetic" else "tap")
+                addProperty("target_deg", frame.azimuthDeg)
+                if (video) addProperty("elapsed_ns", 1_000_000_000L + frame.index)
+                addProperty("pose_source", if (synthetic) "synthetic" else if (video) "video" else "tap")
             }
         }
         if (!synthetic) local.recordClosure(2.5, true)
@@ -95,6 +98,37 @@ class CaptureArchiveTest {
         validateDraft(replay, scope, building, replayLocal, work(replay.requestId))
         archive.save(replay)
         assertFalse(File(saved.parentFile, "${replay.requestId}/sensors.csv").exists())
+    }
+
+    @Test
+    fun videoArchiveReplaysAllFramesAndKeepsLocalTimestampsOutOfMultipart() {
+        val draft = fixture(video = true)
+        assertTrue(draft.complete)
+        assertFalse(draft.resumable)
+        val capture = archive.save(draft)
+        assertNotNull(archive.reviewFrame(capture.id, 15))
+        assertNull(archive.reviewFrame(capture.id, 16))
+        val replay = archive.replay(capture)
+        assertEquals(16, replay.count)
+        assertEquals(2.5, replay.closureDegrees!!, 0.0)
+        val folder = work(replay.requestId)
+        val local = JsonParser.parseString(File(folder, "metadata.json").readText()).asJsonObject
+        val frames = local["frames"].asJsonArray
+        assertEquals(1_000_000_015L, frames[15].asJsonObject["elapsed_ns"].asLong)
+        val metadata = validateDraft(replay, scope, building, local, folder)
+        val body = multipart(metadata, folder)
+        assertEquals(17, body.parts.size)
+        val wire = okio.Buffer()
+        body.writeTo(wire)
+        val payload = wire.readUtf8()
+        assertFalse(payload.contains("elapsed_ns"))
+        assertFalse(payload.contains("target_deg"))
+        assertTrue(payload.contains("f15.jpg"))
+        assertTrue(body.contentLength() < LIMIT)
+        frames[15].asJsonObject.addProperty("elapsed_ns", 1_000_000_014L)
+        assertThrows(IllegalArgumentException::class.java) {
+            validateDraft(replay, scope, building, local, folder)
+        }
     }
 
     @Test

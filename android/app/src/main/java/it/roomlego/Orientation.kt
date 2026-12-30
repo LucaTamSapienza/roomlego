@@ -9,6 +9,7 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 const val FRAME_COUNT = 8
+const val VIDEO_FRAME_COUNT = 16
 
 fun isSharp(variance: Double) = variance >= 80.0
 
@@ -69,7 +70,11 @@ internal fun framingHint(
     else -> "Mantieni l’inclinazione."
 }
 
-fun correction(target: Int, actual: Double) = (target - actual + 540.0) % 360.0 - 180.0
+internal fun videoAngle(index: Int) = index * 360.0 / VIDEO_FRAME_COUNT
+
+fun correction(target: Int, actual: Double) = correction(target.toDouble(), actual)
+
+internal fun correction(target: Double, actual: Double) = (target - actual + 540.0) % 360.0 - 180.0
 
 // Scarto circolare dalla posa della prima inquadratura, dopo il riallineamento visivo.
 fun closureError(origin: Pose, current: Pose) = abs(correction(0, current.relativeTo(origin)))

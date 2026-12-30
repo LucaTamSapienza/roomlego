@@ -430,7 +430,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
     var save by rememberSaveable { mutableStateOf(false) }
     var sending by rememberSaveable { mutableStateOf(false) }
     val received = ui.detail!!.rooms.any { it.requestId == draft.requestId && it.authorUid == ui.uid }
-    val complete = draft.count == FRAME_COUNT
+    val complete = draft.complete
     val saved = ui.captures.any { it.id == draft.requestId }
     val suffix = if (ui.drafts.count { it.name == draft.name } > 1) " · ${draft.requestId.take(8)}" else ""
     Surface(
@@ -445,7 +445,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
                 draft.resumable -> "Scansione da completare"
                 else -> "Scansione incompleta"
             }
-            Text("$status · ${draft.count}/$FRAME_COUNT foto", style = MaterialTheme.typography.titleMedium,
+            Text("$status · ${draft.count}/${if (complete) draft.count else FRAME_COUNT} foto", style = MaterialTheme.typography.titleMedium,
                 color = if (complete) colors.primary else colors.tertiary)
             if (draft.synthetic) Text("Immagini di test", color = colors.onSurfaceVariant)
             draft.closureDegrees?.let {
@@ -474,7 +474,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         enabled = !ui.busy
-                    ) { Text("Invia 8 foto") }
+                    ) { Text("Invia ${draft.count} foto") }
                 }
                 draft.resumable -> Button({ model.resume(draft) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
                     Text("Riprendi scansione")
@@ -496,7 +496,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
         onDismissRequest = { save = false },
         title = { Text("Conservare gli scatti?") },
         text = {
-            Text("Le 8 foto di ${draft.name} e i dati della scansione resteranno nell’archivio privato " +
+            Text("Le ${draft.count} foto di ${draft.name} e i dati della scansione resteranno nell’archivio privato " +
                 "dell’app anche dopo l’invio, l’eliminazione della bozza o la disconnessione. " +
                 "Per ritrovare o eliminare la copia, usa lo stesso account, servizio ed edificio.",
                 Modifier.verticalScroll(rememberScrollState()))
@@ -513,7 +513,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
                     Text(draft.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                     LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Il server riceve le 8 foto e prepara la pianta. Attendi qualche istante.")
+                    Text("Il server riceve le ${draft.count} foto e prepara la pianta. Attendi qualche istante.")
                 }
             },
             confirmButton = {}
@@ -564,9 +564,9 @@ internal fun CaptureScreen(
     videoMode: Boolean, guide: SweepGuide?, switchMode: () -> Unit,
     startVideo: (Boolean) -> Unit, stopVideo: () -> Unit
 ) {
-    val closing = burst.count == FRAME_COUNT
+    val closing = burst.count in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT)
     if (closing) {
-        Title("8 foto salvate")
+        Title("${burst.count} foto salvate")
         Text("Ruota ancora a destra e ritrova la prima inquadratura. Quando le immagini coincidono, misura lo scarto.")
         TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Salta il controllo") }
         if (reference == null) return
@@ -622,8 +622,9 @@ internal fun CaptureScreen(
         }
         return
     }
-    if (guide == null) Guide(burst, pose)
-    else VideoGuide(guide)
+    if (guide != null) VideoGuide(guide)
+    else if (videoMode) Text("Video guidato · 16 foto ogni 22,5°", fontWeight = FontWeight.Bold)
+    else Guide(burst, pose)
     if (pose != null && guide == null) {
         val metadata = burst.metadata
         val hint = framingHint(pose, field.takeUnless { videoMode && metadata.calibration == null },
@@ -637,7 +638,7 @@ internal fun CaptureScreen(
     if (videoMode) {
         var archive by remember(burst) { mutableStateOf(false) }
         if (guide == null) {
-            Text("Parti dalla parete frontale. Ruota lentamente a destra, senza cambiare altezza o inclinazione. Salviamo solo gli 8 fotogrammi scelti.")
+            Text("Inquadra la prima parete. Ruota lentamente a destra tenendo l’obiettivo sopra lo stesso punto, alla stessa altezza e inclinazione.")
             Row(Modifier.fillMaxWidth().toggleable(archive, enabled = !busy, role = Role.Checkbox) {
                 archive = it
             }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -664,13 +665,16 @@ private fun VideoGuide(guide: SweepGuide) {
         abs(guide.roll) > 8 -> "Raddrizza il telefono e mantienilo in verticale."
         guide.pitchError > 8 -> "Riporta il telefono all’inclinazione iniziale. Punta più in basso."
         guide.pitchError < -8 -> "Riporta il telefono all’inclinazione iniziale. Punta più in alto."
+        guide.delta < -5 && !guide.candidate -> "Torna a sinistra di $degrees° e rallenta."
+        guide.tooFast -> "Rallenta. Mantieni l’obiettivo sullo stesso punto."
         guide.candidate -> "Continua lentamente a destra."
-        guide.delta < -5 -> "Torna a sinistra di $degrees° e rallenta."
-        degrees <= 5 -> "Resta fermo. Cerca dettagli ben illuminati."
+        degrees <= 5 -> "Rallenta e inquadra dettagli ben illuminati."
         else -> "Ruota lentamente a destra di $degrees°."
     }
-    Text("Video · ${guide.target}/$FRAME_COUNT · Obiettivo ${targetAngle(guide.target)}°",
+    val angle = videoAngle(guide.target).toString().removeSuffix(".0").replace('.', ',')
+    Text("Video · ${guide.target}/$VIDEO_FRAME_COUNT · Obiettivo $angle°",
         fontWeight = FontWeight.Bold)
+    LinearProgressIndicator(progress = { guide.target.toFloat() / VIDEO_FRAME_COUNT }, modifier = Modifier.fillMaxWidth())
     Text(instruction, color = MaterialTheme.colorScheme.primary)
 }
 
@@ -708,7 +712,7 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Text("Punta dritto verso la parete frontale (la lavagna in aula). " +
-        "Ruota lentamente a destra sul posto. Il video guidato sceglie 8 fotogrammi. Puoi anche scattare le foto a mano.",
+        "Ruota lentamente a destra sul posto. Il video guidato sceglie 16 fotogrammi. Puoi anche scattare 8 foto a mano.",
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     TextButton({ calibrate = !calibrate }) {
         Text(if (calibrate) "Usa impostazioni standard" else "Regola posizione e altezza")

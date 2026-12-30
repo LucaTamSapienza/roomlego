@@ -1,4 +1,4 @@
-# RoomLego · Android 0.12 (build 13)
+# RoomLego · Android 0.13 (build 14)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -28,7 +28,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.11 --to-version 0.12 --timeout 3600
+  --model ANE-LX1 --from-version 0.12 --to-version 0.13 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -330,7 +330,7 @@ il varco fra porte agganciate. Usa due dita per ingrandire gli ingombri.
 
 Prima di **Avvia video senza audio** puoi abilitare **Conserva foto e dati dei sensori**. La scelta vale per quel giro. La copia contiene i JPEG, il manifest e `sensors.csv` con timestamp monotoni in ns, vettore di rotazione, giroscopio e accelerometro se disponibili, pose e nitidezza dei fotogrammi scelti. La misura di chiusura successiva aggiorna il manifest. Il log resta fuori dal multipart e dalla nuova bozza di replay. Se non selezioni la casella, puoi comunque archiviare le foto dopo la ripresa.
 
-A 8/8 foto, prima dell'invio ordinario, scegli **Conserva una copia per le prove** e
+A 8/8 o 16/16 foto, prima dell'invio ordinario, scegli **Conserva una copia per le prove** e
 **Salva copia** per quella specifica acquisizione. Il salvataggio è facoltativo.
 L'archivio privato dell'app è separato per modalità, utente, servizio ed edificio
 e resta fuori dal backup Android. La ricezione della proposta elimina la bozza
@@ -351,7 +351,7 @@ python3 scripts/export-capture.py 0123abcd
 ```
 
 Con più dispositivi aggiungi `-s SERIALE_ADB`. Lo script legge esclusivamente
-una copia già archiviata e salva gli otto JPEG con `metadata.json` e l’eventuale `sensors.csv` in
+una copia già archiviata e salva gli 8 o 16 JPEG con `metadata.json` e l’eventuale `sensors.csv` in
 `~/Library/Application Support/RoomLego/captures/<uuid>/`. Rifiuta un codice
 ambiguo, copie incomplete o una destinazione già esistente. Nessun upload.
 La cancellazione sul telefono lascia intatta la copia sul Mac. Rimuovi anche
@@ -369,7 +369,7 @@ porta 8001 serve solo per il laboratorio.
 
 1. In debug demo puoi scegliere **8 immagini sintetiche**, generate in una cartella
    temporanea senza creare una stanza. Le immagini da 1280 × 1600 px hanno testo
-   e cerchi, senza rettangoli decorativi. Puoi anche selezionare una bozza completa.
+   e cerchi, senza rettangoli decorativi. Puoi anche selezionare una bozza completa da 8 foto, inclusi i video della 0.12. I video da 16 fotogrammi sono esclusi da tutte le prove Edge e Cloud.
    Per una scansione privata, apri il laboratorio **prima dell’upload ordinario**.
 2. Scegli la rete effettiva (**Wi-Fi**, **Hotspot** o **Altra**) e una o cinque
    serie. La rete è dichiarata da chi esegue il test. Il dialogo indica entrambi i destinatari e il numero
@@ -418,9 +418,9 @@ la prima inferenza del processo, separatamente dalla latenza di avvio.
 
 ### Video guidato
 
-La nuova scansione si apre in modalità continua. Tieni il telefono verticale e inquadra la prima parete. Scegli **Avvia video senza audio**, attendi la prima indicazione e ruota lentamente sul posto verso destra. Se superi un obiettivo senza immagini utilizzabili, torna indietro seguendo i gradi sullo schermo. Alla fine completa il controllo di chiusura. Con una parete uniforme o poca luce puoi annullare la ripresa e scegliere **Passa alle 8 foto manuali**.
+La nuova scansione si apre in modalità continua. Tieni il telefono verticale e inquadra la prima parete. Scegli **Avvia video senza audio**, attendi la prima indicazione e ruota lentamente verso destra tenendo l’obiettivo sopra lo stesso punto del pavimento. Mantieni altezza e inclinazione e segui il contatore e la barra di avanzamento. Sopra 25°/s la guida invita a rallentare. Se superi un obiettivo senza immagini utilizzabili, torna indietro seguendo i gradi sullo schermo. Alla fine completa il controllo di chiusura. Con una parete uniforme o poca luce puoi annullare la ripresa e scegliere **Passa alle 8 foto manuali**.
 
-CameraX ImageAnalysis richiede 1280 × 960 con fallback. Il telefono usa il timestamp del frame e interpola le pose vicine. Valuta il dettaglio sulla luminanza ed esclude frame senza posa, con rollio oltre 8°, variazione di inclinazione oltre 8° o direzione fuori dalla finestra di ±5°. Fra i candidati con varianza del Laplaciano almeno 80 preferisce quelli nitidi vicini alla direzione richiesta. Il giro scade dopo 90 secondi. Nessun MP4 o audio viene registrato. Solo a giro completo gli otto JPEG entrano nella bozza. La ripresa interrotta riparte dall’inizio. Il sensore stima la rotazione, mentre altezza e dimensioni restano misure manuali.
+CameraX ImageAnalysis richiede 1280 × 960 con fallback. Il telefono usa il timestamp del frame e interpola le pose vicine. Valuta il dettaglio sulla luminanza ed esclude frame senza posa, con rollio oltre 8°, variazione di inclinazione oltre 8° o direzione fuori dalla finestra di ±5°. Fra i candidati con varianza del Laplaciano almeno 80 preferisce quelli nitidi vicini alla direzione richiesta. Il giro scade dopo 90 secondi. Nessun MP4 o audio viene registrato. La prima immagine scelta fissa l’origine. Le 16 direzioni nominali vanno da 0° a 337,5° con passo 22,5° e campo visivo sovrapposto. Solo a giro completo i 16 JPEG entrano nella bozza. Il manifest locale conserva per ogni frame il bersaglio in `target_deg`, la posa effettiva e il tempo di acquisizione `elapsed_ns` nella base temporale dei sensori. La misura di chiusura confronta la prima vista con quella a fine giro. La ripresa interrotta riparte dall’inizio. Il sensore stima la rotazione, mentre altezza e dimensioni restano misure manuali.
 
 ### Otto foto manuali
 
@@ -499,7 +499,11 @@ Firebase dell’utente autenticato. Gli indirizzi si modificano in **Server** se
 
 - `POST /v1/reconstruct` invia `metadata` come stringa JSON in modalità `assisted`
   e una parte binaria `files` per JPEG. Il limite di 20 MiB include l’intero multipart.
-  La UI richiede otto foto. Il costruttore multipart accetta da sei a otto.
+  La UI richiede 8 foto manuali o 16 fotogrammi video. Il costruttore accetta da 6 a 8 oppure 16.
+  Per i video la dimensione totale deve essere strettamente inferiore a 20 MiB.
+  L’app riduce i singoli JPEG che superano la quota prevista e controlla il corpo completo prima di salvare.
+  Il multipart usa gli indici consecutivi 0–15 e le pose misurate. I tempi e i bersagli restano locali.
+  Per la ricostruzione video sull’Edge compatibile con 16 immagini il client attende fino a 300 s in lettura, 60 s in scrittura e 310 s per la chiamata completa.
 - Alla ricevuta valida, Room salva la proposta e rimuove la bozza nella stessa
   transazione. L’app elimina poi i file locali. Con `PENDING_SYNC` l’Edge gestisce
   la consegna al Cloud. L’app aggiorna lo stato leggendo l’edificio.

@@ -316,7 +316,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun align(pose: Pose) {
-        if (ui.busy || ui.reference == null || ui.burst?.count == FRAME_COUNT) return
+        if (ui.busy || ui.reference == null || ui.burst?.count in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT)) return
         ui.burst!!.align(pose)
         update(ui.copy(reference = null, message = null))
     }
@@ -386,7 +386,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             update(if (capture != null) {
                 ui.copy(captures = listOf(capture) + ui.captures, message = "Copia privata e log sensori salvati.")
             } else {
-                ui.copy(failed = true, message = "8 foto salvate. Copia privata e log sensori non salvati.")
+                ui.copy(failed = true, message = "16 foto salvate. Copia privata e log sensori non salvati.")
             })
         }
         showClosure(saved)
@@ -404,18 +404,18 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun showClosure(burst: Burst) {
-        if (burst.count != FRAME_COUNT) return
+        if (burst.count !in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT)) return
         val reference = if (burst.synthetic) null else withContext(Dispatchers.IO) {
             runCatching { thumbnail(File(burst.directory, "f0.jpg")) }.getOrNull()
         }
         if (reference != null) update(ui.copy(reference = reference))
-        else finishCapture(if (burst.synthetic) "8 immagini di test salvate." else "8 foto salvate. Prima foto non disponibile per il controllo.")
+        else finishCapture(if (burst.synthetic) "8 immagini di test salvate." else "${burst.count} foto salvate. Prima foto non disponibile per il controllo.")
     }
 
     fun closeTurn(pose: Pose?) = runTask {
         val session = ui.burst ?: return@runTask
-        require(session.count == FRAME_COUNT && ui.reference != null) { "Controllo di chiusura non disponibile." }
-        val message = if (pose == null) "8 foto salvate. Controllo saltato." else {
+        require(session.count in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT) && ui.reference != null) { "Controllo di chiusura non disponibile." }
+        val message = if (pose == null) "${session.count} foto salvate. Controllo saltato." else {
             val origin = requireNotNull(session.origin) { "Posa iniziale mancante. Salta il controllo." }
             val degrees = closureError(origin, pose)
             val draft = ui.drafts.single { it.requestId == session.id }.withClosure(degrees, session.resumed)
@@ -444,7 +444,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun saveCapture(draft: Draft) = runTask {
-        require(draft in ui.drafts && draft.count == FRAME_COUNT &&
+        require(draft in ui.drafts && draft.complete &&
             ui.detail!!.rooms.none { it.requestId == draft.requestId }) { "Bozza non disponibile." }
         val archive = archive()
         val capture = withContext(Dispatchers.IO) {
@@ -491,7 +491,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun upload(draft: Draft) = runTask(upload = true) {
-        require(draft in ui.drafts && draft.count == FRAME_COUNT && draft.scope == ui.scope &&
+        require(draft in ui.drafts && draft.complete && draft.scope == ui.scope &&
             draft.buildingId == ui.detail?.buildingId) { "Bozza incompleta o non disponibile per questo edificio." }
         if (ui.detail!!.rooms.any { it.requestId == draft.requestId }) {
             update(ui.copy(message = "Proposta già presente. Puoi eliminare le foto locali."))
@@ -499,10 +499,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
         val metadata = draft.readMetadata()
         require(metadata.requestId == draft.requestId && metadata.buildingId == draft.buildingId &&
-            metadata.frames.size == FRAME_COUNT) { "Dati della bozza incoerenti." }
+            metadata.frames.size == draft.count) { "Dati della bozza incoerenti." }
         val api = api()
         val token = token()
-        update(ui.copy(message = "Invio di 8 foto all’Edge. Attendi la ricostruzione."))
+        update(ui.copy(message = "Invio di ${draft.count} foto all’Edge. Attendi la ricostruzione."))
         val room = withContext(Dispatchers.IO) { api.reconstruct(token, metadata, folder(draft)) }
         require(room.requestId == draft.requestId && room.buildingId == ui.detail!!.buildingId &&
             room.authorUid == ui.uid && room.syncStatus in setOf("SYNCED", "PENDING_SYNC") &&

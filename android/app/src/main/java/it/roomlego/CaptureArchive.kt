@@ -28,12 +28,12 @@ internal class CaptureArchive(
         File(folder, "metadata.json").reader().use { JsonParser.parseReader(it).asJsonObject }
 
     fun reviewFrame(id: String, frame: Int): File? = runCatching {
-        require(frame in 0 until FRAME_COUNT)
+        require(frame in 0 until VIDEO_FRAME_COUNT)
         val folder = directory(id)
         val data = manifest(folder)
         require(data["request_id"].asString == id && data["building_id"].asString == building)
         val frames = data["frames"].asJsonArray
-        require(frames.size() == FRAME_COUNT)
+        require(frames.size() in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT) && frame < frames.size())
         val entry = frames[frame].asJsonObject
         val name = "f$frame.jpg"
         require(entry["index"].asInt == frame && entry["filename"].asString == name)
@@ -63,7 +63,7 @@ internal class CaptureArchive(
     }
 
     fun save(draft: Draft, sensorLog: String? = null): SavedCapture {
-        require(draft.count == FRAME_COUNT)
+        require(draft.complete)
         val destination = directory(draft.requestId)
         val source = File(files, "bursts/${draft.requestId}")
         val data = File(source, "metadata.json").readBytes()
@@ -72,7 +72,7 @@ internal class CaptureArchive(
         if (sensorLog != null) {
             require(local["frames"].asJsonArray.all { it.asJsonObject["pose_source"].asString == "video" })
         }
-        copy(source, destination, data, sensorLog?.encodeToByteArray())
+        copy(source, destination, draft.count, data, sensorLog?.encodeToByteArray())
         return SavedCapture(draft.requestId, draft.name, draft.synthetic)
     }
 
@@ -101,7 +101,7 @@ internal class CaptureArchive(
         val local = manifest(source)
         val metadata = json.fromJson(local, Metadata::class.java)
         val original = Draft(scope, capture.id, building, requireNotNull(capture.name),
-            json.toJson(metadata), FRAME_COUNT, capture.synthetic)
+            json.toJson(metadata), metadata.frames.size, capture.synthetic)
         val draft = if (local.has("closure_deg")) {
             original.withClosure(local["closure_deg"].asDouble, local["closure_partial"].asBoolean)
         } else original
@@ -110,15 +110,15 @@ internal class CaptureArchive(
         local.addProperty("request_id", id)
         val replay = original.copy(requestId = id, manifest = json.toJson(metadata.copy(requestId = id)))
         val result = draft.closureDegrees?.let { replay.withClosure(it, draft.partialClosure) } ?: replay
-        copy(source, File(files, "bursts/$id"), local.toString().toByteArray())
+        copy(source, File(files, "bursts/$id"), draft.count, local.toString().toByteArray())
         return result
     }
 
-    private fun copy(source: File, destination: File, data: ByteArray, sensorLog: ByteArray? = null) {
+    private fun copy(source: File, destination: File, count: Int, data: ByteArray, sensorLog: ByteArray? = null) {
         val parent = destination.parentFile!!
         if (!parent.isDirectory && !parent.mkdirs()) throw IOException()
         require(!destination.exists()) { "Copia già presente." }
-        val images = List(FRAME_COUNT) { File(source, "f$it.jpg") }
+        val images = List(count) { File(source, "f$it.jpg") }
         if (parent.usableSpace < images.sumOf { it.length() } + data.size + (sensorLog?.size ?: 0)) {
             throw IllegalArgumentException("Spazio insufficiente per copiare gli scatti.")
         }

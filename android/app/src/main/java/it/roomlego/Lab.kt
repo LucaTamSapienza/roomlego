@@ -32,6 +32,7 @@ fun Lab(ui: Ui, model: RoomModel) {
     var network by remember { mutableStateOf(TrialNetwork.UNSPECIFIED) }
     var authorize by remember { mutableStateOf(false) }
     Text("Sorgente", style = MaterialTheme.typography.titleMedium)
+    Text("Le prove Edge e Cloud usano solo bozze da 8 foto. I video da 16 fotogrammi sono esclusi.")
     if (ui.demo) {
         FilterChip(selected == null, { selected = null }, { Text("8 immagini sintetiche") }, enabled = !ui.busy)
     }
@@ -41,7 +42,7 @@ fun Lab(ui: Ui, model: RoomModel) {
             enabled = !ui.busy)
     }
     if (!ui.demo && complete.isEmpty()) {
-        Text("Completa una scansione e apri il laboratorio prima di inviarla all’Edge.")
+        Text("Completa le 8 foto manuali e apri il laboratorio prima di inviarle all’Edge.")
         return
     }
     Text("Rete di prova", style = MaterialTheme.typography.titleMedium)

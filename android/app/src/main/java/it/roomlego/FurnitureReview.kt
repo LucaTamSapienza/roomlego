@@ -21,7 +21,7 @@ internal class FurnitureReviewReader : JsonDeserializer<Map<String, FurnitureRev
                 val data = entry.asJsonObject
                 val frame = data["frame"]?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
                     ?.asString?.toIntOrNull() ?: continue
-                if (frame !in 0 until FRAME_COUNT) continue
+                if (frame !in 0 until VIDEO_FRAME_COUNT) continue
                 val coordinates = data["box"]?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
                 if (coordinates.size() != 4 || coordinates.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isNumber }) {
                     continue

@@ -137,6 +137,23 @@ class BenchmarkTest {
     }
 
     @Test
+    fun benchmarkRejectsSixteenFramesBeforeAnyRequest() {
+        val video = source.copy(frames = List(16) { Frame(it, "f$it.jpg", videoAngle(it), 0.0) })
+        val original = folder.newFolder()
+        MockWebServer().use { server ->
+            val url = server.url("/").toString().trimEnd('/')
+            val servers = Servers(url, url, url)
+            for (target in Target.entries) {
+                assertThrows(IllegalArgumentException::class.java) {
+                    runBenchmark(Api(servers), servers, "demo", video, original, File(original, "tmp"),
+                        false, target, 1) { _, _ -> error("resize") }
+                }
+            }
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test
     fun multipartAcceptsExactlyTwentyMiBIncludingHeaders() {
         val original = folder.newFolder()
         for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(1))

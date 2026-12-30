@@ -34,7 +34,8 @@ internal fun frameTime(raw: Long, realtime: Boolean, elapsed: Long, monotonic: L
 
 internal data class Selected<T>(val sample: TimedPose, val variance: Double, val pixels: T)
 internal data class SweepGuide(
-    val target: Int, val delta: Double, val candidate: Boolean, val pitchError: Double = 0.0, val roll: Double = 0.0
+    val target: Int, val delta: Double, val candidate: Boolean, val pitchError: Double = 0.0,
+    val roll: Double = 0.0, val tooFast: Boolean = false
 )
 
 internal class Sweep<T>(private val start: Pose) {
@@ -42,34 +43,47 @@ internal class Sweep<T>(private val start: Pose) {
     private var best: Selected<T>? = null
     private var bestScore = 0.0
     private var latest = 0L
-    val result get() = saved.takeIf { it.size == FRAME_COUNT }?.toList()
+    private var speedOrigin: TimedPose? = null
+    private var tooFast = false
+    val result get() = saved.takeIf { it.size == VIDEO_FRAME_COUNT }?.toList()
 
     fun offer(sample: TimedPose, variance: Double, copy: (T?) -> T): SweepGuide {
         val pose = sample.pose
         val origin = saved.firstOrNull()?.sample?.pose ?: start
-        var delta = correction(targetAngle(saved.size), pose.relativeTo(origin))
-        val pitchError = pose.pitch - start.pitch
-        if (sample.timeNs > latest && saved.size < FRAME_COUNT) {
+        var delta = correction(videoAngle(saved.size), pose.relativeTo(origin))
+        val pitchError = pose.pitch - origin.pitch
+        if (sample.timeNs > latest && saved.size < VIDEO_FRAME_COUNT) {
             latest = sample.timeNs
-            if (abs(delta) <= 5 && abs(pose.roll) <= 8 && abs(pose.pitch - start.pitch) <= 8 &&
+            val previous = speedOrigin
+            if (previous == null) {
+                speedOrigin = sample
+            } else {
+                val elapsed = sample.timeNs - previous.timeNs
+                if (elapsed >= 250_000_000L) {
+                    val turn = -correction(0, pose.relativeTo(previous.pose))
+                    tooFast = turn > 25.0 * elapsed / 1e9
+                    speedOrigin = sample
+                }
+            }
+            if (abs(delta) <= 5 && abs(pose.roll) <= 8 && abs(pose.pitch - origin.pitch) <= 8 &&
                 variance.isFinite() && isSharp(variance)) {
                 // Il limite riduce il peso dei bordi molto contrastati rispetto alla posa.
-                val score = min(variance, 600.0) / (1.0 + 0.06 * delta * delta)
+                val score = min(variance, 600.0) / (1.0 + 0.12 * delta * delta)
                 if (score > bestScore) {
                     best = Selected(sample, variance, copy(best?.pixels))
                     bestScore = score
                 }
             }
             val winner = best
-            val passed = delta <= -3 || (saved.size == FRAME_COUNT - 1 && delta <= 0)
+            val passed = delta <= -3 || (saved.size == VIDEO_FRAME_COUNT - 1 && delta <= 0)
             if (winner != null && passed) {
                 saved.add(winner)
                 best = null
                 bestScore = 0.0
-                delta = correction(targetAngle(saved.size), pose.relativeTo(saved.first().sample.pose))
+                delta = correction(videoAngle(saved.size), pose.relativeTo(saved.first().sample.pose))
             }
         }
-        return SweepGuide(saved.size, delta, best != null, pitchError, pose.roll)
+        return SweepGuide(saved.size, delta, best != null, pitchError, pose.roll, tooFast)
     }
 }
 

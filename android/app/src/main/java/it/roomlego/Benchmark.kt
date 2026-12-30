@@ -150,6 +150,7 @@ internal fun runBenchmark(
     session: TrialSession? = null,
     resize: (File, File) -> Unit
 ): Measurement {
+    require(source.frames.size == FRAME_COUNT) { "Il benchmark richiede 8 foto." }
     val runId = UUID.randomUUID().toString()
     val original = Measurement(source.requestId, runId, repeat, target, synthetic,
         sessionId = session?.id.orEmpty(), capturedAtUtc = Instant.now().toString(),

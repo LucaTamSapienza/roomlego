@@ -153,3 +153,18 @@ def test_evidence_stays_on_direct_response_and_benchmark_keeps_baseline(monkeypa
         res = submit(client, *burst(), {**HEADERS, "X-RoomLego-Benchmark": "1"})
         assert res.status_code == 200 and "review" not in res.json()
         enhanced.analyze.assert_not_called()
+
+
+def test_overlap_count_uses_world_axes_and_smaller_area():
+    from compare_quality import indicators
+
+    a = {"x_m": 1.0, "y_m": 1.0, "w_m": 2.0, "d_m": 0.4, "wall_id": "W2"}
+    b = {"x_m": 1.0, "y_m": 2.0, "w_m": 0.4, "d_m": 0.4, "wall_id": "W1"}
+    review = {"a": {"placement": "depth"}, "b": {"placement": "background"}}
+    assert indicators([a, b], review) == {
+        "items": 2,
+        "overlapping_pairs": 1,
+        "depth_positions": 1,
+        "possible_background": 1,
+    }
+    assert indicators([{**a, "wall_id": "W3"}, b], review)["overlapping_pairs"] == 0

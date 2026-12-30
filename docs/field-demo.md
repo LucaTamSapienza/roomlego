@@ -1,4 +1,4 @@
-# RoomLego 0.11 sul campo
+# RoomLego 0.12 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
 
@@ -22,14 +22,16 @@ Il primo scatto punta verso W1. Misurate in senso orario. W1 in alto parte da si
 
 Prima dell’editing misurate gli errori sui centri con il [protocollo di confronto](../benchmarks/results/vision-11/README.md). Usate in locale gli stessi otto scatti per la prova standard e quella calibrata. Tenete le foto private fuori dalla prova Cloud.
 
-Per la prova calibrata, da **Nuova stanza** toccate **Calibra posizione e altezza (facoltativo)**. Misurate l'altezza dell’obiettivo e la distanza orizzontale dall’asse del corpo alla lente. Selezionate **Al centro** o **Altro punto** e in quest’ultimo caso inserite le distanze dell’asse da W4 e W1. Per file rivolte verso la lavagna attivate **Aula** e misurate un banco e una sedia, schienale incluso. In casa lasciate **Aula** disattivata.
+Per la prova calibrata, da **Nuova stanza** toccate **Regola posizione e altezza**. Misurate l'altezza dell’obiettivo e la distanza orizzontale dall’asse del corpo alla lente. Selezionate **Al centro** o **Altro punto** e in quest’ultimo caso inserite le distanze dell’asse da W4 e W1. Per file rivolte verso la lavagna attivate **Aula** e misurate un banco e una sedia, schienale incluso. In casa lasciate **Aula** disattivata.
 
 ## 2. Acquisire e conservare gli originali
 
-1. Inserite le dimensioni misurate. Tenete il telefono in formato ritratto all’altezza dichiarata, ruotando intorno al punto scelto. Con le impostazioni standard partite dal centro a circa 1,45 m da terra. Iniziate perpendicolarmente a W1. Seguite le indicazioni di inclinazione per includere la base dei mobili. Annotate se perdete la parte alta delle porte. Ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
+1. Inserite le dimensioni misurate. Tenete il telefono in formato ritratto all’altezza dichiarata, ruotando intorno al punto scelto. Con le impostazioni standard partite dal centro a circa 1,45 m da terra. Iniziate perpendicolarmente a W1. Seguite le indicazioni di inclinazione per includere la base dei mobili. Annotate se perdete la parte alta delle porte. In video, abilitate il salvataggio dei sensori solo per una prova autorizzata. Toccate **Avvia video senza audio** e ruotate lentamente verso destra fino all’ottavo fotogramma. In modalità manuale ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
 2. All'ottava foto tornate alla direzione iniziale e scegliete **Misura lo scarto**. Il controllo riutilizza la prima foto. Dopo una ripresa dello scatto il riferimento è quello del riallineamento.
-3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina gli originali dal telefono quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per conservare una copia scegliete **Conserva per le prove → Salva copia** prima dell’invio. Seguite la [procedura di export locale](../android/README.md#copie-private-per-le-prove) per il replay con annotazioni. Tenete fuori da Git JPEG, manifest e annotazioni.
+3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina i JPEG della bozza di lavoro quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per conservare una copia scegliete **Conserva una copia per le prove → Salva copia** prima dell’invio. Seguite la [procedura di export locale](../android/README.md#copie-private-per-le-prove) per il replay con annotazioni. Tenete fuori da Git JPEG, manifest e annotazioni.
 4. Per una stanza già sincronizzata senza originali, usate una nuova acquisizione misurata per il benchmark. Mantenete separata la vecchia proposta.
+
+Conservate la proposta automatica prima delle modifiche. In **Arredi** verificate i riquadri disponibili e quali mobili appartengono alla stanza. Per confrontare i modelli in locale usate il [replay 0.12](../benchmarks/results/vision-12/README.md). Il benchmark di rete usa il medesimo profilo di base su entrambi i servizi.
 
 ## 3. Confrontare Edge e Cloud
 
@@ -42,7 +44,7 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 
 ## 4. Dal progetto di stanza al 3D
 
-1. **Invia all'Edge** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
+1. **Invia 8 foto** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
 2. Verificate le quote in **Stanza**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
 3. Selezionate prima l'arredo, poi trascinatelo anche al centro oppure usate **Misure**. In aula, **+ Arredo → Aula** apre banchi e sedute. **Duplica** continua una fila e **↻ 90°** orienta la copia. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
 4. Provate **Vista 3D**. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.

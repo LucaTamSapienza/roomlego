@@ -1,8 +1,10 @@
-# RoomLego · Android 0.11 (build 12)
+# RoomLego · Android 0.12 (build 13)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
 Il Cloud riceve proposte, modifiche e layout in JSON. La demo sintetica funziona anche senza fotocamera.
+
+L’aspetto predefinito è chiaro. **Impostazioni → Tema scuro** salva la preferenza sul dispositivo. La scena 3D mantiene il fondo scuro per il contrasto.
 
 ## Build e test
 
@@ -26,7 +28,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.10 --to-version 0.11 --timeout 3600
+  --model ANE-LX1 --from-version 0.11 --to-version 0.12 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -65,6 +67,8 @@ e torna nell’app per **Accedi con Firebase**. Lo stesso flusso serve per recup
    trovi subito le tre identità demo sotto **Accedi**.
 
 ### Edge nativo
+
+Per usare il [profilo locale 0.12](../edge-cloud/vision/README.md#profilo-locale-012) prepara l’ambiente dedicato e imposta `export ROOMLEGO_QUALITY=1` nella shell che avvia il server. Vale sia per USB sia per Wi-Fi.
 
 Sul Mac prepara [YOLO, pesi e ADC utente](../edge-cloud/vision/README.md#edge-in-produzione-su-mac-senza-chiavi-statiche).
 L’operatore deve poter impersonare il service account Edge per ottenere ID token.
@@ -197,8 +201,8 @@ il cavo per il debug. [Guida Android ad ADB wireless fino ad Android 10](https:/
 
 Per una prova con Firebase, usa un edificio temporaneo condiviso con ID che
 inizia per `smoke_`. In debug, apri l’edificio e scegli **Nuova stanza**,
-poi **Prova con 8 immagini di test**. L’app salva una bozza con otto JPEG
-sintetici. Tocca **Invia all’Edge** per creare una proposta nel Cloud.
+poi **Genera 8 immagini di test**. L’app salva una bozza con otto JPEG
+sintetici. Tocca **Invia 8 foto** per creare una proposta nel Cloud.
 Il pulsante è disponibile solo in debug, nella demo o negli edifici Firebase
 con quel prefisso. Usa la fotocamera per gli altri edifici e in release.
 
@@ -218,14 +222,14 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    `http://127.0.0.1:8080` per Cloud. Su Wi-Fi inserisci gli indirizzi LAN completi
    con porta, salva e verifica la connessione. La verifica interroga `GET /health`.
 2. Apri **Appartamento Demo** (`bldg_casa_demo`), scegli **Nuova stanza** e inserisci
-   un nome, per esempio Studio. Tocca **Prova con 8 immagini di test**.
+   un nome, per esempio Studio. Tocca **Genera 8 immagini di test**.
    L’app genera otto JPEG etichettati con angoli da 0° a 315° ogni 45° e
    dimensioni predefinite 4 × 3 m se lasci i campi vuoti. Il nome inizia con
    `TEST ·`. La posa sintetica è deterministica e ogni acquisizione ha un nuovo UUID.
-3. Tocca **Invia all’Edge** sulla bozza. In caso di errore di rete o HTTP 503,
+3. Tocca **Invia 8 foto** sulla bozza. In caso di errore di rete o HTTP 503,
    l’app conserva gli otto JPEG. Attendi, verifica la connessione e aggiorna
    l’edificio. Se la proposta è già presente, puoi eliminare le foto locali.
-   Altrimenti tocca di nuovo **Invia all’Edge** per ritentare con lo stesso UUID.
+   Altrimenti tocca di nuovo **Invia 8 foto** per ritentare con lo stesso UUID.
    Se l’Edge ha risposto con una proposta in attesa del Cloud, usa **Aggiorna stato**
    nell’editor quando torna la rete. L’app salva prima le modifiche locali.
 4. Nell’editor scegli **Stanza** per verificare le quote. Tocca la parete destra
@@ -248,6 +252,10 @@ Le bozze e la cache Room sono indicizzate per modalità, utente e URL Cloud.
 Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salvato in Room.
 
 ## Editor 2D e arredi
+
+In una proposta dell’autore, **Arredi** raccoglie i mobili da controllare. Con un elemento selezionato scegli **Verifica**. La scheda mostra la causa della stima, le sovrapposizioni e, quando disponibile, un’alternativa. **In pianta** centra l’oggetto. Il cambio di categoria conserva l’ingombro, che puoi correggere con **Misure**. **Tieni** e **Scarta** agiscono sulla bozza.
+
+Con una copia privata della stessa acquisizione puoi vedere la foto e il riquadro di origine. Le proposte più vecchie possono essere prive di questi dati. Quando l’Edge trova più arredi forse oltre la parete, la scheda di gruppo permette di escluderli dopo verifica. **Annulla** li ripristina. Le modifiche restano locali fino alla pubblicazione.
 
 Tocca una parete, un’apertura o un arredo sulla pianta. La selezione si evidenzia
 e i comandi sotto la pianta cambiano in base all’elemento. **Elenco** permette di
@@ -320,7 +328,9 @@ il varco fra porte agganciate. Usa due dita per ingrandire gli ingombri.
 
 ## Copie private per le prove
 
-A 8/8 foto, prima dell'invio ordinario, scegli **Conserva per le prove** e
+Prima di **Avvia video senza audio** puoi abilitare **Conserva foto e dati dei sensori**. La scelta vale per quel giro. La copia contiene i JPEG, il manifest e `sensors.csv` con timestamp monotoni in ns, vettore di rotazione, giroscopio e accelerometro se disponibili, pose e nitidezza dei fotogrammi scelti. La misura di chiusura successiva aggiorna il manifest. Il log resta fuori dal multipart e dalla nuova bozza di replay. Se non selezioni la casella, puoi comunque archiviare le foto dopo la ripresa.
+
+A 8/8 foto, prima dell'invio ordinario, scegli **Conserva una copia per le prove** e
 **Salva copia** per quella specifica acquisizione. Il salvataggio è facoltativo.
 L'archivio privato dell'app è separato per modalità, utente, servizio ed edificio
 e resta fuori dal backup Android. La ricezione della proposta elimina la bozza
@@ -341,7 +351,7 @@ python3 scripts/export-capture.py 0123abcd
 ```
 
 Con più dispositivi aggiungi `-s SERIALE_ADB`. Lo script legge esclusivamente
-una copia già archiviata e salva gli otto JPEG con `metadata.json` in
+una copia già archiviata e salva gli otto JPEG con `metadata.json` e l’eventuale `sensors.csv` in
 `~/Library/Application Support/RoomLego/captures/<uuid>/`. Rifiuta un codice
 ambiguo, copie incomplete o una destinazione già esistente. Nessun upload.
 La cancellazione sul telefono lascia intatta la copia sul Mac. Rimuovi anche
@@ -406,6 +416,14 @@ la prima inferenza del processo, separatamente dalla latenza di avvio.
 
 ## Acquisizione reale
 
+### Video guidato
+
+La nuova scansione si apre in modalità continua. Tieni il telefono verticale e inquadra la prima parete. Scegli **Avvia video senza audio**, attendi la prima indicazione e ruota lentamente sul posto verso destra. Se superi un obiettivo senza immagini utilizzabili, torna indietro seguendo i gradi sullo schermo. Alla fine completa il controllo di chiusura. Con una parete uniforme o poca luce puoi annullare la ripresa e scegliere **Passa alle 8 foto manuali**.
+
+CameraX ImageAnalysis richiede 1280 × 960 con fallback. Il telefono usa il timestamp del frame e interpola le pose vicine. Valuta il dettaglio sulla luminanza ed esclude frame senza posa, con rollio oltre 8°, variazione di inclinazione oltre 8° o direzione fuori dalla finestra di ±5°. Fra i candidati con varianza del Laplaciano almeno 80 preferisce quelli nitidi vicini alla direzione richiesta. Il giro scade dopo 90 secondi. Nessun MP4 o audio viene registrato. Solo a giro completo gli otto JPEG entrano nella bozza. La ripresa interrotta riparte dall’inizio. Il sensore stima la rotazione, mentre altezza e dimensioni restano misure manuali.
+
+### Otto foto manuali
+
 1. Inserisci il nome, la larghezza e la profondità misurate in metri. Puoi usare la virgola o il punto.
 2. Apri la fotocamera e autorizzala. Dal centro della stanza, tieni il telefono verticale.
    Inquadra la prima parete e scatta. La direzione del primo JPEG fissa lo zero.
@@ -421,7 +439,7 @@ la prima inferenza del processo, separatamente dalla latenza di avvio.
    verso destra fino a ritrovare la prima inquadratura. Confronta la prima foto
    con la diretta e, quando coincidono, scegli **Misura lo scarto**. Il controllo
    usa la posa del sensore senza scattare una nona foto. **Salta il controllo**
-   o **Indietro** conserva la bozza. Tocca **Invia all’Edge** nell’edificio per
+   o **Indietro** conserva la bozza. Tocca **Invia 8 foto** nell’edificio per
    avviare l’upload.
 
 Lo scarto di chiusura è la distanza angolare minima dalla direzione iniziale
@@ -446,7 +464,7 @@ due foto salvate, la guida riparte dalla foto 3/8 a 90°.
 
 In **Nuova stanza** inserisci larghezza e profondità in metri. Con le impostazioni
 standard parti dal centro, con la lente a circa 1,45 m da terra e il telefono
-vicino al corpo. Per una prova misurata scegli **Calibra posizione e altezza (facoltativo)**.
+vicino al corpo. Per una prova misurata scegli **Regola posizione e altezza**.
 
 1. Misura da terra fino all’obiettivo posteriore e mantieni quella quota per tutto il giro.
 2. Scegli **Al centro** oppure **Altro punto**. Guarda la parete frontale W1, tocca sulla pianta il punto in cui ruoterai e correggi le distanze da sinistra (W4) e dal fronte (W1).
@@ -455,7 +473,7 @@ vicino al corpo. Per una prova misurata scegli **Calibra posizione e altezza (fa
 
 Tutte le misure sono in metri. La bozza conserva la calibrazione per la ripresa,
 il nuovo invio e l’eventuale copia privata. Le proposte già salvate restano invariate.
-Per confrontare le stesse foto scegli **Conserva per le prove → Salva copia** prima dell’invio.
+Per confrontare le stesse foto scegli **Conserva una copia per le prove → Salva copia** prima dell’invio.
 
 Usa il formato ritratto e punta perpendicolarmente a W1, la lavagna in aula. Dal
 secondo scatto la guida consiglia di fermarti entro 3° dal bersaglio. Se il

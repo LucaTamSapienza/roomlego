@@ -21,6 +21,7 @@ Per Compose con API sullo stesso network aggiungere `CLOUD_API_URL=http://api:80
 | `ROOMLEGO_DEMO` | Solo `1` abilita lo sviluppo locale. In produzione omettere. |
 | `DEPLOY_MODE` | `edge` predefinito, `cloud` solo benchmark. |
 | `VISION_BACKEND` | `opencv` predefinito, `yolo` con ambiente dedicato e pesi preparati. |
+| `ROOMLEGO_QUALITY` | `1` attiva CLIP sui ritagli e Depth Anything V2 Metric Indoor Base sull’Edge nativo con YOLO. |
 | `OUTBOX_PATH` | File SQLite, default `outbox.db`. La directory deve esistere. |
 | `CLOUD_API_URL` | URL base di roomlego-api. Obbligatorio e HTTPS in produzione. |
 | `FIREBASE_PROJECT_ID` | Progetto Firebase richiesto in produzione. |
@@ -64,6 +65,22 @@ DEPLOY_MODE=edge OUTBOX_PATH="$HOME/Library/Application Support/RoomLego/edge/ou
 
 Il servizio ascolta su loopback. Per l’app release usa un proxy HTTPS come descritto nella guida Terraform. Per avviare l’Edge con il file JSON del service account, lascia `EDGE_SERVICE_ACCOUNT` assente e imposta `GOOGLE_APPLICATION_CREDENTIALS` al percorso del file.
 
+## Profilo locale 0.12
+
+Per il Mac con RAM sufficiente, prepara una volta i pesi da `edge-cloud/vision`. Il profilo di base resta disponibile in `.venv-yolo`. Evita di aggiornare i pesi mentre il servizio li sta caricando.
+
+```sh
+UV_PROJECT_ENVIRONMENT=.venv-quality uv sync --frozen --extra yolo --extra depth --no-install-package opencv-python --reinstall-package opencv-python-headless --python 3.11
+.venv-quality/bin/python prepare.py --quality
+export ROOMLEGO_QUALITY=1
+```
+
+Dalla radice del progetto segui l’[avvio HTTPS del Mac](../../android/README.md#edge-nativo). L’header di salute `X-RoomLego-Quality: depth-base` conferma il caricamento. Il profilo richiede i pesi di [Depth Anything V2 Metric Indoor Base](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf) e CLIP ViT-B/32 sul Mac. I checkpoint e le foto restano fuori da Git. Le immagini Docker di base escludono questi due pesi aggiuntivi.
+
+[quality.py](quality.py) confronta i ritagli con il catalogo CLIP, filtra frammenti annidati della stessa classe e usa il rapporto fra profondità stimata e distanza prevista dei pixel di sfondo. Il profilo rifiuta scale instabili, superfici troppo variabili o posizioni incompatibili con i confini. [geometry.py](geometry.py) preserva le intersezioni con il pavimento già valide. Per correggere una classe richiede due frammenti complementari e simili con etichette discordanti, un voto comune e un abbinamento univoco. La stima di una superficie resta un’approssimazione del centro.
+
+Il profilo **Aula** calibrato e le richieste benchmark usano la geometria precedente. Il [confronto locale](../../benchmarks/results/vision-12/README.md) isola il beneficio sulla stessa acquisizione. Il campo facoltativo `review` accompagna solo la risposta diretta quando gli arredi coincidono con quelli restituiti dall’outbox. Le coordinate del riquadro sono normalizzate. Il server scarta gli embedding e le mappe di profondità dopo l’elaborazione.
+
 ## Contratto
 
 `POST /v1/reconstruct` segue [§3.1](../../docs/technical-spec.md). Un campo `metadata` JSON e 6–8 parti `files` JPEG binarie, normalmente 8. Dimensione massima 20 MiB inclusi separatori e metadati, verificata anche in streaming. JPEG orientati dal client, massimo 24 megapixel per frame. Indici consecutivi da zero, nomi univoci, azimut 0–360°, pitch obbligatorio, roll facoltativo, FoV orizzontale effettivo. Il client completa i metadati di acquisizione con `mode=assisted`, `building_id` e `capture_fov_deg`. Le immagini restano in memoria.
@@ -82,7 +99,7 @@ La [geometria](geometry.py) usa larghezza e profondità dichiarate, fotocamera f
 
 Vedi [prove e limiti](../../benchmarks/results/vision-09/README.md) e [test geometrici](test_geometry.py).
 
-Gli arredi hanno profondità e altezza convenzionali. Vision limita la profondità alla dimensione trasversale della stanza e la larghezza allo spazio disponibile intorno al centro arrotondato. Per aperture sovrapposte sulla stessa parete, conserva i centri e limita ciascuna larghezza alla distanza tra i centri. Se questa distanza è inferiore al minimo di 5 cm già usato per le proposte, conserva l'apertura più sicura. Le aperture coinvolte rimaste richiedono verifica e tutte partono con `confirmed=false`. La classe proviene sempre dalla rilevazione.
+Gli arredi hanno profondità e altezza convenzionali. Vision limita la profondità alla dimensione trasversale della stanza e la larghezza allo spazio disponibile intorno al centro arrotondato. Per aperture sovrapposte sulla stessa parete, conserva i centri e limita ciascuna larghezza alla distanza tra i centri. Se questa distanza è inferiore al minimo di 5 cm già usato per le proposte, conserva l'apertura più sicura. Le aperture coinvolte rimaste richiedono verifica e tutte partono con `confirmed=false`. Nel profilo di base la classe proviene dalla rilevazione.
 
 La risposta diretta include `room_name`, `author_uid`, `confirmed=false`, `version=0`, `room_id=room_<request_id>`. L'Edge registra il JSON prima del PUT a `/v1/buildings/{b}/proposals/{request_id}`. ACK positivo produce `SYNCED`, altrimenti `PENDING_SYNC`. Lo stesso ID con contenuto o autore diverso riceve 409. Il JSON inviato contiene lo stato previsto dopo il salvataggio e il tempo di sync ancora a zero. Il tempo misurato del tentativo è nella risposta locale.
 
@@ -96,7 +113,7 @@ Ogni ricostruzione riuscita espone `X-RoomLego-Auth-Ms` con la somma in millisec
 
 ## YOLO-World v2 Large e Depth Anything V2 Metric Indoor Small
 
-Preparare i pesi una volta con rete disponibile. Il comando verifica gli SHA-256 e salva localmente gli embedding CLIP delle dieci classi della specifica. La build esclude il checkpoint CLIP. Per i comandi successivi usare `--no-sync` per mantenere la variante headless di OpenCV.
+Preparare i pesi una volta con rete disponibile. Il comando verifica gli SHA-256 e salva localmente gli embedding CLIP del catalogo. La build esclude il checkpoint CLIP. Per i comandi successivi usare `--no-sync` per mantenere la variante headless di OpenCV.
 
 ```sh
 uv sync --frozen --extra yolo --extra depth --no-install-package opencv-python --reinstall-package opencv-python-headless

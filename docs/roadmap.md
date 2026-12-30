@@ -2,7 +2,9 @@
 
 Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a benchmark difendibili all'orale, dividendo il lavoro in modo pulito fra 2 persone.
 
-## Stato al 30/12/2026, Android 0.11
+## Stato al 30/12/2026, Android 0.12
+
+La 0.12 aggiunge il video guidato, la verifica sugli scatti conservati, il tema chiaro e un [confronto locale](../benchmarks/results/vision-12/README.md) con CLIP e profondità. La prova fisica del video sul Huawei e una verifica indipendente su stanze misurate restano aperte.
 
 Il [piano di ricostruzione](reconstruction-plan.md) descrive i limiti delle misure dal pavimento e i prossimi test in aula. La [prova 0.11](../benchmarks/results/vision-11/README.md) confronta due aule simulate con e senza calibrazione. La verifica su fotografie reali con misure indipendenti resta aperta.
 
@@ -11,7 +13,7 @@ Il flusso a tre livelli è stato verificato con dati di prova. Per le misure e l
 | Ambito | Riscontro | Da completare |
 |---|---|---|
 | Acquisizione | Sul Huawei con 0.7, il secondo invio del salotto ha sincronizzato 3.241 B di JSON e una sola v0. Il primo aveva restituito 503 durante la verifica degli accessi. Sul Mac è stato esteso il timeout. In 0.8 la chiusura del giro misura lo scarto rispetto alla prima inquadratura. | Confrontare con misure fisiche. Verificare porta e proposte duplicate prima della v1. |
-| Vision | [YOLO-World v2 Large](../benchmarks/results/vision-09/README.md) sul Mac e su Cloud Run a Milano. Quote assistite e stima della posizione sul pavimento per 40 tipi di arredo. Con Aula attiva, stima da bordo alto e lati per i banchi e le sedie compatibili. Depth sperimentale. | Annotare le scene e misurare gli errori prima delle correzioni. |
+| Vision | [YOLO-World v2 Large](../benchmarks/results/vision-09/README.md) sul Mac e su Cloud Run a Milano. Quote assistite e stima della posizione sul pavimento per 40 tipi di arredo. Con Aula attiva, stima da bordo alto e lati per i banchi e le sedie compatibili. Profondità opzionale sul Mac per le stanze ordinarie. | Annotare le scene e misurare gli errori prima delle correzioni. |
 | Android | Posizione e altezza della lente facoltative con misure campione per Aula. Editor su pianta con rotazione e duplicazione, gruppo Aula nel catalogo e archiviazione privata facoltativa degli scatti. Vista 3D OpenGL ES in editor e assemblaggio. | Verificare l'usabilità con entrambi i membri su telefono. |
 | Collaborazione | Due account Firebase temporanei sull'emulatore Android 15. Due burst sintetici via HTTPS senza ADB reverse, due porte aggiunte nell'editor, 24 m² pubblicati e riletti in 3D. Notifica locale generata da un evento di test. | Ripetere con gli account del gruppo e due ambienti reali comunicanti. |
 | Resilienza | Con Edge spento restano otto foto. Con API isolata si può salvare una correzione locale e sincronizzare al ripristino. La prova GCP separata ha verificato retry, accesso negato a un estraneo e conflitto 409. | Interrompere fisicamente la WAN su una rete di prova con LAN attiva. Provare hotspot e notifiche sul dispositivo. |

@@ -1,8 +1,12 @@
-# Piano di ricostruzione · 0.11
+# Piano di ricostruzione · 0.12
 
 L’obiettivo è ridurre le correzioni necessarie prima di pubblicare una stanza. Per l’aula contano il numero di posti, la distanza dalla parete, la direzione dei banchi e i corridoi. La vista 3D usa le stesse coordinate della pianta. Una posizione errata si vede in entrambe le viste.
 
-## Cosa cambia dopo la revisione
+## Aggiornamento 0.12
+
+Il [profilo di qualità sul Mac](../edge-cloud/vision/README.md#profilo-locale-012) usa ora il modello Indoor Base. Il piccolo prototipo precedente resta separato. Il [confronto fra profili](../benchmarks/results/vision-12/README.md) valuta gli stessi JPEG prima dell’editing. Il test di acquisizione usa una sequenza continua con selezione sul telefono. Una rotazione da un punto fisso migliora la scelta delle immagini senza fornire la traslazione necessaria per triangolare distanze metriche. Il prossimo test deve separare l’effetto dell’acquisizione da quello del motore.
+
+## Decisioni della 0.11
 
 La prima ipotesi era combinare foto contigue, profondità monoculare e controlli sugli ingombri. Il [confronto controllato](../benchmarks/results/vision-10/README.md) ha cambiato l’ordine delle priorità. Anche con i tipi corretti e tutte le scatole proiettate, la stima ordinaria in un’aula piena porta solo 3 centri su 50 entro 30 cm nello scenario di riferimento. Misurare il punto di scatto e recuperare le distanze dalle superfici visibili viene prima di aggiungere classi.
 

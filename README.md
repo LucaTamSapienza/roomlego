@@ -6,17 +6,21 @@ RoomLego is a Type A project. Android captures eight JPEGs and relative poses, t
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.11 · 30 December 2026
+## RoomLego 0.12 · 30 December 2026
+
+New scans start with a silent CameraX stream. Turn slowly in place. The phone matches frames to sensor poses and selects one sharp image per direction. The manual path is still available. A private sensor log requires a separate choice before starting. The app defaults to light mode and remembers the appearance setting.
+
+The [optional Mac profile](edge-cloud/vision/README.md#profilo-locale-012) combines image embeddings, estimated indoor depth and geometric checks. In **Arredi**, inspect a proposal, check its source in a voluntarily saved photo and correct or discard it. Review evidence stays on the client. A group of likely distant objects can be dismissed together and restored with Undo. The calibrated classroom path and benchmark requests keep the original estimator. The [paired comparison](benchmarks/results/vision-12/README.md) reports overlaps and limits on two local captures.
 
 Vision runs YOLO-World v2 Large with [40 furniture types](edge-cloud/vision/vocabulary.py). A second pass looks for openings. When the base is visible, the estimator intersects the camera ray with the floor assuming a level floor. The default lens is 1.45 m above the room center. For partially obscured desks or seats, the estimator can use the top edges of nearby matching objects. Without a reliable reference, rows may still collapse onto one wall. [Public evaluation and limits](benchmarks/results/vision-09/README.md).
 
-Android supports free placement, rotation by type, duplication and an **Aula** catalog for lecture halls. Before an ordinary upload, **Conserva per le prove** saves a private copy for [offline comparisons](android/README.md#copie-private-per-le-prove). Existing plans keep their previous detections. In a running local demo, `python3 scripts/demo-classroom.py` adds a hand-built 24-seat example to Appartamento Demo.
+Android supports free placement, rotation by type, duplication and an **Aula** catalog for lecture halls. Before an ordinary upload, **Conserva una copia per le prove** saves a private copy for [offline comparisons](android/README.md#copie-private-per-le-prove). Existing plans keep their previous detections. In a running local demo, `python3 scripts/demo-classroom.py` adds a hand-built 24-seat example to Appartamento Demo.
 
-For new captures, **Calibra posizione e altezza** lets you specify the rotation point, lens height and radius. With **Aula** selected, aim the first shot straight at the board and optionally measure one desk and chair. Vision can use the top and side edges even when the feet are hidden. The capture guide adjusts the suggested tilt to the lens height.
+For new captures, **Regola posizione e altezza** lets you specify the rotation point, lens height and radius. With **Aula** selected, aim the first shot straight at the board and optionally measure one desk and chair. Vision can use the top and side edges even when the feet are hidden. The capture guide adjusts the suggested tilt to the lens height.
 
 In a simulation with 50 objects, the standard method placed 3 centers within 30 cm. Classroom calibration placed 49 with 52 proposals. In a second classroom with gaps, calibration and sample sizes placed 22 of 25 with 29 proposals. Both simulations supply correct labels and omit mutual occlusion. Recognition and editing time still need to be measured on real captures. See the [reconstruction plan](docs/reconstruction-plan.md) and [reproducible comparison](benchmarks/results/vision-11/README.md).
 
-## Checks from 0.8 through 0.11
+## Checks from 0.8 through 0.12
 
 Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** makes the room read-only. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
 
@@ -27,7 +31,9 @@ Tap a wall to add an opening, or use **Elenco** to select a small or overlapping
 | Connectivity | With the local API unavailable, the Edge queued a proposal. Android kept the edits across a restart. The worker synced once after reconnection. With Edge unavailable, Android retained all eight images. A separate GCP integration test simulated a failed Edge upload and verified retry, denied access for an outsider and a 409 for a stale layout. |
 | Cloud Run in Milan | API and YOLO Vision deployed with Terraform. Vision accepted a 20 MiB multipart request and rejected one extra byte with 413. The [0.8 synthetic session](benchmarks/results/android-cloud/README.md) returned 15/15 successes. |
 | Calibration in 0.11 | The Android 15 emulator completed an eight-shot calibrated capture, local sync and 2D and 3D viewing. In a separate synthetic test, the Mac and Cloud Run returned the same geometry, openings and furniture. Two identical Edge uploads created one proposal. Both services rejected an invalid radius. |
-| Automated checks | 0.11 passed 88 JVM tests per Android variant, lint with 0 errors and 22 warnings per variant, 281 Vision tests with weights, one Docker integration test and 34 offline tests. |
+| Android 0.12 | Two complete sweeps with simulated sensors on Android 15. Checked local export, the late closure measurement, furniture review with a synthetic detector, bulk exclusion and undo. Physical camera validation is pending. |
+| Automated checks, 0.12 | 102 JVM tests per Android variant, lint with 0 errors and 23 warnings per variant, 289 Vision tests with weights, 16 API tests with Firebase emulators and 35 offline tests. |
+| Automated checks, 0.11 | 0.11 passed 88 JVM tests per Android variant, lint with 0 errors and 22 warnings per variant, 281 Vision tests with weights, one Docker integration test and 34 offline tests. |
 
 Field validation still needs measured rooms, both team members, notifications on physical devices, a real WAN outage with LAN available and the [90-trial protocol](benchmarks/README.md#controllo-del-protocollo). The synthetic measurements include device and server processing. HTTP body sizes alone cannot establish WAN traffic.
 

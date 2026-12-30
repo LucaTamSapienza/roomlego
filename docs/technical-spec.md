@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android 0.11 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
+Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android 0.12 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 
@@ -37,8 +37,9 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 - **Linguaggio e architettura**. Kotlin e Jetpack Compose. `RoomModel` è un AndroidViewModel che espone lo stato tramite StateFlow e coordina coroutine, Room, il client HTTP e Auth. La composizione gestisce il ciclo di vita dei listener Firestore.
 - **Acquisizione guidata (CameraX + MEMS + OpenCV)**:
   - Usa **rotazione relativa Android** (`TYPE_GAME_ROTATION_VECTOR` / `TYPE_ROTATION_VECTOR`) invece della sola bussola magnetica grezza, per ridurre le interferenze indoor del ferro/cemento armato.
+  - La ripresa continua seleziona otto JPEG sincronizzati con le pose del sensore. Il [percorso manuale](../android/README.md#acquisizione-reale) rimane disponibile. Il log facoltativo resta nell’archivio privato e non modifica il contratto di rete.
   - Mostra inclinazione e rollio. Suggerisce una correzione oltre 5° di rollio e una direzione entro 3° dal bersaglio. La guida adatta il tratto di pavimento da inquadrare alla stanza e alla focale. La guida suddivide il giro in otto scatti a 45°. Il campo visivo orizzontale è stimato dalla fotocamera e dal ritaglio, con fallback a 60°.
-  - **OpenCV** calcola la varianza del Laplaciano. L'utente rivede lo scatto dubbio e sceglie se tenerlo o ripeterlo. Dopo l'ottavo scatto può confrontare la prima immagine con la diretta e registrare lo scarto di chiusura. Dopo una ripresa lo scarto è relativo all'ultimo riallineamento.
+  - Nel percorso manuale **OpenCV** calcola la varianza del Laplaciano. L'utente rivede lo scatto dubbio e sceglie se tenerlo o ripeterlo. Dopo l'ottavo scatto può confrontare la prima immagine con la diretta e registrare lo scarto di chiusura. Dopo una ripresa lo scarto è relativo all'ultimo riallineamento.
 - **Editor 2D & Lego Builder (`2D graphics`)**:
   - L'editor mostra pareti quotate, porte, finestre e arredi. Consente selezione, trascinamento, correzioni numeriche, verifica dei doppioni e annullamento. L'utente salva localmente oppure conferma la pubblicazione di v1, che rende la stanza definitiva.
   - **Lego Builder multi-stanza**:
@@ -58,7 +59,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 
 ### 2.2 Servizio Vision & Ricostruzione condiviso (`edge-cloud/`)
 
-Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La demo locale usa Docker. Il Mac esegue il servizio HTTPS nativo per Firebase, mentre Cloud Run usa un container Linux amd64. Architetture, runtime e risorse di calcolo possono influire sui tempi.
+Per i benchmark, Mac e Cloud Run usano il percorso di base con YOLO-World v2 Large. Nelle ricostruzioni ordinarie il Mac può attivare modelli aggiuntivi. La demo locale usa Docker. Il Mac esegue il servizio HTTPS nativo per Firebase, mentre Cloud Run usa un container Linux amd64. Architetture, runtime e risorse di calcolo possono influire sui tempi.
 
 - **Trasporto payload (limite Cloud Run)**:
   - Cloud Run su HTTP/1 ha un limite di **32 MiB** per richiesta.
@@ -66,6 +67,7 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
   - Si usa sempre **`multipart/form-data` con JPEG binari**, applicando un tetto client-side di **20 MiB** per l'intero burst.
 - **Modelli Vision**:
   - **Object Detection**. [YOLO-World v2 Large](../edge-cloud/vision/README.md#yolo-world-v2-large-e-depth-anything-v2-metric-indoor-small) con 40 tipi di arredo, porte, finestre e persona. Il centro degli arredi è espresso in coordinate X/Y. La parete di riferimento indica l’orientamento. Le stime usano la base visibile e il pavimento, oppure la proiezione sulla parete.
+  - Il [profilo di qualità del Mac](../edge-cloud/vision/README.md#profilo-locale-012) usa **Depth Anything V2 Metric Indoor Base** e CLIP nelle scansioni ordinarie. La stima del centro può sfruttare la superficie visibile se passa i controlli di scala e ingombro. Il percorso Aula mantiene le regole geometriche calibrate.
   - **Depth Anything V2 Metric Indoor (Small)** resta una diagnostica offline. La ricostruzione usa larghezza e profondità fornite dall'utente. Il confronto con le distanze misurate in almeno due stanze è descritto nella [guida Vision](../edge-cloud/vision/README.md).
 - **Separazione servizi Cloud Run & costi**:
   - **`roomlego-api`** (leggero, 1 vCPU / 512 MiB, senza PyTorch): gestisce proposte, conferme v1 e layout su Firestore.
@@ -89,6 +91,8 @@ Vision usa lo stesso codice FastAPI e gli stessi pesi sul Mac e su Cloud Run. La
 ## 3. Contratti API e Schema JSON
 
 ### 3.1 `POST /v1/reconstruct` (Edge PC e Cloud Run)
+
+Dalla 0.12 la risposta diretta dell’Edge può contenere `review`, una mappa da ID arredo a indice foto `frame` a base zero, `box` normalizzato [sinistra, alto, destra, basso], motivo `placement` e categoria alternativa facoltativa `alternative`. Il campo è assente dal JSON nell’outbox, dalla conferma e dalle risposte benchmark. Android lo conserva per la revisione locale della bozza. La foto è disponibile solo se archiviata volontariamente per la stessa richiesta.
 
 **Request**: `multipart/form-data` con `Authorization: Bearer <token>`. La demo accetta `demo-luca` e `demo-giovanni`. In produzione serve un Firebase ID token.
 - `metadata` (JSON string):

@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -30,12 +33,19 @@ internal fun FurnitureReviewDialog(
     ui: Ui, checks: List<FurnitureCheck>, current: FurnitureCheck?, close: () -> Unit,
     inspect: (PlanElement.Item) -> Unit, locate: (PlanElement.Item) -> Unit, edit: () -> Unit,
     keep: (FurnitureCheck) -> Unit, reclassify: (FurnitureCheck, String) -> Unit,
-    discard: (FurnitureCheck) -> Unit, discardBackground: (Int) -> Unit
+    discard: (FurnitureCheck) -> Unit, discardBackground: (Int) -> Unit,
+    discardCrops: (Set<String>) -> Unit
 ) {
     var listing by remember { mutableStateOf(current == null) }
     var choosing by remember { mutableStateOf(false) }
     var background by remember { mutableStateOf<Int?>(null) }
     val groups = remember(checks) { checks.backgroundGroups() }
+    val crops = remember(checks) { checks.isolatedCrops() }
+    var reviewingCrops by remember { mutableStateOf(false) }
+    if (reviewingCrops && crops.isNotEmpty()) {
+        CropReview(ui, crops, { reviewingCrops = false }, discardCrops)
+        return
+    }
     val frame = background
     if (frame != null && frame in groups) {
         val batch = groups.getValue(frame)
@@ -54,7 +64,7 @@ internal fun FurnitureReviewDialog(
         return
     }
     if (listing || current == null) {
-        ReviewList(checks, groups, { background = it }, close) {
+        ReviewList(checks, groups, { background = it }, crops.size, { reviewingCrops = true }, close) {
             inspect(it)
             listing = false
         }
@@ -118,7 +128,7 @@ internal fun FurnitureReviewDialog(
 @Composable
 private fun ReviewList(
     checks: List<FurnitureCheck>, groups: Map<Int, List<FurnitureCheck>>,
-    checkGroup: (Int) -> Unit, close: () -> Unit, inspect: (PlanElement.Item) -> Unit
+    checkGroup: (Int) -> Unit, cropCount: Int, checkCrops: () -> Unit, close: () -> Unit, inspect: (PlanElement.Item) -> Unit
 ) {
     val count = checks.count { it.uncertain }
     var onlyUncertain by remember { mutableStateOf(count > 0) }
@@ -134,6 +144,11 @@ private fun ReviewList(
                     })
                 }
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    if (cropCount > 0) item {
+                        FilledTonalButton(checkCrops, Modifier.fillMaxWidth()) {
+                            Text("Controlla i bordi · $cropCount")
+                        }
+                    }
                     groups.forEach { (frame, batch) ->
                         item {
                             FilledTonalButton({ checkGroup(frame) }, Modifier.fillMaxWidth()) {
@@ -201,4 +216,39 @@ private fun ReviewPhoto(ui: Ui, evidence: FurnitureReview) {
         drawRect(Color.Black, start, bounds, style = Stroke(5.dp.toPx()))
         drawRect(Color.Yellow, start, bounds, style = Stroke(2.5.dp.toPx()))
     }
+}
+
+@Composable
+private fun CropReview(ui: Ui, crops: List<FurnitureCheck>, close: () -> Unit, discard: (Set<String>) -> Unit) {
+    var selected by remember(crops) { mutableStateOf(emptySet<String>()) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Ai bordi delle foto") },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                item {
+                    Text("Questi arredi compaiono solo in parte. Seleziona eventuali doppioni o errori. Puoi annullare nell’editor.")
+                }
+                items(crops, key = { it.item.id }) { check ->
+                    val id = check.item.id
+                    val evidence = requireNotNull(check.evidence)
+                    Column(Modifier.fillMaxWidth().toggleable(id in selected, role = Role.Checkbox) {
+                        selected = if (it) selected + id else selected - id
+                    }.padding(vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(id in selected, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
+                            Text("${check.item.name} · $id · Foto ${evidence.frame + 1}")
+                        }
+                        Text("X ${number(check.item.xM)} · Y ${number(check.item.yM)} m", style = MaterialTheme.typography.bodySmall)
+                        ReviewPhoto(ui, evidence)
+                    }
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = {
+            Button({ discard(selected) }, enabled = selected.isNotEmpty()) { Text("Escludi ${selected.size}") }
+        },
+        dismissButton = { TextButton(close) { Text("Indietro") } }
+    )
 }

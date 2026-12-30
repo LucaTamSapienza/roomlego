@@ -49,6 +49,7 @@ internal fun FurnitureReview.projectBox(image: Bounds): Bounds {
 internal fun FurnitureReview.description(): String = when (placement) {
     "wall_mounted" -> "Oggetto a parete"
     "bottom_cut" -> "Base fuori dall’inquadratura"
+    "isolated_crop" -> "Visibile solo al bordo di una foto"
     "side_cut" -> "Lato fuori dall’inquadratura"
     "top_cut" -> "Parte superiore fuori dall’inquadratura"
     "occluded" -> "Oggetto parzialmente coperto"
@@ -107,6 +108,17 @@ internal fun List<FurnitureCheck>.backgroundGroups() = filter {
 internal fun Floorplan.discardBackground(frame: Int): Floorplan {
     val items = furnitureChecks(emptySet()).backgroundGroups()[frame] ?: return this
     val ids = items.map { it.item.id }.toSet()
+    return copy(furniture = furniture.filterNot { it.id in ids },
+        review = review?.minus(ids)?.takeIf { it.isNotEmpty() })
+}
+
+internal fun List<FurnitureCheck>.isolatedCrops() = filter {
+    it.item.needsReview && it.evidence?.placement == "isolated_crop"
+}.sortedBy { it.evidence?.frame }
+
+internal fun Floorplan.discardCrops(selection: Set<String>): Floorplan {
+    val ids = furnitureChecks(emptySet()).isolatedCrops().map { it.item.id }.intersect(selection)
+    if (ids.isEmpty()) return this
     return copy(furniture = furniture.filterNot { it.id in ids },
         review = review?.minus(ids)?.takeIf { it.isNotEmpty() })
 }

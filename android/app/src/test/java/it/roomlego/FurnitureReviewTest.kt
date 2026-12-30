@@ -107,4 +107,18 @@ class FurnitureReviewTest {
         assertEquals("F2", changed.copy(furniture = emptyList()).nextFurnitureId(emptyList()))
         assertEquals(evidence, local.review!!["F1"])
     }
+
+    @Test
+    fun croppingReviewRemovesOnlySelectedPendingEdgesAndKeepsTheOriginalForUndo() {
+        val crop = evidence.copy(placement = "isolated_crop", frame = 15)
+        val before = room.copy(furniture = listOf(desk, desk.copy(id = "F2"),
+            desk.copy(id = "F3", needsReview = false), desk.copy(id = "F4")),
+            review = mapOf("F1" to crop, "F2" to evidence, "F3" to crop, "F4" to crop.copy(frame = 3)))
+        assertEquals(listOf("F4", "F1"), before.furnitureChecks(emptySet()).isolatedCrops().map { it.item.id })
+        assertSame(before, before.discardCrops(emptySet()))
+        val after = before.discardCrops(setOf("F1", "F2", "F3", "absent"))
+        assertEquals(listOf("F2", "F3", "F4"), after.furniture.map { it.id })
+        assertEquals(setOf("F2", "F3", "F4"), after.review?.keys)
+        assertEquals(4, before.furniture.size)
+    }
 }

@@ -106,4 +106,18 @@ class SweepTest {
         samples[10] = 177
         assertTrue(isSharp(lumaVariance(7, 7, 9) { samples[it] }))
     }
+
+    @Test
+    fun fastFramesCannotWinEvenWithHighContrastInEitherDirection() {
+        for (start in listOf(10.0, 350.0)) {
+            val sweep = Sweep<Int>(Pose(0.0, -8.0, 0.0))
+            fun guide(time: Long, heading: Double) =
+                sweep.offer(TimedPose(time, Pose(heading, -8.0, 0.0)), 600.0) { 0 }
+            guide(1L, start)
+            val fast = guide(250_000_001, 0.0)
+            assertTrue(fast.tooFast)
+            assertFalse(fast.candidate)
+            assertTrue(guide(500_000_001, 0.0).candidate)
+        }
+    }
 }

@@ -44,7 +44,8 @@ internal class Sweep<T>(private val start: Pose) {
     private var bestScore = 0.0
     private var latest = 0L
     private var speedOrigin: TimedPose? = null
-    private var tooFast = false
+    private var speed = 0.0
+    private val tooFast get() = speed > 25.0
     val result get() = saved.takeIf { it.size == VIDEO_FRAME_COUNT }?.toList()
 
     fun offer(sample: TimedPose, variance: Double, copy: (T?) -> T): SweepGuide {
@@ -61,14 +62,15 @@ internal class Sweep<T>(private val start: Pose) {
                 val elapsed = sample.timeNs - previous.timeNs
                 if (elapsed >= 250_000_000L) {
                     val turn = -correction(0, pose.relativeTo(previous.pose))
-                    tooFast = turn > 25.0 * elapsed / 1e9
+                    speed = abs(turn) * 1e9 / elapsed
                     speedOrigin = sample
                 }
             }
             if (abs(delta) <= 5 && abs(pose.roll) <= 8 && abs(pose.pitch - origin.pitch) <= 8 &&
-                variance.isFinite() && isSharp(variance)) {
+                !tooFast && variance.isFinite() && isSharp(variance)) {
                 // Il limite riduce il peso dei bordi molto contrastati rispetto alla posa.
-                val score = min(variance, 600.0) / (1.0 + 0.12 * delta * delta)
+                val motion = ((speed - 10.0).coerceAtLeast(0.0) / 10.0)
+                val score = min(variance, 600.0) / (1.0 + 0.12 * delta * delta + motion * motion)
                 if (score > bestScore) {
                     best = Selected(sample, variance, copy(best?.pixels))
                     bestScore = score

@@ -623,7 +623,7 @@ internal fun CaptureScreen(
         return
     }
     if (guide != null) VideoGuide(guide)
-    else if (videoMode) Text("Video guidato · 16 foto ogni 22,5°", fontWeight = FontWeight.Bold)
+    else if (videoMode) Text("Video guidato · 16 foto, una ogni 22,5°", fontWeight = FontWeight.Bold)
     else Guide(burst, pose)
     if (pose != null && guide == null) {
         val metadata = burst.metadata
@@ -638,7 +638,7 @@ internal fun CaptureScreen(
     if (videoMode) {
         var archive by remember(burst) { mutableStateOf(false) }
         if (guide == null) {
-            Text("Inquadra la prima parete. Ruota lentamente a destra tenendo l’obiettivo sopra lo stesso punto, alla stessa altezza e inclinazione.")
+            Text("Inquadra la prima parete. Fai un giro verso destra in circa 35 secondi. Mantieni la lente sopra lo stesso punto, alla stessa altezza e inclinazione.")
             Row(Modifier.fillMaxWidth().toggleable(archive, enabled = !busy, role = Role.Checkbox) {
                 archive = it
             }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

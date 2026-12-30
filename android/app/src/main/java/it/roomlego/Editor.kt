@@ -269,6 +269,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 change(plan.replace(check.item.copy(type = type)), check.target)
                 issue = "Categoria aggiornata · Puoi annullare o correggere le misure."
             },
+            discardCrops = { ids ->
+                change(plan.discardCrops(ids), null)
+                issue = "Ritagli esclusi · Usa Annulla per ripristinarli."
+            },
             discardBackground = { frame ->
                 change(plan.discardBackground(frame), null)
                 issue = "Arredi esclusi · Usa Annulla per ripristinarli."

@@ -6,6 +6,15 @@ import org.junit.Test
 
 class OrientationTest {
     @Test
+    fun lensHeightChangesTiltAdviceForTheSameFrame() {
+        val pose = Pose(0.0, -8.0, 0.0)
+        val field = CaptureField(54.0, 4.0 / 3)
+        assertEquals("Mantieni l’inclinazione.", framingHint(pose, field, 1.45, 0.8))
+        assertEquals("Punta più in basso.", framingHint(pose, field, 1.45, 2.2))
+        assertEquals(framingHint(pose, field, 1.45, 1.45), framingHint(pose, field))
+    }
+
+    @Test
     fun smallRoomsNeedMoreTiltThanLectureHalls() {
         val pose = Pose(0.0, -8.0, 0.0)
         val field = CaptureField(54.0, 4.0 / 3)

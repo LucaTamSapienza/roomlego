@@ -45,6 +45,24 @@ class CaptureTest {
         Burst.restore(folder.root, draft, scope, building, local)
 
     @Test
+    fun calibratedDraftResumesAndRejectsMismatchedOrIncompleteSettings() {
+        val (draft, local) = draft(2)
+        val settings = Calibration(1.6, 1.2, 1.0, 0.25, true, SampleSize(1.0, 0.5, 0.75))
+        val stored = JsonParser.parseString(draft.manifest).asJsonObject
+        stored.add("calibration", json.toJsonTree(settings))
+        local.add("calibration", json.toJsonTree(settings))
+        val calibrated = draft.copy(manifest = stored.toString())
+        assertEquals(settings, restore(calibrated, local).metadata.calibration)
+        assertThrows(IllegalArgumentException::class.java) { restore(draft, local) }
+        val data = stored["calibration"].asJsonObject
+        data.remove("radius_m")
+        assertThrows(IllegalArgumentException::class.java) { draft.copy(manifest = stored.toString()).readMetadata() }
+        data.addProperty("radius_m", 0.25)
+        data["desk"].asJsonObject.remove("height_m")
+        assertThrows(IllegalArgumentException::class.java) { draft.copy(manifest = stored.toString()).readMetadata() }
+    }
+
+    @Test
     fun sharpnessBoundary() {
         assertFalse(isSharp(79.99))
         assertTrue(isSharp(80.0))

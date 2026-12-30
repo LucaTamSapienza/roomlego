@@ -48,10 +48,18 @@ data class Metadata(
     val declaredDimensionsM: Dimensions,
     val captureFovDeg: Double,
     val frames: List<Frame>,
-    val mode: String = "assisted"
-)
+    val mode: String = "assisted",
+    val calibration: Calibration? = null
+) {
+    fun validateCalibration(synthetic: Boolean = false) {
+        val settings = calibration ?: return
+        require(!synthetic) { "Le immagini di test usano le impostazioni standard." }
+        settings.issue(declaredDimensionsM)?.let { throw IllegalArgumentException(it) }
+    }
+}
 
 fun multipart(metadata: Metadata, folder: File): MultipartBody {
+    metadata.validateCalibration()
     require(metadata.frames.size in 6..8) { "Acquisizione incompleta." }
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("metadata", json.toJson(metadata))

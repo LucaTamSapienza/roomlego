@@ -284,9 +284,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             message = null, failed = false, conflict = false))
     }
 
-    fun start(name: String, width: Double, depth: Double, synthetic: Boolean) = runTask {
+    fun start(name: String, width: Double, depth: Double, synthetic: Boolean, calibration: Calibration?) = runTask {
         require(!synthetic || ui.canUseTestImages) { "Immagini di test indisponibili per questo edificio." }
-        val burst = Burst(app.filesDir, ui.detail!!.buildingId, name, width, depth, synthetic)
+        val burst = Burst(app.filesDir, ui.detail!!.buildingId, name, width, depth, synthetic, calibration)
         if (synthetic) {
             withContext(Dispatchers.IO) { generateTestBurst(burst) }
             retain(burst)
@@ -455,7 +455,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             update(ui.copy(message = "Proposta già presente. Puoi eliminare le foto locali."))
             return@runTask
         }
-        val metadata = json.fromJson(draft.manifest, Metadata::class.java)
+        val metadata = draft.readMetadata()
         require(metadata.requestId == draft.requestId && metadata.buildingId == draft.buildingId &&
             metadata.frames.size == FRAME_COUNT) { "Dati della bozza incoerenti." }
         val api = api()
@@ -586,7 +586,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             val fixture = if (draft == null) withContext(Dispatchers.IO) {
                 Burst(temp, ui.detail!!.buildingId, "TEST · Benchmark", 4.0, 3.0, true).also(::generateTestBurst)
             } else null
-            val metadata = fixture?.metadata ?: json.fromJson(draft!!.manifest, Metadata::class.java)
+            val metadata = fixture?.metadata ?: draft!!.readMetadata()
             val pictures = fixture?.directory ?: folder(draft!!)
             val session = withContext(Dispatchers.IO) {
                 val context = trialSession(metadata, pictures, ui.servers, ui.demo, network)

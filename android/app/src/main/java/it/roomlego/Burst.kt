@@ -15,9 +15,14 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
         name: String,
         width: Double,
         depth: Double,
-        synthetic: Boolean = false
+        synthetic: Boolean = false,
+        calibration: Calibration? = null
     ) : this(filesDir, Metadata(UUID.randomUUID().toString(), buildingId, name,
-        Dimensions(width, depth), 60.0, emptyList()), synthetic)
+        Dimensions(width, depth), 60.0, emptyList(), calibration = calibration), synthetic)
+
+    init {
+        initial.validateCalibration(synthetic)
+    }
 
     val id = initial.requestId
     val name = initial.roomName
@@ -109,6 +114,16 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
 
 val Draft.resumable get() = !synthetic && count in 1 until FRAME_COUNT
 
+internal fun Draft.readMetadata(stored: JsonObject = JsonParser.parseString(manifest).asJsonObject): Metadata {
+    val metadata = json.fromJson(stored, Metadata::class.java)
+    metadata.validateCalibration(synthetic)
+    // Gson supplies primitive defaults for missing fields. Require the exact saved calibration.
+    require(stored["calibration"] == metadata.calibration?.let { json.toJsonTree(it) }) {
+        "Calibrazione della bozza incompleta o incoerente."
+    }
+    return metadata
+}
+
 // Stored in the two local manifests only. The multipart uses Metadata.
 internal fun JsonObject.recordClosure(degrees: Double, resumed: Boolean) {
     require(degrees in 0.0..180.0)
@@ -145,7 +160,7 @@ internal fun validateDraft(
         require(stored.remove("closure_deg") == comparable.remove("closure_deg"))
         require(stored.remove("closure_partial") == comparable.remove("closure_partial"))
     }
-    val metadata = json.fromJson(stored, Metadata::class.java)
+    val metadata = draft.readMetadata(stored)
     require(metadata.requestId == draft.requestId && metadata.buildingId == buildingId &&
         metadata.roomName == draft.name && metadata.roomName.isNotBlank() &&
         metadata.mode == "assisted" && metadata.frames.size == draft.count &&

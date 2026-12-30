@@ -35,8 +35,8 @@ fun targetAngle(index: Int) = index * 360 / FRAME_COUNT
 
 internal data class CaptureField(val horizontalFov: Double, val heightOverWidth: Double) {
     // Estimate at the bottom centre of the photo, assuming a flat floor and
-    // a rectilinear camera held 1.45 m above it at the centre of the room.
-    fun floorDistance(pose: Pose): Double? {
+    // a rectilinear camera held at the declared lens height.
+    fun floorDistance(pose: Pose, cameraHeightM: Double = 1.45): Double? {
         if (horizontalFov <= 0 || horizontalFov >= 180 || !horizontalFov.isFinite() ||
             heightOverWidth <= 0 || !heightOverWidth.isFinite()) return null
         val halfWidth = tan(Math.toRadians(horizontalFov / 2))
@@ -49,7 +49,7 @@ internal data class CaptureField(val horizontalFov: Double, val heightOverWidth:
         if (verticalDrop <= 1e-9) return null
         val forward = cos(pitch) + down * sin(pitch)
         val sideways = halfHeight * sin(roll)
-        return 1.45 * hypot(forward, sideways) / verticalDrop
+        return cameraHeightM * hypot(forward, sideways) / verticalDrop
     }
 }
 
@@ -58,11 +58,13 @@ internal data class CaptureField(val horizontalFov: Double, val heightOverWidth:
 internal fun floorTarget(room: Dimensions) =
     (minOf(room.width, room.depth) / 2 - 0.5).coerceIn(1.2, 1.8)
 
-internal fun framingHint(pose: Pose, field: CaptureField?, target: Double = 1.45): String = when {
+internal fun framingHint(
+    pose: Pose, field: CaptureField?, target: Double = 1.45, cameraHeightM: Double = 1.45
+): String = when {
     abs(pose.roll) > 5 -> "Raddrizza il telefono."
     pose.pitch < -20 -> "Punta più in alto."
     // Avoid sacrificing the upper half of the room with a narrow lens.
-    pose.pitch > 0 || (pose.pitch > -18 && (field?.floorDistance(pose) ?: 0.0) > target) ->
+    pose.pitch > 0 || (pose.pitch > -18 && (field?.floorDistance(pose, cameraHeightM) ?: 0.0) > target) ->
         "Punta più in basso."
     else -> "Mantieni l’inclinazione."
 }

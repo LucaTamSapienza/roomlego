@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,10 @@ private val palette = darkColorScheme(
 fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composable () -> Unit) {
     ObserveBuilding(ui, model)
     val blocked = ui.busy || shooting
+    val formState = rememberSaveableStateHolder()
+    if (ui.page != Page.NEW && ui.page != Page.CAPTURE) {
+        LaunchedEffect(ui.page) { formState.removeState("newRoom") }
+    }
     val back = {
         model.go(when (ui.page) {
             Page.SETTINGS, Page.BUILDING -> Page.HOME
@@ -103,7 +108,9 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                             Page.HOME -> Home(ui, model)
                             Page.SETTINGS -> Settings(ui, model)
                             Page.BUILDING -> BuildingScreen(ui, model)
-                            Page.NEW -> RoomForm(ui.canUseTestImages, model::start)
+                            Page.NEW -> formState.SaveableStateProvider("newRoom") {
+                                RoomForm(ui.canUseTestImages, model::start)
+                            }
                             Page.CAPTURE -> camera()
                             Page.EDIT -> Unit
                             Page.LAYOUT -> Builder(ui, model)
@@ -425,7 +432,10 @@ internal fun CaptureScreen(
     }
     Guide(burst, pose)
     if (pose != null) {
-        Text("${framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM))} Includi la base dei mobili.",
+        val metadata = burst.metadata
+        val hint = framingHint(pose, field, floorTarget(metadata.declaredDimensionsM),
+            metadata.calibration?.cameraHeightM ?: 1.45)
+        Text("$hint Includi la base dei mobili.",
             style = MaterialTheme.typography.bodyMedium)
     }
     AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(300.dp)
@@ -436,10 +446,11 @@ internal fun CaptureScreen(
 }
 
 @Composable
-private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, Boolean) -> Unit) {
+private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, Boolean, Calibration?) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var width by rememberSaveable { mutableStateOf("") }
     var depth by rememberSaveable { mutableStateOf("") }
+    var calibrate by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val w = meters(width)
     val d = meters(depth)
@@ -453,21 +464,31 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         Dimension("Larghezza", width, Modifier.weight(1f)) { width = it }
         Dimension("Profondità", depth, Modifier.weight(1f)) { depth = it }
     }
-    Text("Dal centro, tieni il telefono in formato ritratto vicino al corpo, con la lente a circa 1,45 m da terra. " +
-        "Inquadra la prima parete e i piedi dei mobili. Ruota sul posto di 45° a destra dopo ogni foto.",
+    Text("Per la prima foto punta l’obiettivo perpendicolarmente alla parete frontale W1 " +
+        "(la lavagna in aula). Usa il formato ritratto e ruota sul posto di 45° a destra dopo ogni foto.",
         color = palette.onSurfaceVariant)
+    if (!calibrate) {
+        Text("Parti dal centro, con il telefono vicino al corpo e l’obiettivo a circa 1,45 m da terra.",
+            color = palette.onSurfaceVariant)
+    }
+    TextButton({ calibrate = !calibrate }) {
+        Text(if (calibrate) "Usa impostazioni standard" else "Calibra posizione e altezza (facoltativo)")
+    }
+    val room = if (w != null && d != null) Dimensions(w, d) else null
+    val calibration = if (calibrate) calibrationForm(room) else null
     Button(
         onClick = {
             focus.clearFocus()
-            start(name.trim(), w!!, d!!, false)
+            start(name.trim(), room!!.width, room.depth, false, calibration)
         },
-        enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") && w != null && d != null,
+        enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") &&
+            room != null && (!calibrate || calibration != null),
         modifier = Modifier.fillMaxWidth().height(56.dp)
     ) { Text("Apri fotocamera") }
     if (canUseTestImages) {
         OutlinedButton({
             val title = name.trim().ifEmpty { "Stanza" }
-            start("TEST · $title", w ?: 4.0, d ?: 3.0, true)
+            start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
         }, Modifier.fillMaxWidth(), enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)) {
             Text("Prova con 8 immagini di test")
         }
@@ -495,7 +516,8 @@ private fun Guide(burst: Burst, pose: Pose?) {
     val delta = correction(target, angle)
     val instruction = when {
         pose == null -> "Tieni il telefono verticale"
-        burst.count == 0 -> "Inquadra la prima parete"
+        burst.count == 0 && burst.metadata.calibration?.classroom == true -> "Punta perpendicolarmente alla lavagna (W1)"
+        burst.count == 0 -> "Punta perpendicolarmente alla parete W1"
         abs(delta) <= 3 -> "Mantieni la posizione"
         delta > 0 -> "Ruota a destra di ${delta.roundToInt()}°"
         else -> "Ruota a sinistra di ${(-delta).roundToInt()}°"

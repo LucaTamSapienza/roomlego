@@ -18,10 +18,10 @@ class CaptureArchiveTest {
     private val archive get() = CaptureArchive(files, privateFiles, scope, building)
     private fun work(id: String) = File(files, "bursts/$id")
 
-    private fun fixture(synthetic: Boolean = false): Draft {
+    private fun fixture(synthetic: Boolean = false, calibration: Calibration? = null): Draft {
         val id = UUID.randomUUID().toString()
         val frames = List(FRAME_COUNT) { Frame(it, "f$it.jpg", targetAngle(it).toDouble(), 0.0) }
-        val metadata = Metadata(id, building, "Studio", Dimensions(4.0, 3.0), 60.0, frames)
+        val metadata = Metadata(id, building, "Studio", Dimensions(4.0, 3.0), 60.0, frames, calibration = calibration)
         val draft = Draft(scope, id, building, metadata.roomName, json.toJson(metadata), frames.size, synthetic)
         val local = JsonParser.parseString(draft.manifest).asJsonObject
         local.addProperty("synthetic", synthetic)
@@ -72,6 +72,17 @@ class CaptureArchiveTest {
         assertTrue(archive.list().isEmpty())
         assertTrue(work(first.requestId).isDirectory)
         assertTrue(work(second.requestId).isDirectory)
+    }
+
+    @Test
+    fun replayPreservesBothClassroomSamplesAndRotationPoint() {
+        val calibration = Calibration(1.5, 1.2, 2.0, 0.25, true,
+            SampleSize(1.0, 0.5, 0.75), SampleSize(0.4, 0.5, 0.9))
+        val draft = fixture(calibration = calibration)
+        val replay = archive.replay(archive.save(draft))
+        assertEquals(draft.readMetadata().copy(requestId = replay.requestId), replay.readMetadata())
+        val local = JsonParser.parseString(File(work(replay.requestId), "metadata.json").readText()).asJsonObject
+        assertEquals(calibration, validateDraft(replay, scope, building, local, work(replay.requestId)).calibration)
     }
 
     @Test

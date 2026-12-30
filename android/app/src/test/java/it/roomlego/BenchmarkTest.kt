@@ -18,6 +18,15 @@ class BenchmarkTest {
 
     @Test
     fun eachTargetHasFreshIdAndOnlyCloudResizedUsesReducedFiles() {
+        verifyTargets(source, synthetic = true)
+    }
+
+    @Test
+    fun allTargetsKeepCalibration() {
+        verifyTargets(source.copy(calibration = Calibration(1.5, 1.2, 1.0, 0.2)), synthetic = false)
+    }
+
+    private fun verifyTargets(metadata: Metadata, synthetic: Boolean) {
         val original = folder.newFolder()
         val temp = File(original, "reduced")
         for (frame in source.frames) File(original, frame.filename).writeBytes(ByteArray(4096))
@@ -42,7 +51,7 @@ class BenchmarkTest {
             val api = Api(servers)
             var resized = 0
             val rows = Target.entries.map { target ->
-                runBenchmark(api, servers, "demo-luca", source, original, temp, true, target, 1) { _, output ->
+                runBenchmark(api, servers, "demo-luca", metadata, original, temp, synthetic, target, 1) { _, output ->
                     output.writeBytes(ByteArray(256))
                     resized++
                 }
@@ -60,6 +69,8 @@ class BenchmarkTest {
                 val raw = request.body.readUtf8()
                 assertTrue(raw.contains("\"request_id\":\"${row.runId}\""))
                 assertTrue(raw.contains("\"roll_deg\":-3.2"))
+                if (metadata.calibration == null) assertFalse(raw.contains("\"calibration\""))
+                else assertTrue(raw.contains("\"calibration\":${json.toJson(metadata.calibration)}"))
                 assertEquals("200", row.status)
                 assertEquals("original", row.burstId)
                 assertEquals(request.bodySize, row.sent)
@@ -102,6 +113,7 @@ class BenchmarkTest {
         assertEquals(64, first.fingerprint.length)
         assertEquals(first.fingerprint, next.fingerprint)
         assertNotEquals(first.fingerprint, trial(source.copy(captureFovDeg = 59.0)).fingerprint)
+        assertNotEquals(first.fingerprint, trial(source.copy(calibration = Calibration(1.45, 2.0, 1.5))).fingerprint)
         File(original, "f0.jpg").writeBytes(ByteArray(128) { 1 })
         assertNotEquals(first.fingerprint, trial(source).fingerprint)
         assertEquals(Target.entries.toSet(), (1..3).map { trialOrder(it).first() }.toSet())

@@ -1,0 +1,217 @@
+"""Offline test of eight views of solid objects and complementary crops."""
+
+import argparse
+import json
+import runpy
+from collections import Counter
+from itertools import product
+from math import cos, radians, sin, tan
+from pathlib import Path
+from types import SimpleNamespace as Record
+
+import cv2
+import numpy as np
+from centers import compare
+from geometry import Detection, fuse
+from geometry_trials import observe
+
+
+def classroom():
+    # Keep seats, desks and teaching station. Fixtures on the walls require
+    # a different mounting height and have their own evaluation.
+    script = Path(__file__).resolve().parents[1] / "scripts" / "demo-classroom.py"
+    demo = runpy.run_path(str(script))["classroom"]()
+    items = [
+        obj
+        for obj in demo["furniture"]
+        if obj["type"] in ("student_desk", "chair", "teacher_desk", "office_chair")
+    ]
+    return (9, 8), items
+
+
+def project(obj, x, y, height, yaw, pitch, focal):
+    # World X goes right, plan Y goes down. Rotate the catalogue footprint.
+    w, d = obj["w_m"], obj["d_m"]
+    if obj["wall_id"] in ("W2", "W4"):
+        w, d = d, w
+    pixels = []
+    for dx, dy, z in product((-w / 2, w / 2), (-d / 2, d / 2), (0, obj["h_m"])):
+        east, north = obj["x_m"] + dx - x, y - obj["y_m"] - dy
+        along = east * sin(yaw) + north * cos(yaw)
+        forward = along * cos(pitch) + (z - height) * sin(pitch)
+        # Exclude solids crossing the focal plane, outside the intended set.
+        if forward <= 0:
+            return None
+        u = east * cos(yaw) - north * sin(yaw)
+        v = (z - height) * cos(pitch) - along * sin(pitch)
+        pixels.append((450 + focal * u / forward, 600 - focal * v / forward))
+    hull = cv2.convexHull(np.array(pixels, np.float32))
+    image = np.array([(0, 0), (900, 0), (900, 1200), (0, 1200)], np.float32)
+    area, visible = cv2.intersectConvexConvex(hull, image)
+    if area <= 0 or visible is None:
+        return None
+    xs, ys = visible.reshape(-1, 2).T.tolist()
+    box = min(xs), min(ys), max(xs), max(ys)
+    if max(xs) - min(xs) < 35 or max(ys) - min(ys) < 35:
+        return None
+    return box
+
+
+def hall_trial(
+    fov,
+    pitch,
+    *,
+    height=1.45,
+    offset=0,
+    radius=0,
+    noise=0,
+    fov_error=0,
+    frames=8,
+    method="standard",
+    furniture_error=0.0,
+    include_centers=False,
+):
+    (w, d), items = classroom()
+    meta = Record(
+        declared_dimensions_m=Record(width=w, depth=d), capture_fov_deg=fov + fov_error
+    )
+    rng = np.random.default_rng(42)
+    inputs, seen = [], set()
+    focal = 450 / tan(radians(fov / 2))
+    bounds = np.array([900, 1200, 900, 1200])
+    for i in range(frames):
+        heading = i * 360 / frames
+        yaw = radians(heading)
+        x, y = w / 2 + offset + radius * sin(yaw), d / 2 - radius * cos(yaw)
+        pose = Record(index=i, azimuth_deg=heading, pitch_deg=pitch, roll_deg=0)
+        detections = []
+        for obj in items:
+            solid = dict(obj, h_m=obj["h_m"] + furniture_error)
+            box = project(solid, x, y, height, yaw, radians(pitch), focal)
+            if box is None:
+                continue
+            if noise:
+                box = tuple(
+                    np.clip(
+                        box + rng.uniform(-noise, noise, 4) * bounds, 0, bounds
+                    ).tolist()
+                )
+                if box[0] >= box[2] or box[1] >= box[3]:
+                    continue
+            seen.add(obj["id"])
+            detections.append(Detection(obj["type"], 0.8, box))
+        inputs.append((pose, (1200, 900), detections))
+    if method in ("top", "calibrated", "transverse"):
+        from row_estimate import predict
+
+        actual = {"camera_height": height, "offset": offset, "radius": radius}
+        proposals = predict(
+            meta,
+            inputs,
+            transverse=method == "transverse",
+            **(actual if method == "calibrated" else {}),
+        )
+    elif method == "margin":
+        proposals = fuse(meta, inputs, margin=0.015)[2]
+    elif method == "no-join":
+        proposals = fuse(meta, inputs, join_fragments=False)[2]
+    else:
+        proposals = fuse(meta, inputs)[2]
+    return {
+        **({"centers": proposals} if include_centers else {}),
+        "seen": len(seen),
+        "objects": len(items),
+        "proposals": len(proposals),
+        "wrong_desk_axis": sum(
+            obj["wall_id"] in ("W2", "W4")
+            for obj in proposals
+            if obj["type"] == "student_desk"
+        ),
+        "desks": sum(obj["type"] == "student_desk" for obj in proposals),
+        **{
+            f"matched_{cm}cm": compare(proposals, items, cm / 100)["tp"]
+            for cm in (30, 60, 100)
+        },
+    }
+
+
+def seams(fov, step):
+    """Count recoveries and wrong associations before final grouping."""
+    from geometry import _join_fragments, _views
+
+    counts = Counter()
+    for (label, width, h), r, pitch, shift, roll, pair in product(
+        (("desk", 1.2, 0.75), ("sofa", 2.2, 0.85), ("bed", 1.8, 0.55)),
+        (1.7, 2.1, 2.5, 3.8, 4),
+        (-15, 0),
+        (-5, 0, 5),
+        (-3, 0, 3),
+        (True, False),
+    ):
+        xs = (-(width + 0.12) / 2, (width + 0.12) / 2) if pair else (0,)
+        objects = [(label, x, r, width, h) for x in xs]
+        scene = [
+            observe(
+                objects,
+                Record(
+                    index=i,
+                    azimuth_deg=(yaw + shift) % 360,
+                    pitch_deg=pitch,
+                    roll_deg=roll,
+                ),
+                fov,
+            )
+            for i, yaw in enumerate((-step / 2, step / 2))
+        ]
+        views = list(_views(scene, fov, 12, 12))
+        joined = list(_join_fragments(views, 12, 12))
+        if pair:
+            # At most one complementary pair fits across a two-view seam
+            # here. Identify removed fragments by projecting the left object.
+            left = list(
+                _views([observe(objects[:1], v[0], fov) for v in scene], fov, 12, 12)
+            )
+            removed = [v for v in views if v not in joined]
+            assert len(removed) in (0, 2)
+            counts["pairs"] += 1
+            counts["wrong_join"] += int(sum(v in left for v in removed) == 1)
+            counts["too_few"] += int(len(joined) < 2)
+        elif len(views) == 2 and views[0].cut == 1 and views[1].cut == -1:
+            counts["cut"] += 1
+            counts["merged"] += int(len(joined) == 1)
+    return dict(counts)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fov", type=float, default=54)
+    parser.add_argument("--with-seams", action="store_true")
+    parser.add_argument(
+        "--method",
+        choices=("standard", "top", "calibrated", "transverse", "margin", "no-join"),
+        default="standard",
+    )
+    args = parser.parse_args()
+    if not 30 <= args.fov <= 90:
+        parser.error("Expected horizontal field of view between 30 and 90 degrees")
+    scenarios = {
+        "level": {"pitch": 0},
+        "down10": {},
+        "down20": {"pitch": -20},
+        "low": {"height": 1.30},
+        "high": {"height": 1.60},
+        "offset": {"offset": 0.4},
+        "arm": {"radius": 0.30},
+        "box_noise": {"noise": 0.02},
+        "wrong_fov": {"fov_error": 3},
+        "taller": {"furniture_error": 0.08},
+        "shorter": {"furniture_error": -0.08},
+        "twelve": {"frames": 12},
+    }
+    result = {
+        name: hall_trial(args.fov, method=args.method, **({"pitch": -10} | case))
+        for name, case in scenarios.items()
+    }
+    if args.with_seams:
+        result["seams"] = {step: seams(args.fov, step) for step in (45, 50)}
+    print(json.dumps(result, indent=2))

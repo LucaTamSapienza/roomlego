@@ -18,13 +18,16 @@ TOOLS = ROOT / "scripts"
 EXPORT = runpy.run_path(str(TOOLS / "export-capture.py"))
 
 
-def capture(key, missing=None, extra=None):
+def capture(key, missing=None, extra=None, video=False):
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as archive:
         manifest = {
             "request_id": key,
             "frames": [{"index": i, "filename": f"f{i}.jpg"} for i in range(8)],
         }
+        if video:
+            for frame in manifest["frames"]:
+                frame["pose_source"] = "video"
         for name in EXPORT["FILES"] + ([extra] if extra else []):
             if name == missing:
                 continue
@@ -33,6 +36,8 @@ def capture(key, missing=None, extra=None):
                 if name == "metadata.json"
                 else b"\xff\xd8image"
             )
+            if name == "sensors.csv":
+                content = b"elapsed_ns,type,x,y,z,w,frame,variance\n"
             entry = tarfile.TarInfo(name)
             entry.size = len(content)
             archive.addfile(entry, io.BytesIO(content))
@@ -76,7 +81,8 @@ class ClassroomTest(unittest.TestCase):
                 )
             self.assertIn(f"*/{key[:8]}*", shlex.split(first[-1])[-1])
             self.assertIn(
-                f"cd no_backup/captures/{folder} && tar", shlex.split(second[-1])[-1]
+                f"cd no_backup/captures/{folder} && if test -f sensors.csv; then tar",
+                shlex.split(second[-1])[-1],
             )
         with patch("subprocess.run") as run:
             run.return_value.stdout = ((folder + "\n") * 2).encode()
@@ -96,6 +102,16 @@ class ClassroomTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     EXPORT["save_capture"](Path(d), key, data)
                 self.assertEqual(list(Path(d).iterdir()), [])
+
+    def test_optional_log_only_for_archived_video(self):
+        key = str(uuid4())
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                EXPORT["save_capture"](Path(d), key, capture(key, extra="sensors.csv"))
+            target = EXPORT["save_capture"](
+                Path(d), key, capture(key, extra="sensors.csv", video=True)
+            )
+            self.assertTrue((target / "sensors.csv").is_file())
 
     def test_copy_and_refuse_overwrite(self):
         key = str(uuid4())

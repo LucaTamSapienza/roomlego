@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private enum class Panel { LIST, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, CLEAR, PUBLISH, EXIT, ARCHIVE, DETAILS }
+private enum class Panel { LIST, REVIEW, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, CLEAR, PUBLISH, EXIT, ARCHIVE, DETAILS }
 
 internal data class EditStep(val plan: Floorplan, val selected: PlanElement?, val removed: List<Furniture>)
 internal fun MutableList<EditStep>.record(step: EditStep) {
@@ -36,11 +36,14 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val plan = draft.copy(syncStatus = room.syncStatus)
     val dirty = plan != room
     var selected by remember { mutableStateOf<PlanElement?>(null) }
+    var locate by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
     val history = remember { mutableStateListOf<EditStep>() }
     var removed by remember { mutableStateOf(emptyList<Furniture>()) }
     val invalid = remember(plan) { plan.invalidTargets() }
+    val checks = remember(plan, invalid, editable) { if (editable) plan.furnitureChecks(invalid) else emptyList() }
+    val currentCheck = checks.firstOrNull { it.target == selected }
     val duplicates = remember(plan.furniture) { if (editable) furnitureDuplicates(plan.furniture) else emptyList() }
     val colors = MaterialTheme.colorScheme
     fun select(target: PlanElement?) {
@@ -48,6 +51,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         if (ui.message != null) model.dismissEditorMessage()
         issue = null
         panel = null
+    }
+    fun locateItem(target: PlanElement.Item) {
+        select(target)
+        locate++
     }
     fun change(updated: Floorplan, target: PlanElement?, hidden: List<Furniture> = removed) {
         if (!enabled) return
@@ -101,7 +108,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             EditorCanvas(plan, selected, enabled, invalid, ::select, { next, target -> change(next, target) },
-                { issue = it })
+                { issue = it }, locate)
         }
         val target = selected
         val hint = when {
@@ -111,7 +118,8 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             invalid.isNotEmpty() -> "Correggi gli elementi in rosso prima di pubblicare. Puoi salvare la bozza."
             ui.conflict -> "Ricarica dal Cloud per verificare la versione."
             ui.message != null -> ui.message
-            target is PlanElement.Item && plan.item(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
+            currentCheck?.overlap != null -> "Forte sovrapposizione con ${currentCheck.overlap.name} · Apri Verifica."
+            currentCheck?.item?.needsReview == true -> "Controlla la proposta in Verifica."
             target is PlanElement.Aperture && plan.opening(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
             target is PlanElement.Item && editable -> "Trascina per spostare · Il punto verde indica il retro"
             target is PlanElement.Aperture && editable -> "Trascina per spostare · Misure per la precisione"
@@ -140,6 +148,12 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (editable) {
+                if (checks.isNotEmpty() && (target == null || currentCheck != null)) {
+                    val count = checks.count { it.uncertain }
+                    FilledTonalButton({ panel = Panel.REVIEW }, enabled = enabled, contentPadding = PaddingValues(8.dp)) {
+                        Text(if (currentCheck != null) "Verifica" else if (count > 0) "Arredi · $count" else "Arredi")
+                    }
+                }
                 TextButton({
                     val last = history.removeAt(history.lastIndex)
                     draft = last.plan
@@ -239,8 +253,31 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
 
     val close = { panel = null }
     when (panel) {
-        Panel.LIST -> ElementList(plan, selected, invalid, editable, duplicates.size, close, ::select,
+        Panel.LIST -> ElementList(plan, selected, invalid, editable, duplicates.size, close,
+            { if (it is PlanElement.Item) locateItem(it) else select(it) },
             { panel = Panel.DUPLICATES }, { panel = Panel.CLEAR })
+        Panel.REVIEW -> FurnitureReviewDialog(
+            ui, checks, currentCheck, close,
+            inspect = { target ->
+                locateItem(target)
+                panel = Panel.REVIEW
+            },
+            locate = ::locateItem,
+            edit = { panel = Panel.ITEM },
+            keep = { check -> change(plan.replace(check.item.copy(needsReview = false)), check.target) },
+            reclassify = { check, type ->
+                change(plan.replace(check.item.copy(type = type)), check.target)
+                issue = "Categoria aggiornata · Puoi annullare o correggere le misure."
+            },
+            discardBackground = { frame ->
+                change(plan.discardBackground(frame), null)
+                issue = "Arredi esclusi · Usa Annulla per ripristinarli."
+            },
+            discard = { check ->
+                change(plan.discardFurniture(check.item.id), null)
+                issue = "Arredo scartato · Usa Annulla per ripristinarlo."
+            }
+        )
         Panel.DIMENSIONS -> RoomDimensions(plan, close) { next ->
             change(next, selected, removed.map { it.rebase(plan.geometry, next.geometry) })
         }
@@ -262,7 +299,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             "Puoi annullare la rimozione finché resti nell’editor.", "Elimina", close) {
             val next = when (val item = selected) {
                 is PlanElement.Aperture -> plan.copy(openings = plan.openings.filterNot { it.id == item.id })
-                is PlanElement.Item -> plan.copy(furniture = plan.furniture.filterNot { it.id == item.id })
+                is PlanElement.Item -> plan.discardFurniture(item.id)
                 else -> plan
             }
             change(next, null)

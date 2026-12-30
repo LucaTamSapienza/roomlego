@@ -83,6 +83,10 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     private val ui get() = flow.value
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            File(app.filesDir, "bursts").listFiles()?.filter { it.name.startsWith(".video-") }
+                ?.forEach { it.deleteRecursively() }
+        }
         if (ui.uid.isNotEmpty()) runTask { loadHome() }
     }
 
@@ -361,12 +365,45 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         retain(session)
     }
 
+    internal fun captureVideo(session: Burst, result: VideoResult) = runTask {
+        if (ui.burst !== session || session.count != 0) return@runTask
+        val saved = withContext(Dispatchers.IO + NonCancellable) {
+            val output = session.saveVideo(result)
+            try {
+                storage.retain(draftFor(output))
+            } catch (failure: Exception) {
+                output.directory.deleteRecursively()
+                throw failure
+            }
+            output
+        }
+        val draft = draftFor(saved)
+        update(ui.copy(burst = saved, drafts = ui.drafts + draft))
+        if (result.log != null) {
+            val capture = withContext(Dispatchers.IO) {
+                runCatching { archive().save(draft, result.log) }.getOrNull()
+            }
+            update(if (capture != null) {
+                ui.copy(captures = listOf(capture) + ui.captures, message = "Copia privata e log sensori salvati.")
+            } else {
+                ui.copy(failed = true, message = "8 foto salvate. Copia privata e log sensori non salvati.")
+            })
+        }
+        showClosure(saved)
+    }
+
+    private fun draftFor(burst: Burst) = Draft(ui.scope, burst.id, burst.metadata.buildingId, burst.name,
+        json.toJson(burst.metadata), burst.count, burst.synthetic)
+
     private suspend fun retain(burst: Burst) {
-        val draft = Draft(ui.scope, burst.id, burst.metadata.buildingId, burst.name,
-            json.toJson(burst.metadata), burst.count, burst.synthetic)
+        val draft = draftFor(burst)
         storage.retain(draft)
         val drafts = ui.drafts.filterNot { it.requestId == draft.requestId } + draft
         update(ui.copy(drafts = drafts))
+        showClosure(burst)
+    }
+
+    private suspend fun showClosure(burst: Burst) {
         if (burst.count != FRAME_COUNT) return
         val reference = if (burst.synthetic) null else withContext(Dispatchers.IO) {
             runCatching { thumbnail(File(burst.directory, "f0.jpg")) }.getOrNull()
@@ -385,7 +422,12 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) { session.saveClosure(degrees) }
             storage.retain(draft)
             update(ui.copy(drafts = ui.drafts.map { if (it.requestId == draft.requestId) draft else it }))
-            closureSummary(degrees, session.resumed)
+            val archived = ui.captures.any { it.id == draft.requestId }
+            val copied = !archived || withContext(Dispatchers.IO) {
+                runCatching { archive().saveClosure(draft) }.isSuccess
+            }
+            closureSummary(degrees, session.resumed) +
+                if (copied) "" else " · Scarto salvato solo nella bozza."
         }
         finishCapture(message)
     }

@@ -3,6 +3,7 @@ package it.roomlego
 import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
+import com.google.gson.annotations.JsonAdapter
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -47,7 +48,9 @@ data class Floorplan(
     val processedOn: String = "edge",
     val syncStatus: String = "SYNCED",
     val furniture: List<Furniture> = emptyList(),
-    val telemetry: JsonObject? = null
+    val telemetry: JsonObject? = null,
+    @JsonAdapter(FurnitureReviewReader::class)
+    val review: Map<String, FurnitureReview>? = null
 )
 
 fun Floorplan.objectCounts(): String {
@@ -105,7 +108,7 @@ data class Opening(
 
 internal fun Floorplan.forPublication(): Floorplan {
     require(syncStatus == "SYNCED") { "Aggiorna dopo la sincronizzazione dell’Edge." }
-    return edited(geometry.widthM, geometry.depthM, openings)
+    return edited(geometry.widthM, geometry.depthM, openings).copy(review = null)
 }
 
 fun Floorplan.edited(

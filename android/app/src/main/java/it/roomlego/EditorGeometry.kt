@@ -208,6 +208,7 @@ internal fun Floorplan.move(target: PlanElement, delta: Point): Floorplan? {
 
 internal fun Floorplan.nextFurnitureId(hidden: List<Furniture>): String {
     val used = (furniture + hidden).mapTo(mutableSetOf()) { it.id }
+    used.addAll(review.orEmpty().keys)
     return generateSequence(1) { it + 1 }.map { "F$it" }.first { it !in used }
 }
 

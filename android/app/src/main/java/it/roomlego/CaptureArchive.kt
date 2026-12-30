@@ -27,6 +27,21 @@ internal class CaptureArchive(
     private fun manifest(folder: File): JsonObject =
         File(folder, "metadata.json").reader().use { JsonParser.parseReader(it).asJsonObject }
 
+    fun reviewFrame(id: String, frame: Int): File? = runCatching {
+        require(frame in 0 until FRAME_COUNT)
+        val folder = directory(id)
+        val data = manifest(folder)
+        require(data["request_id"].asString == id && data["building_id"].asString == building)
+        val frames = data["frames"].asJsonArray
+        require(frames.size() == FRAME_COUNT)
+        val entry = frames[frame].asJsonObject
+        val name = "f$frame.jpg"
+        require(entry["index"].asInt == frame && entry["filename"].asString == name)
+        val file = File(folder, name)
+        require(file.isFile && file.length() > 0 && entry["bytes"].asLong == file.length())
+        file
+    }.getOrNull()
+
     fun list(): List<SavedCapture> {
         if (!root.exists()) return emptyList()
         val folders = root.listFiles() ?: throw IOException()
@@ -47,15 +62,34 @@ internal class CaptureArchive(
         }
     }
 
-    fun save(draft: Draft): SavedCapture {
+    fun save(draft: Draft, sensorLog: String? = null): SavedCapture {
         require(draft.count == FRAME_COUNT)
         val destination = directory(draft.requestId)
         val source = File(files, "bursts/${draft.requestId}")
         val data = File(source, "metadata.json").readBytes()
         val local = JsonParser.parseString(data.decodeToString()).asJsonObject
         validateDraft(draft, scope, building, local, source)
-        copy(source, destination, data)
+        if (sensorLog != null) {
+            require(local["frames"].asJsonArray.all { it.asJsonObject["pose_source"].asString == "video" })
+        }
+        copy(source, destination, data, sensorLog?.encodeToByteArray())
         return SavedCapture(draft.requestId, draft.name, draft.synthetic)
+    }
+
+    // Video archiving happens at the end of the sweep, before the optional
+    // alignment check. Update only the matching, already saved manifest.
+    fun saveClosure(draft: Draft) {
+        val folder = directory(draft.requestId)
+        val local = manifest(folder)
+        local.recordClosure(requireNotNull(draft.closureDegrees), draft.partialClosure)
+        validateDraft(draft, scope, building, local, folder)
+        val pending = File.createTempFile(".closure-", ".tmp", folder)
+        try {
+            pending.writeText(local.toString())
+            if (!pending.renameTo(File(folder, "metadata.json"))) throw IOException()
+        } finally {
+            pending.delete()
+        }
     }
 
     fun delete(id: String) {
@@ -80,12 +114,12 @@ internal class CaptureArchive(
         return result
     }
 
-    private fun copy(source: File, destination: File, data: ByteArray) {
+    private fun copy(source: File, destination: File, data: ByteArray, sensorLog: ByteArray? = null) {
         val parent = destination.parentFile!!
         if (!parent.isDirectory && !parent.mkdirs()) throw IOException()
         require(!destination.exists()) { "Copia già presente." }
         val images = List(FRAME_COUNT) { File(source, "f$it.jpg") }
-        if (parent.usableSpace < images.sumOf { it.length() } + data.size) {
+        if (parent.usableSpace < images.sumOf { it.length() } + data.size + (sensorLog?.size ?: 0)) {
             throw IllegalArgumentException("Spazio insufficiente per copiare gli scatti.")
         }
         val pending = File(root, ".pending-${UUID.randomUUID()}")
@@ -96,6 +130,7 @@ internal class CaptureArchive(
                 if (target.length() != image.length()) throw IOException()
             }
             File(pending, "metadata.json").writeBytes(data)
+            if (sensorLog != null) File(pending, "sensors.csv").writeBytes(sensorLog)
             if (destination.exists() || !pending.renameTo(destination)) throw IOException()
         } finally {
             pending.deleteRecursively()

@@ -1,0 +1,154 @@
+package it.roomlego
+
+import android.graphics.ImageFormat
+import android.graphics.Rect
+import android.graphics.YuvImage
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.os.SystemClock
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+internal class VideoFrame(image: ImageProxy, previous: VideoFrame?) {
+    private val width = image.width
+    private val height = image.height
+    private val rotation = image.imageInfo.rotationDegrees
+    private val size = width * height * 3 / 2
+    private val bytes: ByteArray = previous?.bytes?.takeIf { it.size == size } ?: ByteArray(size)
+
+    init {
+        require(width % 2 == 0 && height % 2 == 0)
+        val y = image.planes[0]
+        val luma = y.buffer.duplicate()
+        for (row in 0 until height) {
+            luma.position(row * y.rowStride)
+            luma.get(bytes, row * width, width)
+        }
+        // YUV_420_888 può avere piani separati, padding e pixel stride 1 o 2.
+        for (plane in 1..2) {
+            val chroma = image.planes[plane]
+            val buffer = chroma.buffer
+            for (row in 0 until height / 2) {
+                val offset = width * height + row * width + (2 - plane)
+                for (col in 0 until width / 2) {
+                    bytes[offset + col * 2] = buffer.get(row * chroma.rowStride + col * chroma.pixelStride)
+                }
+            }
+        }
+    }
+
+    fun write(file: File) {
+        val image = YuvImage(bytes, ImageFormat.NV21, width, height, null)
+        file.outputStream().use {
+            if (!image.compressToJpeg(Rect(0, 0, width, height), 92, it)) throw IOException()
+        }
+        rotateJpeg(file, rotation)
+    }
+}
+
+internal data class VideoResult(val frames: List<Selected<VideoFrame>>, val log: String?)
+
+internal class VideoTake(
+    start: Pose,
+    private val realtime: Boolean,
+    archive: Boolean,
+    private val progress: (SweepGuide) -> Unit,
+    private val complete: (VideoResult) -> Unit,
+    private val fail: (String) -> Unit
+) : ImageAnalysis.Analyzer {
+    private val started = SystemClock.elapsedRealtimeNanos()
+    private val sweep = Sweep<VideoFrame>(start)
+    private val lock = Object()
+    private val poses = ArrayDeque<TimedPose>()
+    private val log = if (archive) StringBuilder("elapsed_ns,type,x,y,z,w,frame,variance\n") else null
+    private var lastMatch = started
+    @Volatile private var stopped = false
+
+    fun stop() {
+        stopped = true
+    }
+
+    fun sensor(event: SensorEvent, pose: Pose?) {
+        if (stopped || event.timestamp < started) return
+        val type = when (event.sensor.type) {
+            Sensor.TYPE_GAME_ROTATION_VECTOR -> "game_rotation_vector"
+            Sensor.TYPE_ROTATION_VECTOR -> "rotation_vector"
+            Sensor.TYPE_GYROSCOPE -> "gyro_rad_s"
+            Sensor.TYPE_ACCELEROMETER -> "accel_m_s2"
+            else -> return
+        }
+        synchronized(lock) {
+            if (pose != null) {
+                poses.addLast(TimedPose(event.timestamp, pose))
+                if (poses.size > 64) poses.removeFirst()
+                lock.notifyAll()
+            }
+            log?.apply {
+                append(event.timestamp).append(',').append(type)
+                for (i in 0..3) append(',').append(event.values.getOrNull(i) ?: "")
+                append(",,\n")
+            }
+        }
+    }
+
+    private fun match(time: Long): Pose? = synchronized(lock) {
+        // La consegna del sensore può seguire quella dell'immagine.
+        val deadline = System.nanoTime() + 40_000_000
+        while (!stopped && (poses.lastOrNull()?.timeNs ?: 0L) < time) {
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) break
+            TimeUnit.NANOSECONDS.timedWait(lock, remaining)
+        }
+        poseAt(poses.lastOrNull { it.timeNs <= time }, poses.firstOrNull { it.timeNs >= time }, time)
+    }
+
+    override fun analyze(image: ImageProxy) {
+        try {
+            if (stopped) return
+            val monotonic = System.nanoTime()
+            val now = SystemClock.elapsedRealtimeNanos()
+            val time = frameTime(image.imageInfo.timestamp, realtime, now, monotonic)
+            val pose = time?.takeIf { it > lastMatch }?.let(::match)
+            if (time == null || pose == null) {
+                if (now - lastMatch > 3_000_000_000) {
+                    stopped = true
+                    fail("Sincronizzazione con il sensore assente. Riprova o usa le foto manuali.")
+                }
+                return
+            }
+            if (stopped) return
+            lastMatch = time
+            val plane = image.planes[0]
+            val buffer = plane.buffer
+            val variance = lumaVariance(image.width, image.height, plane.rowStride) {
+                buffer.get(it).toInt() and 255
+            }
+            val guide = sweep.offer(TimedPose(time, pose), variance) { VideoFrame(image, it) }
+            val frames = sweep.result
+            if (frames == null) {
+                progress(guide)
+                return
+            }
+            stopped = true
+            val csv = synchronized(lock) {
+                log?.apply {
+                    frames.forEachIndexed { index, frame ->
+                        val p = frame.sample.pose
+                        append(frame.sample.timeNs).append(",frame_deg,")
+                        append(p.heading).append(',').append(p.pitch).append(',').append(p.roll)
+                        append(",,").append(index).append(',').append(frame.variance).append('\n')
+                    }
+                }?.toString()
+            }
+            complete(VideoResult(frames, csv))
+        } catch (_: Exception) {
+            stopped = true
+            fail("Ripresa interrotta. Riprova o usa le foto manuali.")
+        } finally {
+            image.close()
+        }
+    }
+}

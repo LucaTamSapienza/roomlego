@@ -192,7 +192,7 @@ internal fun OpeningDialog(plan: Floorplan, current: Opening, close: () -> Unit,
 }
 
 @Composable
-private fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
+internal fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
     var group by remember { mutableStateOf(FurnitureGroup.CLASSROOM) }
     var query by remember { mutableStateOf("") }
     val entries = remember(query, group) {

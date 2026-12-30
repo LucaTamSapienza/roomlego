@@ -8,7 +8,11 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 
-class Burst private constructor(filesDir: File, initial: Metadata, val synthetic: Boolean) {
+class Burst private constructor(
+    private val filesDir: File, initial: Metadata, val synthetic: Boolean,
+    val directory: File = File(filesDir, "bursts/${initial.requestId}"),
+    val resumed: Boolean = initial.frames.isNotEmpty()
+) {
     constructor(
         filesDir: File,
         buildingId: String,
@@ -26,7 +30,6 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
 
     val id = initial.requestId
     val name = initial.roomName
-    val directory = File(filesDir, "bursts/$id")
     var fov = initial.captureFovDeg
     private val frames = initial.frames.toMutableList()
     private val manifest by lazy { AtomicFile(File(directory, "metadata.json")) }
@@ -36,7 +39,6 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
     var origin: Pose? = null
         private set
     val count get() = frames.size
-    val resumed = initial.frames.isNotEmpty()
 
     fun align(pose: Pose) {
         check(count in 1 until FRAME_COUNT && origin == null)
@@ -91,6 +93,29 @@ class Burst private constructor(filesDir: File, initial: Metadata, val synthetic
         require(data.get("request_id").asString == id && data.getAsJsonArray("frames").size() == count)
         data.recordClosure(degrees, resumed)
         writeManifest(data)
+    }
+
+    // Il giro viene pubblicato in un solo passaggio. Una ripresa fallita
+    // lascia la sessione originale disponibile per un nuovo tentativo.
+    internal fun saveVideo(result: VideoResult): Burst {
+        require(count == 0 && !synthetic && result.frames.size == FRAME_COUNT && !directory.exists())
+        val parent = directory.parentFile!!
+        val staging = File(parent, ".video-$id")
+        val output = Burst(filesDir, metadata, false, staging)
+        try {
+            if (!staging.mkdirs()) throw IOException()
+            for (frame in result.frames) {
+                val pending = output.prepare()
+                frame.pixels.write(pending)
+                output.save(pending, frame.sample.pose, "video")
+            }
+            if (directory.exists() || !staging.renameTo(directory)) throw IOException()
+            return Burst(filesDir, output.metadata, false, directory, resumed = false).apply {
+                origin = output.origin
+            }
+        } finally {
+            staging.deleteRecursively()
+        }
     }
 
     companion object {
@@ -179,7 +204,8 @@ internal fun validateDraft(
         require(image.isFile && image.length() > 0 && entry.remove("bytes") == JsonPrimitive(image.length()))
         require(entry.remove("target_deg") == JsonPrimitive(targetAngle(index)))
         val source = entry.remove("pose_source").asString
-        require(if (draft.synthetic) source == "synthetic" else source in setOf("capture_start", "tap"))
+        require(if (draft.synthetic) source == "synthetic" else source in setOf("capture_start", "tap") ||
+            source == "video" && draft.count == FRAME_COUNT)
     }
     require(comparable == stored)
     return metadata

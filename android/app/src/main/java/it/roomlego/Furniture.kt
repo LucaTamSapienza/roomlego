@@ -150,7 +150,7 @@ internal fun mergeFurnitureEdits(
     return existing + changes.values.map { it.rebase(displayShape, originalShape) }
 }
 
-private fun Bounds.sharedFraction(other: Bounds): Double {
+internal fun Bounds.sharedFraction(other: Bounds): Double {
     val width = minOf(right, other.right) - maxOf(left, other.left)
     val depth = minOf(bottom, other.bottom) - maxOf(top, other.top)
     if (width <= 0 || depth <= 0) return 0.0

@@ -17,6 +17,8 @@ from uuid import UUID
 ARCHIVE = Path.home() / "Library/Application Support/RoomLego/captures"
 FILES = ["metadata.json"] + [f"f{i}.jpg" for i in range(8)]
 LIMIT = 20 * 1024 * 1024
+SENSOR_LIMIT = 4 * 1024 * 1024
+LOG = "sensors.csv"
 
 
 def read_capture(adb, prefix):
@@ -37,12 +39,16 @@ def read_capture(adb, prefix):
         )
     folder = matches[0]
     capture_id = str(UUID(folder.split("/")[1]))
-    data = shell(f"cd no_backup/captures/{folder} && tar -cf - {' '.join(FILES)}")
+    data = shell(
+        f"cd no_backup/captures/{folder} && "
+        f"if test -f {LOG}; then tar -cf - {' '.join(FILES)} {LOG}; "
+        f"else tar -cf - {' '.join(FILES)}; fi"
+    )
     return capture_id, data
 
 
 def save_capture(folder, capture_id, data):
-    if str(UUID(capture_id)) != capture_id or len(data) > LIMIT + 65536:
+    if str(UUID(capture_id)) != capture_id or len(data) > LIMIT + SENSOR_LIMIT + 65536:
         raise ValueError("ID o dimensioni non validi.")
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = folder / capture_id
@@ -53,11 +59,18 @@ def save_capture(folder, capture_id, data):
         # Never extract arbitrary paths, links or extra files from the stream.
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
             members = archive.getmembers()
-            if sorted(m.name for m in members) != sorted(FILES):
+            if sorted(m.name for m in members) not in (
+                sorted(FILES),
+                sorted([*FILES, LOG]),
+            ):
                 raise ValueError("La copia deve contenere il manifest e otto scatti.")
             if any(not m.isfile() or not 0 < m.size <= LIMIT for m in members):
                 raise ValueError("Contenuto non valido.")
+            if sum(m.size for m in members if m.name != LOG) > LIMIT + 65536:
+                raise ValueError("Scatti troppo grandi.")
             for member in members:
+                if member.name == LOG and member.size > SENSOR_LIMIT:
+                    raise ValueError("Log troppo grande.")
                 with archive.extractfile(member) as f:
                     content = f.read()
                 if len(content) != member.size or (
@@ -76,6 +89,14 @@ def save_capture(folder, capture_id, data):
             )
         ):
             raise ValueError("Manifest diverso dagli scatti richiesti.")
+        log = pending / LOG
+        if log.exists() and (
+            any(f.get("pose_source") != "video" for f in frames)
+            or not log.read_bytes().startswith(
+                b"elapsed_ns,type,x,y,z,w,frame,variance\n"
+            )
+        ):
+            raise ValueError("Log sensori non valido.")
         pending.rename(target)
     finally:
         if pending.exists():

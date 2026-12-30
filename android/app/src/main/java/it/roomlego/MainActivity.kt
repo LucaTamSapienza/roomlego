@@ -8,13 +8,18 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.WindowManager
+import java.util.concurrent.Executors
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -42,6 +47,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val model by viewModels<RoomModel>()
     private val burst get() = model.state.value.burst
     private var capture by mutableStateOf<ImageCapture?>(null)
+    private var videoMode by mutableStateOf(false)
+    private var analysis by mutableStateOf<ImageAnalysis?>(null)
+    private var guide by mutableStateOf<SweepGuide?>(null)
+    private var recording: VideoTake? = null
+    private var realtime = false
+    private val videoExecutor = Executors.newSingleThreadExecutor()
+    private val timer = Handler(Looper.getMainLooper())
+    private var binding = 0
+    private val timeout = Runnable { cancelVideo("Tempo scaduto. Riprova con una rotazione lenta o usa le foto manuali.") }
     private var field by mutableStateOf<CaptureField?>(null)
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
@@ -49,7 +63,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private lateinit var preview: PreviewView
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) bindCamera()
+        if (granted && burst != null) bindCamera()
         else error = "Consenti l’accesso alla fotocamera nelle impostazioni di RoomLego e riprova."
     }
 
@@ -65,17 +79,22 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             RoomLegoScreen(ui, model, busy) {
                 val session = ui.burst!!
                 DisposableEffect(session) {
+                    videoMode = session.count == 0
                     bindCamera()
                     onDispose {
+                        cancelVideo()
+                        binding++
                         provider?.unbindAll()
                         capture = null
+                        analysis = null
                         field = null
                         error = null
                     }
                 }
-                CaptureScreen(session, preview, pose, field, sensorReady, capture != null,
+                CaptureScreen(session, preview, pose, field, sensorReady, capture != null || analysis != null,
                     busy || ui.busy, error, ::bindCamera, ::shoot, ui.reference, ui.review,
-                    ::align, model::repeatShot, model::accept, ::measureClosure, { model.closeTurn(null) })
+                    ::align, model::repeatShot, model::accept, ::measureClosure, { model.closeTurn(null) },
+                    videoMode, guide, ::switchMode, ::startVideo, { cancelVideo() })
             }
         }
     }
@@ -88,9 +107,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onPause() {
+        if (recording != null) cancelVideo("Ripresa interrotta. Ricomincia dalla parete W1.")
         sensors.unregisterListener(this)
         pose = null
         super.onPause()
+    }
+
+    override fun onDestroy() {
+        videoExecutor.shutdown()
+        super.onDestroy()
     }
 
     override fun onStop() {
@@ -99,9 +124,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor != rotation) {
+            recording?.sensor(event, null)
+            return
+        }
         SensorManager.getRotationMatrixFromVector(matrix, event.values)
         sampleTime = event.timestamp
         pose = Pose.fromMatrix(matrix)
+        recording?.sensor(event, pose)
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
@@ -110,14 +140,19 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         pose?.takeIf { SystemClock.elapsedRealtimeNanos() - sampleTime in 0L..500_000_000L }
 
     private fun bindCamera() {
+        val request = ++binding
         error = null
+        capture = null
+        analysis = null
+        field = null
+        provider?.unbindAll()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.CAMERA)
             return
         }
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            if (isDestroyed || burst == null) return@addListener
+            if (isDestroyed || burst == null || request != binding) return@addListener
             try {
                 val camera = future.get()
                 provider = camera
@@ -125,17 +160,26 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 viewfinder.surfaceProvider = preview.surfaceProvider
                 val selector = ResolutionSelector.Builder()
                     .setResolutionStrategy(ResolutionStrategy(
-                        android.util.Size(1920, 1440),
+                        if (videoMode) android.util.Size(1280, 960) else android.util.Size(1920, 1440),
                         ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
                     )).build()
-                val photo = ImageCapture.Builder()
+                val useCase = if (videoMode) ImageAnalysis.Builder()
+                    .setResolutionSelector(selector)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                else ImageCapture.Builder()
                     .setResolutionSelector(selector)
                     .setJpegQuality(90)
                     .build()
-                val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, photo)
-                val fov = horizontalFov(bound.cameraInfo, photo)
+                val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, useCase)
+                val resolution = when (useCase) {
+                    is ImageAnalysis -> useCase.resolutionInfo
+                    is ImageCapture -> useCase.resolutionInfo
+                    else -> null
+                }
+                val fov = horizontalFov(bound.cameraInfo, resolution)
                 burst?.takeIf { it.count == 0 }?.fov = fov
-                field = photo.resolutionInfo?.let { info ->
+                field = resolution?.let { info ->
                     val crop = info.cropRect
                     val ratio = if (info.rotationDegrees % 180 == 0) {
                         crop.height().toDouble() / crop.width()
@@ -144,11 +188,75 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     }
                     CaptureField(fov, ratio)
                 }
-                capture = photo
+                if (useCase is ImageAnalysis) {
+                    realtime = realtimeTimestamps(bound.cameraInfo)
+                    analysis = useCase
+                } else capture = useCase as ImageCapture
             } catch (failure: Exception) {
                 error = "Fotocamera posteriore indisponibile. Riprova."
             }
         }, callbacks)
+    }
+
+    private fun switchMode() {
+        if (busy || model.state.value.busy || burst?.count != 0) return
+        videoMode = !videoMode
+        bindCamera()
+    }
+
+    private fun startVideo(archive: Boolean) {
+        val session = burst ?: return
+        val stream = analysis ?: return
+        if (busy || model.state.value.busy || session.count != 0) return
+        val start = currentPose()
+        if (start == null || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+            error = "Attendi la diretta e tieni il telefono verticale."
+            return
+        }
+        error = null
+        busy = true
+        guide = SweepGuide(0, 0.0, false)
+        val request = ++binding
+        val take = VideoTake(start, realtime, archive,
+            progress = { update -> callbacks.execute { if (request == binding) guide = update } },
+            complete = { result -> callbacks.execute {
+                if (request == binding) {
+                    cancelVideo()
+                    model.captureVideo(session, result)
+                }
+            } },
+            fail = { message -> callbacks.execute { if (request == binding) cancelVideo(message) } })
+        recording = take
+        try {
+            if (archive) {
+                for (type in listOf(Sensor.TYPE_GYROSCOPE, Sensor.TYPE_ACCELEROMETER)) {
+                    sensors.getDefaultSensor(type)?.let {
+                        sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+                    }
+                }
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            timer.postDelayed(timeout, 90_000)
+            stream.setAnalyzer(videoExecutor, take)
+        } catch (_: Exception) {
+            cancelVideo("Video indisponibile. Riprova o usa le foto manuali.")
+        }
+    }
+
+    private fun cancelVideo(message: String? = null) {
+        val take = recording ?: return
+        binding++
+        take.stop()
+        recording = null
+        analysis?.clearAnalyzer()
+        timer.removeCallbacks(timeout)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        for (type in listOf(Sensor.TYPE_GYROSCOPE, Sensor.TYPE_ACCELEROMETER)) {
+            sensors.getDefaultSensor(type)?.let { sensors.unregisterListener(this, it) }
+        }
+        guide = null
+        busy = false
+        error = message
     }
 
     private fun measureClosure() {

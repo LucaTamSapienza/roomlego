@@ -14,11 +14,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,7 +51,8 @@ private fun projection(shape: Geometry, size: Size, pad: Float, zoom: Float, pan
 @Composable
 internal fun EditorCanvas(
     plan: Floorplan, selected: PlanElement?, editable: Boolean, invalid: Set<PlanElement>,
-    onSelect: (PlanElement?) -> Unit, onMove: (Floorplan, PlanElement) -> Unit, onError: (String) -> Unit
+    onSelect: (PlanElement?) -> Unit, onMove: (Floorplan, PlanElement) -> Unit, onError: (String) -> Unit,
+    locate: Int
 ) {
     val shape = plan.geometry
     var zoom by remember(shape) { mutableFloatStateOf(1f) }
@@ -59,11 +63,26 @@ internal fun EditorCanvas(
     val commit by rememberUpdatedState(onMove)
     val error by rememberUpdatedState(onError)
     val description = selected?.let { plan.label(it) } ?: "Pianta della stanza"
+    var viewport by remember { mutableStateOf(Size.Zero) }
+    val pad = with(LocalDensity.current) { 38.dp.toPx() }
+    LaunchedEffect(locate) {
+        val target = selected as? PlanElement.Item ?: return@LaunchedEffect
+        if (locate == 0 || viewport == Size.Zero) return@LaunchedEffect
+        val item = plan.item(target)
+        val bounds = item.footprint(Placement(plan.roomId))
+        val scale = projection(shape, viewport, pad, 1f, Offset.Zero).scale
+        val fit = min(viewport.width / (bounds.width * scale), viewport.height / (bounds.depth * scale))
+        zoom = (fit * 0.65).toFloat().coerceIn(1f, 4f)
+        val map = projection(shape, viewport, pad, zoom, Offset.Zero)
+        val delta = viewport.center - map.point(Point(item.xM, item.yM))
+        val limits = viewport.center * (zoom - 1f)
+        pan = Offset(delta.x.coerceIn(-limits.x, limits.x), delta.y.coerceIn(-limits.y, limits.y))
+    }
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+        .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
         .background(Color(0xFFE6EFEB))
         .semantics { contentDescription = "$description. Per selezionare un elemento usa Elenco." }
         .pointerInput(plan, editable) {
-            val pad = 38.dp.toPx()
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val map = projection(shape, Size(size.width.toFloat(), size.height.toFloat()), pad, zoom, pan)
@@ -111,7 +130,7 @@ internal fun EditorCanvas(
                 }
             }
         }) {
-        val map = projection(shape, size, 38.dp.toPx(), zoom, pan)
+        val map = projection(shape, size, pad, zoom, pan)
         val active = moving
         val errors = if (active == null || selected == null) invalid else invalid - selected
         drawEditorPlan(active ?: plan, map, selected, errors, zoom == 1f)

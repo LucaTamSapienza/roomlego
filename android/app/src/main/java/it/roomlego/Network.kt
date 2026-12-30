@@ -123,8 +123,10 @@ class Api(private val servers: Servers) {
 
     private fun path(id: String) = "${servers.cloud}/v1/buildings/$id"
 
-    fun detail(token: String, id: String): Detail =
-        json.fromJson(send(path(id), token), Detail::class.java)
+    fun detail(token: String, id: String): Detail {
+        val detail = json.fromJson(send(path(id), token), Detail::class.java)
+        return detail.copy(rooms = detail.rooms.map { it.copy(review = null) }, localEdits = null)
+    }
 
     fun reconstruct(token: String, metadata: Metadata, folder: File): Floorplan {
         val parts = multipart(metadata, folder)
@@ -143,8 +145,8 @@ class Api(private val servers: Servers) {
 
     fun confirm(token: String, room: Floorplan): Floorplan {
         val url = "${path(room.buildingId)}/rooms/${room.roomId}/confirm"
-        val body = payload(mapOf("base_version" to room.version, "room" to room))
-        return json.fromJson(send(url, token, "POST", body), Floorplan::class.java)
+        val body = payload(mapOf("base_version" to room.version, "room" to room.copy(review = null)))
+        return json.fromJson(send(url, token, "POST", body), Floorplan::class.java).copy(review = null)
     }
 
     fun save(token: String, layout: Layout): Layout {

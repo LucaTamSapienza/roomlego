@@ -87,7 +87,7 @@ fun Detail.merge(local: Detail?, uid: String? = null): Detail {
             "Identità della stanza incoerente. Dati locali conservati."
         }
         if (remote == null && !saved.confirmed &&
-            (saved.syncStatus == "PENDING_SYNC" || saved.openings.any { it.confirmed } ||
+            (saved.syncStatus == "PENDING_SYNC" || !saved.review.isNullOrEmpty() || saved.openings.any { it.confirmed } ||
                 local.localEdits.orEmpty().any { it.sameRoom(saved) })) {
             merged = merged.withRoom(saved)
         } else if (remote != null && !remote.confirmed && !saved.confirmed) {

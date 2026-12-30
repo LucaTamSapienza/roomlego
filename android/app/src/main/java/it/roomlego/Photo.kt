@@ -7,7 +7,7 @@ import android.hardware.camera2.CameraCharacteristics
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraInfo
-import androidx.camera.core.ImageCapture
+import androidx.camera.core.ResolutionInfo
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import kotlin.math.atan
@@ -23,17 +23,22 @@ import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 
 @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
-fun horizontalFov(camera: CameraInfo, capture: ImageCapture): Double {
+fun horizontalFov(camera: CameraInfo, resolution: ResolutionInfo?): Double {
     val info = Camera2CameraInfo.from(camera)
     val sensor = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
     val focal = info.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
         ?.firstOrNull()
-    val crop = capture.resolutionInfo?.cropRect
+    val crop = resolution?.cropRect
     if (sensor == null || focal == null || focal <= 0 || crop == null) return 60.0
     val ratio = crop.width().toDouble() / crop.height()
     val portraitWidth = min(sensor.height.toDouble(), sensor.width / ratio)
     return Math.toDegrees(2 * atan(portraitWidth / (2 * focal)))
 }
+
+@androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
+internal fun realtimeTimestamps(camera: CameraInfo): Boolean =
+    Camera2CameraInfo.from(camera).getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+        CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
 
 private val opencvReady by lazy { OpenCVLoader.initLocal() }
 
@@ -72,8 +77,12 @@ fun checkPhoto(file: File): Boolean {
         average.release()
         deviation.release()
     }
-    val rotation = ExifInterface(file).rotationDegrees
-    if (rotation == 0) return sharp
+    rotateJpeg(file, ExifInterface(file).rotationDegrees)
+    return sharp
+}
+
+internal fun rotateJpeg(file: File, rotation: Int) {
+    if (rotation == 0) return
     val source = BitmapFactory.decodeFile(file.path) ?: error("Foto illeggibile.")
     val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
     val upright = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
@@ -83,7 +92,6 @@ fun checkPhoto(file: File): Boolean {
         upright.recycle()
         source.recycle()
     }
-    return sharp
 }
 
 // I JPEG nella cartella della scansione sono già orientati da checkPhoto.

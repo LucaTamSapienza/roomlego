@@ -54,15 +54,15 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, close: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(close) { Text("‹ Chiudi") }
+                TextButton(close) { Text("‹ Chiudi", color = Color.White) }
                 Text(title, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.titleMedium)
-                TextButton({ camera = Orbit3D() }) { Text("Ripristina") }
+                TextButton({ camera = Orbit3D() }) { Text("Ripristina", color = Color.White) }
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 val ready = renderer
                 when {
                     failed -> Text("Vista 3D non disponibile su questo dispositivo.")
-                    ready == null -> CircularProgressIndicator()
+                    ready == null -> CircularProgressIndicator(color = Color.White)
                     else -> {
                         var surface by remember { mutableStateOf<GLSurfaceView?>(null) }
                         AndroidView(

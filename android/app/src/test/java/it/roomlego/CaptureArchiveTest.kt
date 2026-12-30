@@ -75,6 +75,47 @@ class CaptureArchiveTest {
     }
 
     @Test
+    fun videoLogStaysInExplicitPrivateCopyAndReplayKeepsEdgeContract() {
+        val draft = fixture()
+        val source = work(draft.requestId)
+        val file = File(source, "metadata.json")
+        val local = JsonParser.parseString(file.readText()).asJsonObject
+        local["frames"].asJsonArray.forEach { it.asJsonObject.addProperty("pose_source", "video") }
+        file.writeText(local.toString())
+        val log = "elapsed_ns,type,x,y,z,w,frame,variance\n123,gyro_rad_s,1,2,3,,,\n"
+        val capture = archive.save(draft, log)
+        val saved = privateFiles.walk().single { it.name == draft.requestId }
+        assertEquals(log, File(saved, "sensors.csv").readText())
+        assertFalse(File(source, "sensors.csv").exists())
+        val replay = archive.replay(capture)
+        assertFalse(File(work(replay.requestId), "sensors.csv").exists())
+        assertEquals(draft.readMetadata().copy(requestId = replay.requestId), replay.readMetadata())
+        val replayFile = File(work(replay.requestId), "metadata.json")
+        val replayLocal = JsonParser.parseString(replayFile.readText()).asJsonObject
+        validateDraft(replay, scope, building, replayLocal, work(replay.requestId))
+        archive.save(replay)
+        assertFalse(File(saved.parentFile, "${replay.requestId}/sensors.csv").exists())
+    }
+
+    @Test
+    fun lateClosureUpdatesOnlyTheMatchingArchive() {
+        val draft = fixture()
+        val capture = archive.save(draft)
+        val updated = draft.withClosure(3.75)
+        assertThrows(IllegalArgumentException::class.java) {
+            archive.saveClosure(updated.copy(scope = "other"))
+        }
+        assertEquals(2.5, archive.replay(capture).closureDegrees!!, 0.001)
+        archive.saveClosure(updated)
+        val replay = archive.replay(capture)
+        assertEquals(3.75, replay.closureDegrees!!, 0.001)
+        assertFalse(replay.partialClosure)
+        archive.delete(capture.id)
+        assertThrows(IOException::class.java) { archive.saveClosure(updated) }
+        assertTrue(archive.list().isEmpty())
+    }
+
+    @Test
     fun replayPreservesBothClassroomSamplesAndRotationPoint() {
         val calibration = Calibration(1.5, 1.2, 2.0, 0.25, true,
             SampleSize(1.0, 0.5, 0.75), SampleSize(0.4, 0.5, 0.9))
@@ -99,6 +140,25 @@ class CaptureArchiveTest {
         }
         assertTrue(archive.replay(archive.list().single()).synthetic)
         assertThrows(IllegalArgumentException::class.java) { archive.delete("../anything") }
+    }
+
+    @Test
+    fun reviewReadsOnlyMatchingVoluntaryCopyAndRequestedFrame() {
+        val draft = fixture()
+        val id = draft.requestId
+        assertNull(archive.reviewFrame(id, 3))
+        archive.save(draft)
+        val saved = privateFiles.walk().single { it.name == id }
+        assertEquals(File(saved, "f3.jpg"), archive.reviewFrame(id, 3))
+        assertNull(archive.reviewFrame(id, 8))
+        assertNull(archive.reviewFrame("../anything", 3))
+        assertNull(CaptureArchive(files, privateFiles, "demo:bob:api", building).reviewFrame(id, 3))
+        assertNull(CaptureArchive(files, privateFiles, scope, "other").reviewFrame(id, 3))
+        File(saved, "f3.jpg").writeBytes(byteArrayOf(1))
+        assertNull(archive.reviewFrame(id, 3))
+        assertEquals(File(saved, "f7.jpg"), archive.reviewFrame(id, 7))
+        archive.delete(id)
+        assertNull(archive.reviewFrame(id, 7))
     }
 
     @Test

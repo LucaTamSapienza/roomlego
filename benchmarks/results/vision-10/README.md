@@ -2,6 +2,8 @@
 
 Il [piano di ricostruzione](../../../docs/reconstruction-plan.md) distingue qualità della cattura, stima delle posizioni e riconoscimento. Qui si misura soprattutto la seconda. Il riferimento è la [0.9.1](https://github.com/LucaTamSapienza/roomlego/tree/023c9ff). Le prove sono di sviluppo e vanno ripetute con annotazioni indipendenti in aula.
 
+Per riprodurre le figure e il prototipo di questa pagina usare il [codice della 0.10](https://github.com/LucaTamSapienza/roomlego/tree/3de3293). Il [confronto 0.11](../vision-11/README.md) usa le modalità di calibrazione disponibili in Android.
+
 ## Centri sul pavimento
 
 [centers.py](../../centers.py) confronta mobili dello stesso tipo con la distanza euclidea fra i centri X/Y. La soglia è 30 cm inclusi. L'assegnazione massimizza il numero di coppie valide, poi minimizza la somma delle distanze. Una proposta troppo distante genera un falso positivo e lascia un riferimento senza corrispondenza. Le stanze devono avere le stesse unità, origine, dimensioni e direzione W1. Il vecchio punteggio sulle pareti resta utile per le aperture.

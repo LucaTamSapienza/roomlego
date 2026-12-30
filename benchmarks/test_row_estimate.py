@@ -4,7 +4,8 @@ from types import SimpleNamespace as Record
 
 
 @unittest.skipUnless(
-    find_spec("numpy"), "install the Vision dependencies for projection"
+    find_spec("numpy") and find_spec("positioning"),
+    "install the Vision dependencies for projection",
 )
 class RowTests(unittest.TestCase):
     def setUp(self):
@@ -66,3 +67,23 @@ class RowTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 predict(meta, [frame], **kwargs)
+
+    @unittest.skipUnless(
+        all(find_spec(name) for name in ("geometry", "cv2", "scipy")),
+        "set PYTHONPATH=edge-cloud/vision and install Vision dependencies",
+    )
+    def test_seminar_with_empty_seats_and_noisy_boxes(self):
+        from room_trials import hall_trial, seminar_case
+
+        def trial(method):
+            return hall_trial(54, method=method, **seminar_case())
+
+        standard = trial("standard")
+        guided = trial("guided")
+        measured = trial("measured")
+        self.assertEqual(measured["objects"], 25)
+        self.assertGreater(guided["matched_30cm"], standard["matched_30cm"])
+        self.assertGreater(measured["matched_30cm"], guided["matched_30cm"])
+        self.assertGreaterEqual(measured["matched_30cm"], 20)
+        self.assertLessEqual(measured["proposals"], 32)
+        self.assertLess(measured["wrong_desk_axis"], standard["wrong_desk_axis"])

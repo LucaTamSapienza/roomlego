@@ -2,59 +2,16 @@
 
 A lecture hall with repeated furniture allows a useful counterfactual. How
 much can the top edge tell us if we know the desk axis, nominal dimensions
-and camera position? The ordinary endpoint does not assume these inputs.
+and camera position? The production estimator adds checks and retains unmeasured objects.
 """
 
-from math import cos, radians, sin, tan
+from math import cos, radians, sin
 
 import numpy as np
+from positioning import from_top
 
 # Conventional widths only. Depth and height come from the Vision catalogue.
 WIDTH = {"student_desk": 0.75, "chair": 0.5, "teacher_desk": 1.6, "office_chair": 0.6}
-
-
-def from_top(box, shape, pose, fov, size, camera):
-    """Solve two tangent planes for the horizontal center of an aligned box.
-
-    The world axes here are east, south and up. Use only visible edges. The
-    bottom edge is not required and may be hidden by foreground furniture.
-    """
-    left, top, right, _ = box
-    height, width = shape[:2]
-    if top <= height * 0.015 or not 0 < size[2] < camera[2]:
-        return None
-    y, p, r = map(radians, (pose.azimuth_deg, pose.pitch_deg, pose.roll_deg))
-    direction = np.array([sin(y) * cos(p), -cos(y) * cos(p), sin(p)])
-    up = np.array([-sin(y) * sin(p), cos(y) * sin(p), cos(p)])
-    side = np.array([cos(y), sin(y), 0])
-    right_ray = side * cos(r) + up * sin(r)
-    up_ray = up * cos(r) - side * sin(r)
-    focal = width / (2 * tan(radians(fov / 2)))
-    planes = [up_ray - ((height / 2 - top) / focal) * direction]
-    if left > width * 0.015:
-        planes.append((left - width / 2) / focal * direction - right_ray)
-    if right < width * 0.985:
-        planes.append(right_ray - (right - width / 2) / focal * direction)
-    if len(planes) < 2:
-        return None
-    # Outward normal n: max over the box of n·(corner - camera) = 0.
-    # Absolute components give the offset of the furthest corner.
-    normals = np.array(planes)
-    half = np.array(size) * 0.5
-    rhs = -np.abs(normals) @ half - normals[:, 2] * (half[2] - camera[2])
-    # Determine the range from the upper edge even when a side is noisy.
-    estimates = []
-    for i in range(1, len(planes)):
-        matrix = normals[[0, i], :2]
-        if abs(np.linalg.det(matrix)) < 0.05:
-            return None
-        estimates.append(np.linalg.solve(matrix, rhs[[0, i]]))
-    if np.linalg.norm(estimates[0] - estimates[-1]) > 0.4:
-        return None
-    center = np.mean(estimates, axis=0)
-    if direction[:2] @ center < 0.5 or np.linalg.norm(center) > 8:
-        return None
-    return np.array(camera[:2]) + center
 
 
 def predict(
@@ -150,7 +107,8 @@ def replay(directory, measured=None, **options):
     inputs = [
         (frame, image.shape, model(image)) for frame, image in burst_frames(directory)
     ]
-    standard = [v for v in fuse(meta, inputs)[2] if v["type"] in WIDTH]
+    ordinary = meta.model_copy(update={"calibration": None})
+    standard = [v for v in fuse(ordinary, inputs)[2] if v["type"] in WIDTH]
     top = predict(meta, inputs, measured=measured, **options)
     return standard, top
 

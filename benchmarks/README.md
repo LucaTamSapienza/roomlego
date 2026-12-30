@@ -1,6 +1,6 @@
 # Replay RoomLego
 
-[Geometria 0.10 e simulazione in aula](results/vision-10/README.md) confronta i centri dei mobili prima delle correzioni. Per generare il confronto interattivo con le dipendenze Vision attive, dalla radice eseguire `PYTHONPATH=edge-cloud/vision python benchmarks/room_report.py > /tmp/roomlego-aula.html`.
+La [prova 0.11](results/vision-11/README.md) confronta la calibrazione di due aule simulate con il metodo ordinario. La [prova 0.10](results/vision-10/README.md) descrive il precedente prototipo offline. Per generare il confronto interattivo con le dipendenze Vision attive, dalla radice eseguire `PYTHONPATH=edge-cloud/vision python benchmarks/room_report.py > /tmp/roomlego-aula.html`.
 
 [Android e Cloud Run](results/android-cloud/README.md) riporta le tre sessioni da 15 richieste su JPEG sintetici con il Mac come Edge e la Vision di Milano in HTTPS.
 

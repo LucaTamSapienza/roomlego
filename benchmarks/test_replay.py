@@ -16,6 +16,19 @@ except ModuleNotFoundError as exc:
 
 @unittest.skipIf(replay is None, "Richiede le dipendenze del replay")
 class ReplayTests(unittest.TestCase):
+    def test_fingerprint_includes_calibration_when_present(self):
+        meta = {"frames": []}
+        calibration = {"x_m": 1.0, "y_m": 1.3, "camera_height_m": 1.50}
+        old = replay.fingerprint(meta, [])
+        timed = replay.fingerprint(dict(meta, closure_deg=3, calibration=None), [])
+        adjusted = replay.fingerprint(dict(meta, calibration=calibration), [])
+        self.assertEqual(timed, old)
+        self.assertNotEqual(adjusted, old)
+        self.assertNotEqual(
+            adjusted,
+            replay.fingerprint(dict(meta, calibration=dict(calibration, x_m=1.1)), []),
+        )
+
     def test_rotated_requests_and_single_fingerprint(self):
         targets = [
             (name, "https://example.invalid")

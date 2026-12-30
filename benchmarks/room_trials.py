@@ -29,13 +29,57 @@ def classroom():
     return (9, 8), items
 
 
-def project(obj, x, y, height, yaw, pitch, focal):
+def seminar():
+    """A second room with asymmetric aisles, mixed sizes and empty places."""
+    items = []
+    for row, y in enumerate((2.1, 3.55, 5.25)):
+        for col, x in enumerate((1.1, 2.2, 4.75, 5.85, 6.95)):
+            if (row, col) in ((0, 3), (2, 0)):
+                continue
+            for kind, dy, width, depth, height in (
+                ("student_desk", 0, 0.93, 0.56, 0.80),
+                ("chair", 0.57, 0.48, 0.51, 0.86),
+            ):
+                if kind == "chair" and (row, col) == (1, 1):
+                    continue
+                items.append(
+                    {
+                        "id": str(len(items)),
+                        "type": kind,
+                        "wall_id": "W3",
+                        "x_m": x + 0.07 * row,
+                        "y_m": y + dy,
+                        "w_m": width,
+                        "d_m": depth,
+                        "h_m": height + 0.015 * ((row + col) % 3),
+                    }
+                )
+    return (8.2, 7.1), items
+
+
+def seminar_case():
+    return {
+        "pitch": -12,
+        "scene": seminar(),
+        "height": 1.38,
+        "offset": -0.25,
+        "radius": 0.18,
+        "backrests": True,
+        "noise": 0.01,
+    }
+
+
+def project(obj, x, y, height, yaw, pitch, focal, *, backrests=False):
     # World X goes right, plan Y goes down. Rotate the catalogue footprint.
     w, d = obj["w_m"], obj["d_m"]
     if obj["wall_id"] in ("W2", "W4"):
         w, d = d, w
     pixels = []
-    for dx, dy, z in product((-w / 2, w / 2), (-d / 2, d / 2), (0, obj["h_m"])):
+    corners = list(product((-w / 2, w / 2), (-d / 2, d / 2), (0, obj["h_m"])))
+    if backrests and obj["type"] == "chair":
+        # Seats have a rear upright, not a full-height front face.
+        corners = [(dx, dy, z if dy > 0 else z * 0.52) for dx, dy, z in corners]
+    for dx, dy, z in corners:
         east, north = obj["x_m"] + dx - x, y - obj["y_m"] - dy
         along = east * sin(yaw) + north * cos(yaw)
         forward = along * cos(pitch) + (z - height) * sin(pitch)
@@ -70,11 +114,37 @@ def hall_trial(
     method="standard",
     furniture_error=0.0,
     include_centers=False,
+    backrests=False,
+    scene=None,
 ):
-    (w, d), items = classroom()
+    (w, d), items = scene if scene is not None else classroom()
     meta = Record(
         declared_dimensions_m=Record(width=w, depth=d), capture_fov_deg=fov + fov_error
     )
+    if method in ("guided", "measured", "assumed"):
+
+        def sample(label):
+            if method != "measured":
+                return None
+            obj = next((v for v in items if v["type"] == label), None)
+            if obj is None:
+                return None
+            return Record(
+                width_m=obj["w_m"],
+                depth_m=obj["d_m"],
+                height_m=obj["h_m"] + furniture_error,
+            )
+
+        known = method != "assumed"
+        meta.calibration = Record(
+            camera_height_m=height if known else 1.45,
+            x_m=w / 2 + (offset if known else 0),
+            y_m=d / 2,
+            radius_m=radius if known else 0,
+            classroom=True,
+            desk=sample("student_desk"),
+            chair=sample("chair"),
+        )
     rng = np.random.default_rng(42)
     inputs, seen = [], set()
     focal = 450 / tan(radians(fov / 2))
@@ -87,7 +157,9 @@ def hall_trial(
         detections = []
         for obj in items:
             solid = dict(obj, h_m=obj["h_m"] + furniture_error)
-            box = project(solid, x, y, height, yaw, radians(pitch), focal)
+            box = project(
+                solid, x, y, height, yaw, radians(pitch), focal, backrests=backrests
+            )
             if box is None:
                 continue
             if noise:
@@ -188,7 +260,17 @@ if __name__ == "__main__":
     parser.add_argument("--with-seams", action="store_true")
     parser.add_argument(
         "--method",
-        choices=("standard", "top", "calibrated", "transverse", "margin", "no-join"),
+        choices=(
+            "standard",
+            "top",
+            "calibrated",
+            "transverse",
+            "margin",
+            "no-join",
+            "guided",
+            "measured",
+            "assumed",
+        ),
         default="standard",
     )
     args = parser.parse_args()
@@ -207,11 +289,21 @@ if __name__ == "__main__":
         "taller": {"furniture_error": 0.08},
         "shorter": {"furniture_error": -0.08},
         "twelve": {"frames": 12},
+        "backrests": {"backrests": True},
+        "combined": {
+            "backrests": True,
+            "noise": 0.015,
+            "height": 1.55,
+            "offset": 0.4,
+            "radius": 0.28,
+            "furniture_error": 0.06,
+        },
     }
     result = {
         name: hall_trial(args.fov, method=args.method, **({"pitch": -10} | case))
         for name, case in scenarios.items()
     }
+    result["seminar"] = hall_trial(args.fov, method=args.method, **seminar_case())
     if args.with_seams:
         result["seams"] = {step: seams(args.fov, step) for step in (45, 50)}
     print(json.dumps(result, indent=2))

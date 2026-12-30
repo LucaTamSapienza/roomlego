@@ -15,7 +15,6 @@ from uuid import uuid4
 import cv2
 import httpx
 import numpy as np
-
 from matching import offsets, quality
 
 LIMIT = 20 * 1024 * 1024
@@ -106,6 +105,8 @@ def fingerprint(meta, raw):
         for frame in meta["frames"]
     ]
     capture = [frames, meta.get("capture_fov_deg"), meta.get("declared_dimensions_m")]
+    if meta.get("calibration") is not None:
+        capture.append(meta["calibration"])
     digest = hashlib.sha256(json.dumps(capture, sort_keys=True).encode())
     for _, (_, data, _) in raw:
         digest.update(hashlib.sha256(data).digest())

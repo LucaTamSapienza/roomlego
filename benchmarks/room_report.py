@@ -1,57 +1,76 @@
 """Write a standalone, offline comparison of the synthetic lecture hall."""
 
-from room_trials import classroom, hall_trial
+from room_trials import classroom, hall_trial, seminar_case
 
 CASES = [
     (
         "Lente a 1,45 m",
         {},
-        "La lente è nel punto previsto. Il sistema conosce la direzione dei banchi solo nelle due prove sperimentali.",
+        "La lente è nel punto previsto. Il sistema conosce la direzione dei banchi nelle due modalità Aula.",
     ),
     (
         "Lente a 1,30 m",
         {"height": 1.3},
-        "Un errore di 15 cm cambia la scala. L’ultimo metodo riceve l’altezza effettiva della lente.",
+        "Un errore di 15 cm cambia la scala. Entrambe le modalità Aula ricevono l’altezza effettiva della lente.",
     ),
     (
         "Fuori centro",
         {"offset": 0.4},
-        "Il punto di scatto è spostato di 40 cm a destra. Solo l’ultimo metodo conosce questo scarto.",
+        "Il punto di scatto è spostato di 40 cm a destra. Entrambe le modalità Aula conoscono questo scarto.",
     ),
     (
         "Braccio a 30 cm",
         {"radius": 0.3},
-        "La lente si muove su un cerchio di raggio 30 cm. L’ultimo metodo conosce il raggio.",
+        "La lente si muove su un cerchio di raggio 30 cm. Il raggio è dichiarato nelle due modalità Aula.",
     ),
     (
         "Mobili più alti",
         {"furniture_error": 0.08},
-        "Tutti i mobili sono 8 cm più alti. Anche con la lente calibrata, le altezze di catalogo introducono un errore.",
+        "Tutti i mobili sono 8 cm più alti. La terza colonna usa le misure di un banco e di una sedia campione.",
     ),
     (
         "Riquadri imprecisi",
         {"noise": 0.02},
         "Ogni lato del riquadro varia fino al 2% del lato corrispondente della foto. È una sola simulazione con seme fisso.",
     ),
+    (
+        "Schienali e rumore",
+        {
+            "backrests": True,
+            "noise": 0.015,
+            "height": 1.55,
+            "offset": 0.4,
+            "radius": 0.28,
+            "furniture_error": 0.06,
+        },
+        "Schienali, mobili più alti di 6 cm, lente decentrata a 1,55 m e bordi incerti. I tipi sono ancora noti.",
+    ),
+    (
+        "Aula con posti vuoti",
+        seminar_case(),
+        "Seconda aula con 13 banchi e 12 sedie, corridoi asimmetrici, altezza degli arredi variabile e riquadri imprecisi.",
+    ),
 ]
 METHODS = [
-    ("standard", "App 0.10", "Base sul pavimento e ripiego a parete"),
-    ("top", "Bordo superiore", "Lente stimata a 1,45 m, al centro"),
-    ("calibrated", "Bordo + misure", "Posizione e altezza reali della lente"),
+    ("standard", "Standard", "Senza calibrazione, come nella 0.10"),
+    ("guided", "Aula", "Posizione e altezza della lente, misure da catalogo"),
+    ("measured", "Aula con campioni", "Lente, banco e sedia misurati"),
 ]
 
 
-def chart(result, items):
+def chart(result, scene):
+    (w, d), items = scene
+    width, height = round(50 * w), round(50 * d)
     svg = [
-        '<svg viewBox="-12 -12 474 424" role="img" aria-label="Centri proposti sulla pianta di riferimento">'
+        f'<svg viewBox="-12 -12 {width + 24} {height + 24}" role="img" aria-label="Centri proposti sulla pianta di riferimento">'
     ]
     svg.append(
-        '<rect width="450" height="400" fill="#faf9f5" stroke="#64736f" stroke-width="2"/>'
+        f'<rect width="{width}" height="{height}" fill="#faf9f5" stroke="#64736f" stroke-width="2"/>'
     )
-    for x in range(50, 450, 50):
-        svg.append(f'<path d="M{x} 0v400" stroke="#e9e9e1"/>')
-    for y in range(50, 400, 50):
-        svg.append(f'<path d="M0 {y}h450" stroke="#e9e9e1"/>')
+    for x in range(50, width, 50):
+        svg.append(f'<path d="M{x} 0v{height}" stroke="#e9e9e1"/>')
+    for y in range(50, height, 50):
+        svg.append(f'<path d="M0 {y}h{width}" stroke="#e9e9e1"/>')
     for obj in items:
         x, y, w, d = (50 * obj[k] for k in ("x_m", "y_m", "w_m", "d_m"))
         svg.append(
@@ -69,9 +88,10 @@ def chart(result, items):
 
 
 def render():
-    _, items = classroom()
+    default = classroom()
     controls, panels, styles = [], [], []
     for i, (name, options, note) in enumerate(CASES):
+        options = {"scene": default, "pitch": -10} | options
         checked = "checked" if i == 0 else ""
         controls.append(
             f'<input type="radio" name="case" id="c{i}" {checked}><label for="c{i}">{name}</label>'
@@ -79,10 +99,10 @@ def render():
         styles.append(f"#c{i}:checked~#p{i}{{display:block}}")
         cards = []
         for method, title, subtitle in METHODS:
-            result = hall_trial(54, -10, method=method, include_centers=True, **options)
+            result = hall_trial(54, method=method, include_centers=True, **options)
             cards.append(f"""<article><h2>{title}</h2><small>{subtitle}</small>
-            <div class="score">{result["matched_30cm"]}<span> / 50 entro 30 cm</span></div>
-            {chart(result, items)}
+            <div class="score">{result["matched_30cm"]}<span> / {result["objects"]} entro 30 cm</span></div>
+            {chart(result, options["scene"])}
             <footer>{result["proposals"]} proposte · {result["matched_60cm"]} entro 60 cm</footer></article>""")
         panels.append(
             f'<section id="p{i}"><p>{note}</p><div class="cards">{"".join(cards)}</div></section>'
@@ -103,15 +123,15 @@ aside{margin-top:16px}b{color:#006962}strong{color:#bb4111}
 @media(max-width:850px){.cards{grid-template-columns:1fr}article{padding:18px}}
 """
         + "".join(styles)
-        + """</style><main><header>ROOMLEGO · ESPERIMENTO 0.10</header>
+        + """</style><main><header>ROOMLEGO · GEOMETRIA 0.11</header>
 <h1>Come cambia la pianta di un’aula</h1>
-<p>Simulazione con otto foto, 24 banchi, 24 sedie, cattedra e poltrona. Ogni prova cambia un solo parametro.</p>
+<p>Due aule simulate con otto viste ciascuna. La prima ha 24 banchi, 24 sedie, cattedra e poltrona. Le ultime due colonne includono la calibrazione.</p>
 """
         + "".join(controls + panels)
         + """
 <aside>Gli ingombri grigi sono il riferimento. I simboli segnano i centri stimati di <b>■ banchi e cattedra</b> e <strong>● sedie e poltrona</strong>.
-Ogni quadretto della griglia misura 1 m per lato. Ogni riferimento conta al massimo una volta e solo a parità di tipo.</aside>
-<aside>La simulazione usa solidi rettangolari con tipi già noti e senza mascheramento reciproco. La seconda e la terza colonna usano un prototipo offline.
+Le linee della griglia sono distanti 1 m. Ogni riferimento conta al massimo una volta e solo a parità di tipo.</aside>
+<aside>I tre metodi usano il codice di Vision 0.11. La simulazione proietta i volumi con tipi già noti e senza mascheramento reciproco.
 Il punteggio valuta la posizione dei centri. Non verifica orientamento, riconoscimento su foto reali o qualità del 3D.</aside></main></html>"""
     )
 

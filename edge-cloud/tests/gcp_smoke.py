@@ -1,12 +1,14 @@
 """Opt-in integration check for the deployed RoomLego services. Run from vision."""
 
 import base64
+import csv
 import json
 import logging
 import os
 import re
 import secrets
 import sys
+import time
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -82,10 +84,66 @@ def create_user(cleanup, client, firebase, key):
     return user.uid, {"Authorization": f"Bearer {login['idToken']}"}
 
 
+def paired_inference(edge, vision, auth, building, output):
+    """Measure model time, not network latency: the Edge is an ASGI test client."""
+    from test_compose import capture
+
+    endpoints = [("edge", edge, ""), ("cloud", vision, os.environ["VISION_URL"])]
+    with Path(output).open("x", encoding="utf-8") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(
+            [
+                "pair",
+                "order",
+                "mode",
+                "http",
+                "first",
+                "body_bytes",
+                "inference_ms",
+                "fusion_ms",
+                "client_ms",
+            ]
+        )
+        for i in range(6):
+            for j, (mode, client, url) in enumerate(endpoints):
+                start = time.perf_counter()
+                response = capture(
+                    client,
+                    url,
+                    auth,
+                    f"sample{i}",
+                    benchmark=True,
+                    building_id=building,
+                )
+                total = round((time.perf_counter() - start) * 1000, 3)
+                ok = response.status_code == 200
+                payload = response.json() if ok else {}
+                metrics = payload.get("telemetry", {})
+                writer.writerow(
+                    [
+                        i,
+                        j,
+                        mode,
+                        response.status_code,
+                        int(response.headers.get("X-RoomLego-First-Inference", "-1")),
+                        int(response.request.headers["content-length"]),
+                        metrics.get("server_inference_ms"),
+                        metrics.get("server_fusion_ms"),
+                        total,
+                    ]
+                )
+                handle.flush()
+                assert ok and payload["processed_on"] == mode
+                assert (
+                    metrics["cloud_json_bytes"] == 0
+                    and response.headers["X-RoomLego-Backend"] == "yolo"
+                )
+            endpoints.reverse()
+
+
 def exercise(cleanup, client, edge, cloud, key, project):
     import httpx
     from firebase_admin import firestore
-
     from test_compose import capture, confirm_and_assemble, wait_for_rooms
 
     firebase = cloud.firebase
@@ -131,6 +189,8 @@ def exercise(cleanup, client, edge, cloud, key, project):
             .raise_for_status()
             .json()
         )
+        if output := os.getenv("ROOMLEGO_GCP_METRICS"):
+            paired_inference(edge, vision, first_auth, building_id, output)
         if os.getenv("ROOMLEGO_GCP_LIMIT") == "1":
             from multipart_limit import check_limit
 
@@ -147,7 +207,7 @@ def exercise(cleanup, client, edge, cloud, key, project):
         capture(edge, "", outsider, "forbidden", building_id=building_id).status_code
         == 403
     )
-    first = capture(edge, "", first_auth, "studio", building_id=building_id)
+    first = capture(edge, "", first_auth, "studio", building_id=building_id, count=16)
     assert first.raise_for_status().json()["sync_status"] == "SYNCED"
 
     cloud.authorize(second_uid, second_auth["Authorization"].split()[1], building_id)

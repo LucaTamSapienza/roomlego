@@ -74,13 +74,15 @@ def headers(user):
     return {"Authorization": f"Bearer demo-{user}"}
 
 
-def capture(client, vision, user, request_id, *, benchmark=False, building_id=BUILDING):
+def capture(
+    client, vision, user, request_id, *, benchmark=False, building_id=BUILDING, count=8
+):
     from PIL import Image, ImageDraw
 
     frames, files = [], []
-    for index in range(8):
+    for index in range(count):
         image = Image.new("RGB", (320, 240), "white")
-        if index == 1:
+        if index == count // 8:
             # At 45 degrees this synthetic rectangle crosses the corner.
             ImageDraw.Draw(image).rectangle((60, 35, 260, 205), fill="black")
         jpeg = io.BytesIO()
@@ -91,7 +93,7 @@ def capture(client, vision, user, request_id, *, benchmark=False, building_id=BU
             {
                 "filename": name,
                 "index": index,
-                "azimuth_deg": index * 45,
+                "azimuth_deg": index * 360 / count,
                 "pitch_deg": 0,
             }
         )

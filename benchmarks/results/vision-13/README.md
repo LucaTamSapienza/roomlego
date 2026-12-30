@@ -25,3 +25,26 @@ Per rigenerare il CSV dal repository usare un ambiente Vision con SciPy, ad esem
 export PYTHONPATH="$PWD/edge-cloud/vision:$PWD/benchmarks"
 edge-cloud/vision/.venv-quality/bin/python benchmarks/multiview/rows.py --repeats 30 > /tmp/rows.csv
 ```
+
+## Mac e Google Cloud
+
+Il test GCP del 30 dicembre ha usato il progetto per studenti a Milano, con le revisioni Cloud Run `roomlego-api-00001-4zp` e `roomlego-vision-00008-jlh`. Dopo una chiamata di preparazione su Vision abbiamo alternato l'ordine di due destinazioni per sei coppie. I due percorsi eseguono il profilo base YOLO-World v2 L sugli stessi otto JPEG sintetici da 320 × 240, con una forma scura su sfondo bianco. Corpi multipart da 18.151 byte. Le [12 misure](cloud-run.csv) includono la prima inferenza sull'Edge.
+
+| Percorso | HTTP 200 | Mediana dell'inferenza sul server |
+|---|---:|---:|
+| Edge sul Mac, client ASGI nel processo | 6/6 | 3.141 ms |
+| Vision su Cloud Run, HTTPS dal Mac | 6/6 | 16.289 ms |
+
+La colonna `client_ms` registra due trasporti diversi. Per il confronto consideriamo la sola inferenza. Il Mac faceva anche altro lavoro. Le latenze del telefono su due reti, i byte WAN effettivi e l'accuratezza su vere planimetrie sono oggetto di prove distinte. La rete di casa e i dati sintetici limitano la generalizzabilità.
+
+Il [primo tentativo](incomplete.csv) si è interrotto per `RequestNotRead` nel programma di misura, dopo il primo risultato Edge. Il client HTTP invia il multipart in streaming. Ora la misura legge Content-Length. La seconda sessione riparte dalla prima coppia. La prima riga del tentativo interrotto resta esclusa dalle mediane.
+
+Il controllo di integrazione ha inoltre creato utenti ed edificio temporanei, verificato l'assenza di stanze dopo il benchmark, inviato una stanza sintetica da 16 viste all'Edge e una da otto con indisponibilità simulata dell'API. Il retry, la conferma di due stanze, la composizione di un layout v1 da 24 m² e la pulizia sono riusciti. Il servizio Cloud riceve JSON nel percorso ordinario. La simulazione di guasto riguarda il client nel processo di test.
+
+Per replicare, seguire la [procedura di integrazione](../../../infra/terraform/README.md#prova-di-integrazione-gcp) con `ROOMLEGO_BENCHMARK=1`, `OMP_NUM_THREADS=3` e `ROOMLEGO_GCP_METRICS` che indica un nuovo file CSV. Il test richiede un account autorizzato nel progetto GCP e traffico verso i servizi reali.
+
+## Huawei ANE-LX1
+
+Compilata la 0.13 debug, build 14, ed eseguito l'aggiornamento in-place via ADB Wi-Fi dalla 0.12 build 13. Identificativo di pacchetto e versione letti di nuovo sul telefono. Due controlli HTTPS dal dispositivo hanno ottenuto HTTP 200 su Edge, API e Vision. L'Edge dichiara un limite di 16 frame. Nella prima prova il runtime Android ha lasciato una cartella di file ottimizzati sul dispositivo. Rimossa e corretta la pulizia nel secondo tentativo.
+
+Per ripetere da macOS con JDK 21, SDK 35 e ADB già autorizzato, usare [la sonda](../../device/run.sh) con seriale, IP privato del Mac, certificato Wi-Fi pubblico, origine API e origine Vision. Il comando esegue un piccolo client HTTPS nella shell Android e cancella i propri file. Verifica gli endpoint, senza login né accesso ai dati dell'app. Resta necessario provare una ripresa fisica sul Huawei.

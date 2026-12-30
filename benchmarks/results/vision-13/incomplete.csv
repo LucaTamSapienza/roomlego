@@ -1,0 +1,2 @@
+pair,order,mode,http,first,body_bytes,inference_ms,fusion_ms,client_ms
+0,0,edge,200,1,18151,3171.732,0.076,3503.37

@@ -5,6 +5,8 @@ from statistics import median
 
 import cv2
 
+from positioning import Lens, from_top, lens_position
+
 MIN_SPAN_M = 0.05
 FOOTPRINT_IOU_LIMIT = 0.75
 CAMERA_HEIGHT_M = 1.45
@@ -51,8 +53,17 @@ def opencv(image):
     return found
 
 
-def intersect(theta, width, depth):
+def intersect(theta, width, depth, lens=None):
     dx, dy = sin(theta), -cos(theta)
+    if lens is not None:
+        x, y, _ = lens
+        horizontal = width - x if dx > 0 else x
+        vertical = depth - y if dy > 0 else y
+        if abs(dx) * vertical <= abs(dy) * horizontal:
+            hit = x + dx * vertical / abs(dy)
+            return (0, hit) if dy < 0 else (2, width - hit)
+        hit = y + dy * horizontal / abs(dx)
+        return (1, hit) if dx > 0 else (3, depth - hit)
     if abs(dx) * depth <= abs(dy) * width:
         x = width / 2 + dx * depth / (2 * abs(dy))
         return (0, x) if dy < 0 else (2, width - x)
@@ -90,10 +101,10 @@ def _rays(box, ray):
     return azimuth, sides, levels
 
 
-def _project(azimuth, sides, width, depth):
-    wall, _ = intersect(azimuth, width, depth)
+def _project(azimuth, sides, width, depth, lens=None):
+    wall, _ = intersect(azimuth, width, depth, lens)
     length = width if wall % 2 == 0 else depth
-    left, right = (intersect(azimuth + side, width, depth) for side in sides)
+    left, right = (intersect(azimuth + side, width, depth, lens) for side in sides)
     start = left[1] if left[0] == wall else 0
     end = right[1] if right[0] == wall else length
     corner = left[0] != wall or right[0] != wall
@@ -262,35 +273,39 @@ class _View:
     placement: str
     cut: int
     front: float | None
+    lens: Lens
+    height_m: float | None = None
 
 
-def _placement(label, wall, offset, span, sides, levels, base, plane, w, d):
+def _placement(label, wall, offset, span, sides, levels, base, plane, w, d, lens=None):
     """Estimate a front edge on the floor or on a conventional work surface."""
     depth, height = SIZES[label]
     length, across = (w, d) if wall % 2 == 0 else (d, w)
+    lens = lens or Lens(w / 2, d / 2, CAMERA_HEIGHT_M)
+    along, clearance = lens.wall_axes(wall, w, d)
     depth = min(depth, across)
     low, high = WIDTHS.get(label, (depth * 0.6, depth * 1.8))
     angle, elevation = base
     distance = None
     reason = "above_horizon" if plane is not None else "no_support"
     if plane is not None and elevation < 0:
-        radius = (CAMERA_HEIGHT_M - plane) / -tan(elevation)
+        radius = (lens.height - plane) / -tan(elevation)
         normal = radius * cos(angle - wall * pi / 2)
         lateral = radius * sin(angle - wall * pi / 2)
         apparent_height = radius * (tan(levels[1]) - tan(elevation))
         if not 0.55 <= radius <= 8:
             reason = "out_of_range"
-        elif abs(lateral) > length / 2 or not 0 < normal <= across / 2 + 0.1:
+        elif not 0 <= along + lateral <= length or not 0 < normal <= clearance + 0.1:
             reason = "outside_room"
         elif not 0.55 * height <= apparent_height <= 1.75 * height:
             reason = "implausible_height"
         else:
             reason = "floor" if plane == 0 else "support"
             distance = radius
-            offset = length / 2 + lateral
+            offset = along + lateral
             span = radius * (sin(sides[1]) - sin(sides[0]))
             # The lowest visible edge is normally the near side of the object.
-            inset = across / 2 - normal - depth
+            inset = clearance - normal - depth
             inset = max(0, min(across - depth, inset))
     if distance is None:
         # A clipped base, a near-horizontal ray or an implausible scale
@@ -365,7 +380,7 @@ def _row_position(view, visible, w, d):
     if not references:
         return None
     drop = median(-v.distance * tan(v.levels[1]) for v in references)
-    if abs(CAMERA_HEIGHT_M - drop - SIZES[view.label][1]) > 0.18:
+    if abs(view.lens.height - drop - SIZES[view.label][1]) > 0.18:
         return None
     radius = drop / -tan(top)
     span = radius * (sin(view.sides[1]) - sin(view.sides[0]))
@@ -375,7 +390,7 @@ def _row_position(view, visible, w, d):
     if not (
         0.70 * ref_span <= span <= 1.30 * ref_span
         and radius >= min(v.distance for v in references) + SIZES[view.label][0]
-        and radius * -tan(view.levels[0]) <= CAMERA_HEIGHT_M + 0.15
+        and radius * -tan(view.levels[0]) <= view.lens.height + 0.15
     ):
         return None
     footprint, distance, _ = _placement(
@@ -385,14 +400,75 @@ def _row_position(view, visible, w, d):
         view.span,
         view.sides,
         view.levels,
-        (view.azimuth, atan2(-CAMERA_HEIGHT_M, radius)),
+        (view.azimuth, atan2(-view.lens.height, radius)),
         0,
         w,
         d,
+        view.lens,
     )
     if distance is not None:
         return replace(view, footprint=footprint, distance=distance, placement="row")
     return None
+
+
+# Only an explicitly declared classroom establishes a common desk axis.
+# W3 places the back of each seat towards the rear, facing the first shot.
+ROW_WIDTHS = {
+    "student_desk": 0.75,
+    "chair": 0.5,
+    "teacher_desk": 1.6,
+    "office_chair": 0.6,
+}
+
+
+def _classroom_estimate(view, box, shape, frame, fov, calibration, w, d, blocked):
+    label = view.label
+    if label not in ROW_WIDTHS and not (label == "desk" and calibration.desk):
+        return view
+    if abs(frame.roll_deg) > 10 or abs(frame.pitch_deg) > 35:
+        return view
+    if box[2] - box[0] < 0.025 * shape[1] or box[3] - box[1] < 0.025 * shape[0]:
+        return view
+    sample = None
+    if label in ("student_desk", "desk"):
+        sample = calibration.desk
+    elif label == "chair":
+        sample = calibration.chair
+    if sample:
+        size = (sample.width_m, sample.depth_m, sample.height_m)
+    else:
+        size = (ROW_WIDTHS[label], *SIZES[label])
+    width, depth, height = size
+    if view.lens.height - height < 0.15:
+        return view
+    center = from_top(
+        box,
+        shape,
+        frame,
+        fov,
+        size,
+        view.lens,
+        check=True,
+        occluded=blocked,
+        rear_backrest=label == "chair",
+    )
+    if center is None:
+        return view
+    x, y = map(float, center)
+    if not (width / 2 <= x <= w - width / 2 and depth / 2 <= y <= d - depth / 2):
+        return view
+    wall = 0 if label in ("teacher_desk", "office_chair") else 2
+    return replace(
+        view,
+        footprint=(x, y, width, depth),
+        height_m=height,
+        span=width,
+        offset=x if wall == 0 else w - x,
+        wall=wall,
+        front=None,
+        distance=hypot(x - view.lens.x, y - view.lens.y),
+        placement="top",
+    )
 
 
 def _near_edge(box, width, height, margin):
@@ -402,9 +478,14 @@ def _near_edge(box, width, height, margin):
     )
 
 
-def _views(observations, fov, w, d, *, margin=0.0):
+def _views(observations, fov, w, d, *, margin=0.0, calibration=None):
     for index, (frame, shape, detections) in enumerate(observations):
         height, width = shape[:2]
+        lens = (
+            lens_position(calibration, frame)
+            if calibration
+            else Lens(w / 2, d / 2, CAMERA_HEIGHT_M)
+        )
         ray = _camera(frame, shape, fov)
         detections = [
             det
@@ -423,7 +504,7 @@ def _views(observations, fov, w, d, *, margin=0.0):
             if box[0] >= box[2] or box[1] >= box[3]:
                 continue
             azimuth, sides, levels = _rays(box, ray)
-            wall, offset, span, corner = _project(azimuth, sides, w, d)
+            wall, offset, span, corner = _project(azimuth, sides, w, d, lens)
             if levels[0] >= levels[1] or sides[0] >= sides[1]:
                 continue
             placement = "opening"
@@ -465,7 +546,17 @@ def _views(observations, fov, w, d, *, margin=0.0):
                     placement = None
                 base = ray((box[0] + box[2]) / 2, box[3])
                 footprint, distance, reason = _placement(
-                    det.label, wall, offset, span, sides, levels, base, plane, w, d
+                    det.label,
+                    wall,
+                    offset,
+                    span,
+                    sides,
+                    levels,
+                    base,
+                    plane,
+                    w,
+                    d,
+                    lens,
                 )
                 placement = placement or reason
             elif span < MIN_SPAN_M:
@@ -480,9 +571,10 @@ def _views(observations, fov, w, d, *, margin=0.0):
                 and not blocked
                 and abs(frame.roll_deg) <= 8
             ):
-                front = _front_distance(ray, box, wall)
+                front = _front_distance(ray, box, wall, lens.height)
             if (
                 placement == "bottom_cut"
+                and calibration is None
                 and det.normal_hint is not None
                 and not blocked
             ):
@@ -525,12 +617,25 @@ def _views(observations, fov, w, d, *, margin=0.0):
                     placement,
                     cut,
                     front,
+                    lens,
                 )
             )
+            if calibration and calibration.classroom and footprint is not None:
+                observed[-1] = _classroom_estimate(
+                    observed[-1], box, shape, frame, fov, calibration, w, d, blocked
+                )
         if hidden:
-            visible = [v for v in observed if not v.partial and v.distance is not None]
+            # Top fits measure the center. The row estimator expects a near foot.
+            visible = [
+                v
+                for v in observed
+                if not v.partial and v.distance is not None and v.placement != "top"
+            ]
             for i in hidden:
-                observed[i] = _row_position(observed[i], visible, w, d) or observed[i]
+                if observed[i].placement != "top":
+                    observed[i] = (
+                        _row_position(observed[i], visible, w, d) or observed[i]
+                    )
         yield from observed
 
 
@@ -559,7 +664,7 @@ WIDE_ITEMS = {
 }
 
 
-def _front_distance(ray, box, wall):
+def _front_distance(ray, box, wall, height):
     """Distance to a wall-parallel front face, from the lowest visible foot."""
     x1, _, x2, y2 = box
     estimates = []
@@ -567,9 +672,7 @@ def _front_distance(ray, box, wall):
         bearing, elevation = ray(x, y2)
         if elevation >= 0:
             return None
-        estimates.append(
-            CAMERA_HEIGHT_M * cos(bearing - wall * pi / 2) / -tan(elevation)
-        )
+        estimates.append(height * cos(bearing - wall * pi / 2) / -tan(elevation))
     # The lower edge touches one of the feet. At the opposite end the
     # rectangle can extend below the floor, making the distance too small.
     return max(estimates)
@@ -585,7 +688,7 @@ def _shared_front(left, right, w, d):
     ):
         return None
     wall = left.wall
-    length, across = (w, d) if wall % 2 == 0 else (d, w)
+    length = w if wall % 2 == 0 else d
     a = remainder(left.azimuth - wall * pi / 2, 2 * pi)
     b = remainder(right.azimuth - wall * pi / 2, 2 * pi)
     start, seam_end = (a + x for x in left.sides)
@@ -596,27 +699,33 @@ def _shared_front(left, right, w, d):
         radians(3), 0.2 * min(_extent(left.sides), _extent(right.sides))
     ):
         return None
+    along_a, clearance_a = left.lens.wall_axes(wall, w, d)
+    along_b, clearance_b = right.lens.wall_axes(wall, w, d)
+    # The lens can move between shots when held in front of the body.
+    # Compare both fronts relative to the same wall, not to the moving lens.
+    gap_a = clearance_a - left.front
+    gap_b = clearance_b - right.front
     normal = (left.front + right.front) / 2
-    if abs(left.front - right.front) > min(0.25, 0.12 * normal):
+    if abs(gap_a - gap_b) > min(0.25, 0.12 * normal):
         return None
     if _overlap(left.levels, right.levels) < 0.7 * max(
         _extent(left.levels), _extent(right.levels)
     ):
         return None
     depth, height = SIZES[left.label]
-    if not 0.55 <= normal <= min(8, across / 2 - depth + 0.1):
+    if not 0.55 <= normal <= 8 or (gap_a + gap_b) / 2 < depth - 0.1:
         return None
     for v, theta in ((left, a), (right, b)):
-        apparent = CAMERA_HEIGHT_M + normal * tan(v.levels[1]) / cos(theta)
+        apparent = v.lens.height + v.front * tan(v.levels[1]) / cos(theta)
         if not 0.55 * height <= apparent <= 1.75 * height:
             return None
-    edges = [length / 2 + normal * tan(t) for t in (start, end)]
+    edges = [along_a + left.front * tan(start), along_b + right.front * tan(end)]
     offset = sum(edges) / 2
     span = edges[1] - edges[0]
     low, high = WIDTHS[left.label]
     if edges[0] < 0 or edges[1] > length or not low <= span <= high:
         return None
-    inset = max(0, across / 2 - normal - depth)
+    inset = max(0, (gap_a + gap_b) / 2 - depth)
     x, y, dx, dy = _footprint(wall, offset, span, depth, w, d)
     footprint = (
         x + (0, -inset, 0, inset)[wall],
@@ -624,13 +733,13 @@ def _shared_front(left, right, w, d):
         dx,
         dy,
     )
-    center = atan2(offset - length / 2, normal)
+    center = atan2(offset - along_a, left.front)
     return replace(
         left,
         azimuth=wall * pi / 2 + center,
         sides=[start - center, end - center],
         confidence=max(left.confidence, right.confidence),
-        distance=hypot(normal, offset - length / 2),
+        distance=hypot(left.front, offset - along_a),
         offset=offset,
         span=span,
         footprint=footprint,
@@ -718,7 +827,7 @@ def _silhouettes(views, w, d):
             continue
         azimuth = start + width / 2
         sides = [-width / 2, width / 2]
-        wall, offset, span, corner = _project(azimuth, sides, w, d)
+        wall, offset, span, corner = _project(azimuth, sides, w, d, first.lens)
         fp, _, _ = _placement(
             first.label,
             wall,
@@ -788,7 +897,15 @@ def _similarity(a, b):
         a.label in family and b.label in family for family in ALTERNATIVES
     ):
         return None
-    if a.wall != b.wall and not (a.corner or b.corner):
+    if a.placement == b.placement == "top" and not alternative:
+        if a.frame == b.frame:
+            return None
+        gap = hypot(a.footprint[0] - b.footprint[0], a.footprint[1] - b.footprint[1])
+        limit = min(0.25, 0.55 * min(a.footprint[2:]))
+        return (2, 1 - gap / limit) if gap < limit else None
+    if a.wall != b.wall and not (
+        a.corner or b.corner or "top" in (a.placement, b.placement)
+    ):
         return None
     shift = remainder(b.azimuth - a.azimuth, 2 * pi)
     horizontal = _overlap(a.sides, b.sides, shift)
@@ -813,7 +930,7 @@ def _similarity(a, b):
             fragment, whole = (a, b) if a.clipped else (b, a)
             if (
                 whole.distance is not None
-                and not whole.partial
+                and (not whole.partial or whole.placement == "top")
                 and horizontal >= 0.80 * _extent(fragment.sides)
                 and vertical >= 0.80 * max(heights)
                 and abs(fragment.levels[0] - whole.levels[0]) <= 0.15 * min(heights)
@@ -1036,13 +1153,21 @@ def fuse(meta, observations, *, join_fragments=True, margin=0.0):
         "walls": walls,
     }
     observations_by_view = list(
-        _views(observations, meta.capture_fov_deg, w, d, margin=margin)
+        _views(
+            observations,
+            meta.capture_fov_deg,
+            w,
+            d,
+            margin=margin,
+            calibration=getattr(meta, "calibration", None),
+        )
     )
     views = sorted(
         _join_fragments(observations_by_view, w, d)
         if join_fragments
         else observations_by_view,
         key=lambda v: (
+            v.placement != "top",
             v.partial,
             -v.confidence,
             v.label,
@@ -1079,7 +1204,11 @@ def fuse(meta, observations, *, join_fragments=True, margin=0.0):
         else:
             usable = [v for v in usable if v.label == label]
             measured = [v for v in usable if v.distance is not None]
-            estimates = measured or usable
+            estimates = (
+                [v for v in group if v.placement == "top" and v.label == label]
+                or measured
+                or usable
+            )
             x, y, dx, dy = (
                 median(axis) for axis in zip(*(v.footprint for v in estimates))
             )
@@ -1090,7 +1219,7 @@ def fuse(meta, observations, *, join_fragments=True, margin=0.0):
                 y_m=round(y, 4),
                 w_m=round(span, 4) or span,
                 d_m=round(depth, 4) or depth,
-                h_m=SIZES[label][1],
+                h_m=anchor.height_m or SIZES[label][1],
             )
             proposals.append((item, (item["x_m"], item["y_m"], dx, dy)))
             sources.append(group)

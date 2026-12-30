@@ -12,7 +12,7 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from python_multipart.exceptions import FormParserError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -40,6 +40,27 @@ class Dimensions(BaseModel):
     depth: Dimension
 
 
+SampleDimension = Annotated[float, Field(ge=0.2, le=2.5)]
+
+
+class Sample(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    width_m: SampleDimension
+    depth_m: SampleDimension
+    height_m: SampleDimension
+
+
+class Calibration(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    camera_height_m: float = Field(ge=0.8, le=2.2)
+    x_m: Dimension
+    y_m: Dimension
+    radius_m: float = Field(default=0, ge=0, le=0.8)
+    classroom: bool = False
+    desk: Sample | None = None
+    chair: Sample | None = None
+
+
 class Metadata(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     request_id: Identifier
@@ -49,6 +70,23 @@ class Metadata(BaseModel):
     declared_dimensions_m: Dimensions
     capture_fov_deg: float = Field(gt=0, lt=180, strict=True)
     frames: list[Frame] = Field(min_length=6, max_length=8)
+    calibration: Calibration | None = None
+
+    @model_validator(mode="after")
+    def check_calibration(self):
+        c = self.calibration
+        if c is not None:
+            room = self.declared_dimensions_m
+            if (
+                min(c.x_m, c.y_m) <= c.radius_m
+                or c.x_m + c.radius_m >= room.width
+                or c.y_m + c.radius_m >= room.depth
+            ):
+                raise ValueError("The lens must stay inside the room")
+            for sample in (c.desk, c.chair):
+                if sample and (not c.classroom or sample.height_m >= c.camera_height_m):
+                    raise ValueError("Expected classroom furniture below the lens")
+        return self
 
 
 class MemoryForm(MultiPartParser):
@@ -137,7 +175,8 @@ def decode(data):
 
 
 def process(meta, files, size, uid, mode, detect):
-    digest = hashlib.sha256(meta.model_dump_json().encode())
+    # Preserve the digest of uncalibrated requests already in the 0.10 outbox.
+    digest = hashlib.sha256(meta.model_dump_json(exclude_none=True).encode())
     digest.update(uid.encode())
     observations = []
     decode_time = inference_time = 0

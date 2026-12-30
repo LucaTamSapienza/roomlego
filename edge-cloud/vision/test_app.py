@@ -325,3 +325,63 @@ def test_production_membership(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         cloud.authorize("outsider", "test", "bldg_casa_demo")
     assert exc.value.status_code == 403
+
+
+def test_calibration_in_request_only(demo, monkeypatch):
+    from app import Metadata
+
+    monkeypatch.setattr(Cloud, "put", lambda self, room, payload: True)
+    with TestClient(app) as client:
+        meta, files = burst()
+        old = Metadata.model_validate(meta)
+        # Reproduce the exact pre-calibration serialization of a queued burst.
+        assert old.model_dump_json(exclude={"calibration"}) == old.model_dump_json(
+            exclude_none=True
+        )
+        old_result = submit(client, meta, files)
+        assert old_result.status_code == 200
+        meta["calibration"] = {
+            "camera_height_m": 1.5,
+            "x_m": 1.25,
+            "y_m": 1.5,
+            "radius_m": 0.2,
+            "classroom": True,
+            "desk": {"width_m": 0.8, "depth_m": 0.47, "height_m": 0.74},
+        }
+        assert submit(client, meta, files).status_code == 409
+        meta["request_id"] = "calibrated"
+        updated = submit(client, meta, files)
+        assert updated.status_code == 200
+        assert set(old_result.json()) == set(updated.json())
+        assert "calibration" not in updated.text
+        assert (
+            submit(client, meta, files).json()["room_id"] == updated.json()["room_id"]
+        )
+        meta["calibration"]["radius_m"] = 0.3
+        assert submit(client, meta, files).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"camera_height_m": 0.2},
+        {"camera_height_m": float("inf")},
+        {"x_m": 0.2, "radius_m": 0.2},
+        {"y_m": 2.8, "radius_m": 0.2},
+        {"x_m": -0.1},
+        {"radius_m": 0.81},
+        {"camera_height_m": "1.45"},
+        {"classroom": 1},
+        {"other": True},
+        {"desk": {"width_m": 1, "depth_m": 0.5, "height_m": 0.75}},
+        {"classroom": True, "chair": {"width_m": 0.6, "depth_m": 0.5}},
+        {"classroom": True, "desk": {"width_m": 0.6, "depth_m": 0.5, "height_m": 1.5}},
+    ],
+)
+def test_bad_calibration_rejected_before_detection(demo, invalid):
+    meta, files = burst()
+    meta["calibration"] = {"camera_height_m": 1.5, "x_m": 2, "y_m": 1.5} | invalid
+    with TestClient(app) as client:
+        app.state.detect = Mock(side_effect=AssertionError)
+        assert submit(client, meta, files).status_code == 422
+        app.state.detect.assert_not_called()

@@ -6,13 +6,15 @@ RoomLego is a Type A project. Android captures eight JPEGs and relative poses, t
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.9.1 · 29 December 2026
+## RoomLego 0.10 · 30 December 2026
 
 Vision runs YOLO-World v2 Large with [40 furniture types](edge-cloud/vision/vocabulary.py). A second pass looks for openings. When the base is visible, the estimator intersects the camera ray with the floor assuming a level floor and a phone at 1.45 m. For partially obscured desks or seats, the estimator can use the top edges of nearby matching objects. Without a reliable reference, rows may still collapse onto one wall. [Public evaluation and limits](benchmarks/results/vision-09/README.md).
 
 Android supports free placement, rotation by type, duplication and an **Aula** catalog for lecture halls. Before an ordinary upload, **Conserva per le prove** saves a private copy for [offline comparisons](android/README.md#copie-private-per-le-prove). Existing plans keep their previous detections. In a running local demo, `python3 scripts/demo-classroom.py` adds a hand-built 24-seat example to Appartamento Demo.
 
-## Checks from 0.8 and 0.9.1
+The capture guide suggests how to tilt the phone for the available floor area. Vision corrects the roll sign and combines complementary views of wide items. In a simulated lecture hall with 50 cuboids and perfect labels, the ordinary method places just 3 centers within 30 cm at a pitch of −10°. An offline experiment uses known orientation and lens position. See the [reconstruction plan](docs/reconstruction-plan.md) and [reproducible classroom comparison](benchmarks/results/vision-10/README.md).
+
+## Checks from 0.8 through 0.10
 
 Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** makes the room read-only. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
 
@@ -22,7 +24,7 @@ Tap a wall to add an opening, or use **Elenco** to select a small or overlapping
 | Huawei ANE-LX1, Android 9 | A real capture with 0.7 reached the Mac over Wi-Fi. A retry after HTTP 503 left one v0 proposal in Firestore. No door was detected. A person must verify the dimensions and add the missing opening before publication. |
 | Connectivity | With the local API unavailable, the Edge queued a proposal. Android kept the edits across a restart. The worker synced once after reconnection. With Edge unavailable, Android retained all eight images. A separate GCP integration test simulated a failed Edge upload and verified retry, denied access for an outsider and a 409 for a stale layout. |
 | Cloud Run in Milan | API and YOLO Vision deployed with Terraform. Vision accepted a 20 MiB multipart request and rejected one extra byte with 413. The [0.8 synthetic session](benchmarks/results/android-cloud/README.md) returned 15/15 successes. |
-| Automated checks | 0.9.1 passed 75 JVM tests per Android variant, lint with 0 errors and 22 warnings per variant, 215 Vision tests with weights, one Docker integration test and 25 offline tests. |
+| Automated checks | 0.10 passed 81 JVM tests per Android variant, lint with 0 errors and 22 warnings per variant, 251 Vision tests with weights, one Docker integration test and 32 offline tests. |
 
 Field validation still needs measured rooms, both team members, notifications on physical devices, a real WAN outage with LAN available and the [90-trial protocol](benchmarks/README.md#controllo-del-protocollo). The synthetic measurements include device and server processing. HTTP body sizes alone cannot establish WAN traffic.
 

@@ -1,4 +1,4 @@
-# RoomLego · Android 0.9.1 (build 10)
+# RoomLego · Android 0.10 (build 11)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,7 +26,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.9 --to-version 0.9.1 --timeout 3600
+  --model ANE-LX1 --from-version 0.9.1 --to-version 0.10 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -441,6 +441,14 @@ gli indici e i JPEG locali. Torna nello stesso punto e confronta la prima foto
 con la diretta. Quando le inquadrature coincidono, tocca **Allinea e continua**.
 La posa attuale diventa lo zero della guida senza aggiungere uno scatto. Con
 due foto salvate, la guida riparte dalla foto 3/8 a 90°.
+
+Per le foto usa il formato ritratto, con il telefono vicino al corpo. Tieni la
+lente a circa 1,45 m da terra. Inquadra il centro della prima parete. Dal
+secondo scatto la guida consiglia di fermarti entro 3° dal bersaglio. Se il
+telefono pende di lato, raddrizzalo prima di regolare l’inclinazione verso
+il basso. La stima tiene conto della lente, del ritaglio e del lato più corto
+della stanza. Cerca di vedere sia i piedi dei mobili sia la parte superiore
+delle porte. Questi suggerimenti non bloccano lo scatto.
 
 Ogni acquisizione crea `files/bursts/<UUID>/` con `f0.jpg` … `f7.jpg` e
 `metadata.json`. Il manifest si aggiorna dopo ogni salvataggio. L’app normalizza

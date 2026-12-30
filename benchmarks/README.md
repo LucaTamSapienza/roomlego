@@ -1,5 +1,7 @@
 # Replay RoomLego
 
+[Geometria 0.10 e simulazione in aula](results/vision-10/README.md) confronta i centri dei mobili prima delle correzioni. Per generare il confronto interattivo con le dipendenze Vision attive, dalla radice eseguire `PYTHONPATH=edge-cloud/vision python benchmarks/room_report.py > /tmp/roomlego-aula.html`.
+
 [Android e Cloud Run](results/android-cloud/README.md) riporta le tre sessioni da 15 richieste su JPEG sintetici con il Mac come Edge e la Vision di Milano in HTTPS.
 
 [Prova locale con YOLO sui due panorami pubblici](results/local/README.md) con 30 richieste su loopback, dati originali e grafico riproducibile.
@@ -21,7 +23,7 @@ python3.11 benchmarks/report.py --html \
 python3.11 -m unittest discover -s benchmarks -v
 ```
 
-Per includere la prova simulata di replay eseguire la stessa suite con l’interprete dell’ambiente Vision, che include httpx, NumPy e OpenCV. Il test usa risposte simulate.
+La prova di replay usa risposte simulate. La sola libreria standard salta le prove che richiedono dipendenze aggiuntive. Per eseguire tutta la suite servono httpx, NumPy, OpenCV e SciPy, inclusi nell’ambiente [Vision con extra yolo](../edge-cloud/vision/README.md). Dalla radice usare `PYTHONPATH=edge-cloud/vision python -m unittest discover -s benchmarks -v` con quell’interprete.
 
 Senza `--html` l’output su stdout è Markdown. I grafici SVG e lo stile sono incorporati. Il report HTML usa numeri progressivi per burst e reti, ordinati per etichetta privata. I due formati omettono gli identificativi delle richieste, i percorsi e le impronte. Il Markdown conserva le etichette generiche wifi, hotspot, loopback e usb-locale. Le classi estranee al vocabolario Vision ricevono un numero. Tenere privati i CSV e le eventuali diagnostiche della CLI.
 

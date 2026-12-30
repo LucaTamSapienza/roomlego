@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il §3 descrive il contratto attuale. Android 0.9.1 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
+Il [piano di ricostruzione](reconstruction-plan.md) separa l’algoritmo ordinario dalle prove offline. Il §3 descrive il contratto attuale. Android 0.10 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 
@@ -37,7 +37,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
 - **Linguaggio e architettura**. Kotlin e Jetpack Compose. `RoomModel` è un AndroidViewModel che espone lo stato tramite StateFlow e coordina coroutine, Room, il client HTTP e Auth. La composizione gestisce il ciclo di vita dei listener Firestore.
 - **Acquisizione guidata (CameraX + MEMS + OpenCV)**:
   - Usa **rotazione relativa Android** (`TYPE_GAME_ROTATION_VECTOR` / `TYPE_ROTATION_VECTOR`) invece della sola bussola magnetica grezza, per ridurre le interferenze indoor del ferro/cemento armato.
-  - Mostra inclinazione e rollio. La guida suddivide il giro in otto scatti a 45°. Il campo visivo orizzontale è stimato dalla fotocamera e dal ritaglio, con fallback a 60°.
+  - Mostra inclinazione e rollio. Suggerisce una correzione oltre 5° di rollio e una direzione entro 3° dal bersaglio. La guida adatta il tratto di pavimento da inquadrare alla stanza e alla focale. La guida suddivide il giro in otto scatti a 45°. Il campo visivo orizzontale è stimato dalla fotocamera e dal ritaglio, con fallback a 60°.
   - **OpenCV** calcola la varianza del Laplaciano. L'utente rivede lo scatto dubbio e sceglie se tenerlo o ripeterlo. Dopo l'ottavo scatto può confrontare la prima immagine con la diretta e registrare lo scarto di chiusura. Dopo una ripresa lo scarto è relativo all'ultimo riallineamento.
 - **Editor 2D & Lego Builder (`2D graphics`)**:
   - L'editor mostra pareti quotate, porte, finestre e arredi. Consente selezione, trascinamento, correzioni numeriche, verifica dei doppioni e annullamento. L'utente salva localmente oppure conferma la pubblicazione di v1, che rende la stanza definitiva.

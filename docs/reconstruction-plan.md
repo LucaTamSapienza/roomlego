@@ -1,0 +1,28 @@
+# Piano di ricostruzione · 0.10
+
+L’obiettivo è ridurre le correzioni necessarie prima di pubblicare una stanza. Per l’aula contano il numero di posti, la distanza dalla parete, la direzione dei banchi e i corridoi. La vista 3D usa le stesse coordinate della pianta. Una posizione errata si vede in entrambe le viste.
+
+## Cosa cambia dopo la revisione
+
+La prima ipotesi era combinare foto contigue, profondità monoculare e controlli sugli ingombri. Il [confronto controllato](../benchmarks/results/vision-10/README.md) ha cambiato l’ordine delle priorità. Anche con i tipi corretti e tutte le scatole proiettate, la stima ordinaria in un’aula piena porta solo 3 centri su 50 entro 30 cm nello scenario di riferimento. Misurare il punto di scatto e recuperare le distanze dalle superfici visibili viene prima di aggiungere classi.
+
+| Scelta | Evidenza e decisione |
+|---|---|
+| Guida e rollio | In 0.10 il segno del rollio rispetta la matrice del sensore Android. La guida adatta l’inclinazione suggerita al ritaglio e alle dimensioni della stanza. L’indicazione di direzione accetta ±3°. Nessun nuovo blocco dello scatto. |
+| Mobili larghi | Unire due ritagli complementari univoci quando hanno una base coerente. Se mancano entrambe le basi, unire solo il contorno compatibile di due o tre viste. La posizione a parete resta da controllare. Banchi da studente e sedie sono esclusi. Il confronto con `join_fragments=False` isola il contributo di questo passo. |
+| Margine sui bordi | Sperimentare l’1,5% separatamente. Nell’aula di riferimento i centri entro 30 cm passano da 3 a 1. In produzione rimangono i 3 pixel per riconoscere un vero taglio. |
+| Distanza dal bordo alto | Il prototipo offline richiede altezza e posizione della lente, dimensioni indicative e asse dei mobili. Nell’aula sintetica è sensibile a pochi centimetri di errore sui mobili. Prima della prova reale resta separato dall’app. |
+| Depth Anything | I controlli di scala attuali non hanno fornito nuove distanze utili nei replay pubblici. Tenerlo offline. Prima di riconsiderarlo, confrontare sulle stesse osservazioni con la stima dal bordo alto e con la base visibile. |
+| Coerenza | Contare doppioni, mobili mancanti e conflitti, separando supporti, arredi sospesi e sedie sotto i tavoli. Una sovrapposizione da sola non giustifica cancellazioni. Nessuna griglia di posti generata. |
+
+## Prossime prove in ordine
+
+1. **Misurare l’acquisizione.** Seguire la [scheda di campo](field-demo.md). Scegliere una stanza piccola e un’aula con file. Segnare a terra il punto di rotazione e misurare altezza della lente, distanza dall’asse, posizione rispetto alle pareti e dimensioni di banco e sedia campione. Verificare il campo visivo sul JPEG salvato con due riferimenti a distanza nota. Una rotazione attorno allo stesso punto non basta a triangolare le distanze.
+2. **Confrontare le stesse immagini.** Salvare gli otto scatti prima dell’invio. Provare tre inclinazioni, 0°, −10° e −20°, a punto fisso. Contare le basi utilizzabili, le porte e finestre ritrovate e il tempo di acquisizione. Confrontare offline metodo ordinario, bordo alto con posizione presunta e bordo alto calibrato. Il protocollo Android resta a otto foto. Dodici scatti sono solo una prova sintetica.
+3. **Verificare il beneficio sull’aula.** Misurare i centri a 30, 60 e 100 cm, gli assi errati, le sedie confuse con banchi, le file perse e le proposte in eccesso. Conteggiare separatamente aggiunte, rimozioni, spostamenti, rotazioni e secondi di editing. Confrontare su un’altra stanza tenuta fuori dalle scelte di soglia. Mostrare una modalità assistita solo se riduce gli interventi senza perdere posti o aperture nelle stanze di verifica.
+4. **Rendere facoltativa la calibrazione.** Se la prova regge, chiedere una sola volta l’altezza della lente e permettere di indicare il punto di scatto sulla pianta. Per i banchi verificare l’orientamento con la parete della lavagna o una scelta esplicita. In assenza di riferimenti rimane la proposta modificabile. Valutare correzioni della deriva solo se lo scarto di chiusura misurato lo giustifica.
+5. **Isolare il riconoscimento.** Su immagini annotate misurare il richiamo di porte, finestre, sedie e banchi prima della fusione. Studiare separatamente aperture tagliate fra due foto. Confrontare un nuovo modello solo dopo aver distinto le mancate rilevazioni dagli errori di posizione.
+
+## Vincoli della prova
+
+Il metodo ordinario conserva le quote dichiarate e il contratto JSON. I confronti offline non modificano le bozze o le stanze pubblicate. Le foto di ambienti privati e le annotazioni restano sul dispositivo o sulla macchina di prova, fuori da Git. I dati sintetici verificano la geometria. Le prove del progetto su latenza, rete e sincronizzazione restano un [protocollo separato](../benchmarks/README.md#controllo-del-protocollo).

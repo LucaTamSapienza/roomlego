@@ -2,10 +2,9 @@
 
 from unittest.mock import Mock
 
+import heading
 import numpy as np
 import pytest
-
-import heading
 import sweep
 from app import Metadata, process
 from test_app import burst
@@ -92,3 +91,25 @@ def test_guided_correction_is_transient_and_ordinary_photos_bypass_it(monkeypatc
     meta.frames = meta.frames[:8]
     process(meta, files, 1, "u", "edge", predict)
     assert apply.call_count == 2
+
+
+def test_moving_lens_removes_shared_bias_and_never_chases_wall_distance():
+    motion = [2 + (-1) ** i * 0.35 for i in range(16)]
+    assert sweep.corrections(motion) is None
+    motion = [v + (-0.6 if i < 15 else 9) for i, v in enumerate(motion)]
+    assert sweep.corrections(motion) == pytest.approx(np.linspace(0, -8.65, 16))
+    assert sweep.corrections([2] * 14 + [7, -3]) is None
+    frames = data()[0].frames
+    pairs = [(3.5, None, None)] * 15 + [(4, None, None)]
+    pairs[3] = None
+    expensive = Mock()
+    assert sweep.refine(frames, pairs, None, expensive) == (frames, "imu")
+    expensive.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "pressure,allowed", [("34%", True), ("18%", False), ("unknown", False)]
+)
+def test_memory_pressure(monkeypatch, pressure, allowed):
+    monkeypatch.setattr("subprocess.check_output", lambda *a, **k: pressure)
+    assert heading.has_headroom() == allowed

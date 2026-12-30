@@ -79,9 +79,20 @@ def corrections(steps):
     if any(v is None for v in steps):
         return None
     delta = np.asarray(steps, dtype=float)
-    if abs(delta.sum()) > 4 or max(abs(delta)) > 15:
+    bias = delta.mean()
+    if not np.isfinite(delta).all() or not -0.25 <= bias <= 4 or max(abs(delta)) > 15:
         return None
-    offset = np.cumsum(delta - delta.mean())
+    if max(abs(delta[:-1] - bias)) > 4:
+        return None
+    if bias > 0.25:
+        # A lens moving in front of the pivot adds a positive shift to all
+        # seams. Variation with wall distance must not integrate into yaw.
+        # Only correct a clear closure gap, distributed over the whole turn.
+        gap = delta[-1] - bias
+        if abs(gap) < 3 or abs(gap) < 3 * np.std(delta[:-1]):
+            return None
+        return np.linspace(0, -gap, len(delta))
+    offset = np.cumsum(delta - bias)
     if not 1.5 <= max(abs(offset)) <= 15:
         return None
     return np.roll(offset, 1)
@@ -101,6 +112,15 @@ def inspect_sweep(observations, features, fov):
     return pairs, corrections([v[0] if v else None for v in pairs])
 
 
+def _residuals(pairs):
+    values = np.array([pair[0] for pair in pairs if pair is not None])
+    # With missing seams only estimate the common component for validating
+    # a separate camera prediction. Never integrate over a gap.
+    typical = np.median(values[:-1])
+    bias = typical + (values[-1] - typical) / len(pairs)
+    return values - max(0, bias) if bias > 0.25 else values
+
+
 def corroborated(frames, proposed, pairs):
     """Gravity and focal length cannot validate yaw. Check independent seams."""
     if len(frames) != len(pairs) or not pairs or pairs[-1] is None:
@@ -115,7 +135,7 @@ def corroborated(frames, proposed, pairs):
         ]
     )
     steps = np.roll(delta, -1) - delta
-    before = np.array([pairs[i][0] for i in indices])
+    before = _residuals(pairs)
     after = before - steps[indices]
     # Check the closing seam separately. A spurious global correction can
     # leave most tiny increments unchanged while rotating the entire rear wall.
@@ -137,8 +157,8 @@ def refine(frames, pairs, delta, omega):
         omega is not None
         and pairs
         and pairs[-1] is not None
-        and abs(pairs[-1][0]) >= 3
-        and sum(p is not None for p in pairs) >= len(pairs) / 2
+        and sum(p is not None for p in pairs) >= max(2, len(pairs) / 2)
+        and abs(_residuals(pairs)[-1]) >= 3
     ):
         proposal = omega()
         if proposal is not None and corroborated(frames, proposal, pairs):

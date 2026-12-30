@@ -49,6 +49,21 @@ def corrected(frames, extrinsics, intrinsics, width, fov):
     ]
 
 
+def has_headroom():
+    """Skip the optional MLX worker when macOS reports memory pressure."""
+    import re
+    import subprocess
+
+    try:
+        report = subprocess.check_output(
+            ["/usr/bin/memory_pressure", "-Q"], text=True, timeout=2
+        )
+        match = re.search(r"(\d+)%", report)
+        return bool(match and int(match[1]) >= 25)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def predict(frames, images, fov, root):
     """Isolate MLX from Torch, release the accelerator before YOLO inference."""
     import io
@@ -59,7 +74,7 @@ def predict(frames, images, fov, root):
     root = Path(root)
     script = Path(__file__).with_name("omega_worker.py")
     weights = root / "vggt"
-    if not (weights / "model.safetensors").is_file():
+    if not (weights / "model.safetensors").is_file() or not has_headroom():
         return None
     data = io.BytesIO()
     np.save(data, np.stack(images), allow_pickle=False)

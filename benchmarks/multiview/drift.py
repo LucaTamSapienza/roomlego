@@ -32,7 +32,7 @@ def run(folder, cache, index):
         pairs, delta = inspect_sweep(obs, features, m.capture_fov_deg)
         fit = corrected(poses, ex, k, width, m.capture_fov_deg)
         fused, source = (
-            refine(poses, pairs, delta, lambda: fit)
+            refine(poses, pairs, delta, lambda fit=fit: fit)
             if len(frames) == 16
             else (poses, "imu")
         )

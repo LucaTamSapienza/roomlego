@@ -1,4 +1,4 @@
-"""Offline YOLO and masked center depth for a single eight-frame burst."""
+"""Offline YOLO and masked center depth for a saved photo or guided video burst."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app import Metadata, decode
+from app import VIDEO_FRAMES, Metadata, decode
 from geometry import _views
 from models import Depth, Yolo
 
@@ -31,8 +31,10 @@ def burst_frames(directory):
     meta = Metadata.model_validate(raw)
     frames = sorted(meta.frames, key=lambda frame: frame.index)
     sources = {frame["index"]: frame for frame in raw["frames"]}
-    if [frame.index for frame in frames] != list(range(8)):
-        raise ValueError("Servono otto frame, con indici 0–7")
+    if len(frames) not in (8, VIDEO_FRAMES) or [f.index for f in frames] != list(
+        range(len(frames))
+    ):
+        raise ValueError("Servono 8 o 16 frame con indici contigui da zero")
     for frame in frames:
         path = directory / frame.filename
         if path.name != f"f{frame.index}.jpg" or path.is_symlink():

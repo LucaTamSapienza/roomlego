@@ -385,3 +385,26 @@ def test_bad_calibration_rejected_before_detection(demo, invalid):
         app.state.detect = Mock(side_effect=AssertionError)
         assert submit(client, meta, files).status_code == 422
         app.state.detect.assert_not_called()
+
+
+def test_guided_sweep_only_on_edge(demo, monkeypatch):
+    monkeypatch.setenv("ROOMLEGO_BENCHMARK", "1")
+    monkeypatch.setattr(Cloud, "put", lambda *args: True)
+    meta, files = burst(16)
+    with TestClient(app) as client:
+        assert client.get("/health").headers["X-RoomLego-Max-Frames"] == "16"
+        assert submit(client, *burst(15)).status_code == 422
+        assert submit(client, *burst(17)).status_code == 400
+        assert submit(client, meta, files[:-1]).status_code == 422
+        assert (
+            submit(
+                client, meta, files, {**HEADERS, "X-RoomLego-Benchmark": "1"}
+            ).status_code
+            == 400
+        )
+        response = submit(client, meta, files)
+        assert response.status_code == 200
+        assert response.json()["sync_status"] == "SYNCED"
+        assert submit(client, meta, files).status_code == 200
+        meta["frames"][-1]["index"] = 14
+        assert submit(client, meta, files).status_code == 422

@@ -22,13 +22,15 @@ from geometry import fuse, opencv
 from sync import Cloud, Outbox
 
 LIMIT = 20 * 1024 * 1024
+VIDEO_FRAMES = 16
+PHOTO_LIMIT = 8
 logger = logging.getLogger(__name__)
 Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")]
 Dimension = Annotated[float, Field(gt=0, le=100, strict=True)]
 
 
 class Frame(BaseModel):
-    index: int = Field(strict=True, ge=0, lt=8)
+    index: int = Field(strict=True, ge=0, lt=VIDEO_FRAMES)
     filename: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}\.[jJ][pP][eE]?[gG]$")
     azimuth_deg: float = Field(ge=0, le=360, strict=True)
     pitch_deg: float = Field(gt=-90, lt=90, strict=True)
@@ -69,11 +71,13 @@ class Metadata(BaseModel):
     mode: Literal["assisted"]
     declared_dimensions_m: Dimensions
     capture_fov_deg: float = Field(gt=0, lt=180, strict=True)
-    frames: list[Frame] = Field(min_length=6, max_length=8)
+    frames: list[Frame] = Field(min_length=6, max_length=VIDEO_FRAMES)
     calibration: Calibration | None = None
 
     @model_validator(mode="after")
     def check_calibration(self):
+        if PHOTO_LIMIT < len(self.frames) < VIDEO_FRAMES:
+            raise ValueError("Incomplete guided capture")
         c = self.calibration
         if c is not None:
             room = self.declared_dimensions_m
@@ -97,7 +101,7 @@ class MemoryForm(MultiPartParser):
         self.complete = True
 
 
-async def parse(request):
+async def parse(request, *, video=False):
     if (
         request.headers.get("content-type", "").split(";")[0].lower()
         != "multipart/form-data"
@@ -114,7 +118,11 @@ async def parse(request):
             yield chunk
 
     parser = MemoryForm(
-        request.headers, limited(), max_files=8, max_fields=1, max_part_size=65536
+        request.headers,
+        limited(),
+        max_files=VIDEO_FRAMES if video else PHOTO_LIMIT,
+        max_fields=1,
+        max_part_size=65536,
     )
     try:
         form = await parser.parse()
@@ -271,6 +279,7 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/health")
 def health(response: Response):
     if app.state.cloud.mode == "edge":
+        response.headers["X-RoomLego-Max-Frames"] = str(VIDEO_FRAMES)
         pending, rejected = app.state.outbox.counts()
         response.headers["X-RoomLego-Outbox-Pending"] = str(pending)
         response.headers["X-RoomLego-Outbox-Rejected"] = str(rejected)
@@ -298,7 +307,10 @@ async def reconstruct(request: Request):
     uid = await run_in_threadpool(cloud.verify, auth[1])
     auth_seconds = time.perf_counter() - start
     async with app.state.lock:
-        meta, files, size = await parse(request)
+        # Only normal Edge requests can use the denser guided sweep.
+        meta, files, size = await parse(
+            request, video=cloud.mode == "edge" and not benchmark
+        )
         try:
             start = time.perf_counter()
             await run_in_threadpool(cloud.authorize, uid, auth[1], meta.building_id)

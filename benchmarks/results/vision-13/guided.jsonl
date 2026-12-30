@@ -1,0 +1,4 @@
+{"scene": 0, "drift": 12, "http": 200, "elapsed_s": 22.336, "source": "omega", "yaw_mae": 1.927, "openings": 7, "items": 4, "overlapping_pairs": 0, "depth_positions": 0, "possible_background": 0}
+{"scene": 0, "drift": 0, "http": 200, "elapsed_s": 12.74, "source": "imu", "yaw_mae": 0.0, "openings": 7, "items": 4, "overlapping_pairs": 0, "depth_positions": 0, "possible_background": 0}
+{"scene": 1, "drift": 12, "http": 200, "elapsed_s": 21.45, "source": "sift", "yaw_mae": 0.001, "openings": 3, "items": 39, "overlapping_pairs": 30, "depth_positions": 4, "possible_background": 0}
+{"scene": 1, "drift": 0, "http": 200, "elapsed_s": 21.909, "source": "imu", "yaw_mae": 0.0, "openings": 3, "items": 39, "overlapping_pairs": 30, "depth_positions": 4, "possible_background": 0}

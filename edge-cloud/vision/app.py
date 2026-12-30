@@ -188,7 +188,20 @@ def process(meta, files, size, uid, mode, detect, review=None):
     digest.update(uid.encode())
     observations = []
     decode_time = inference_time = 0
-    for frame in meta.frames:
+    frames = meta.frames
+    if mode == "edge" and len(frames) == VIDEO_FRAMES:
+        from sweep import guided
+
+        started = time.monotonic()
+        # Hash the original manifest above. Corrected poses exist only during
+        # local inference. Never send feature correspondences to the cloud.
+        try:
+            frames, source = guided(meta, files, decode, os.getenv("ROOMLEGO_OMEGA"))
+            logger.info("Guided heading source %s", source)
+        except (cv2.error, ValueError, ArithmeticError):
+            logger.warning("Visual alignment unavailable, using sensor headings")
+        inference_time += time.monotonic() - started
+    for frame in frames:
         data = files.pop(frame.filename)
         digest.update(hashlib.sha256(data).digest())
         start = time.monotonic()
@@ -280,6 +293,9 @@ app = FastAPI(lifespan=lifespan)
 def health(response: Response):
     if app.state.cloud.mode == "edge":
         response.headers["X-RoomLego-Max-Frames"] = str(VIDEO_FRAMES)
+        response.headers["X-RoomLego-Alignment"] = (
+            "sift+omega" if os.getenv("ROOMLEGO_OMEGA") else "sift"
+        )
         pending, rejected = app.state.outbox.counts()
         response.headers["X-RoomLego-Outbox-Pending"] = str(pending)
         response.headers["X-RoomLego-Outbox-Rejected"] = str(rejected)

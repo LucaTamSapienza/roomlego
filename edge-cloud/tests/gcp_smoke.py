@@ -197,6 +197,12 @@ def run():
     credentials, _ = google.auth.default(
         scopes=["https://www.googleapis.com/auth/cloud-platform"]
     )
+    # A fresh user login can leave ADC without a quota project. Firebase
+    # Management then tries to charge the OAuth client's project and fails.
+    if not credentials.quota_project_id:
+        credentials = credentials.with_quota_project(project)
+        # Firebase Admin resolves its own credentials later in this process.
+        os.environ["GOOGLE_CLOUD_QUOTA_PROJECT"] = project
     with AuthorizedSession(credentials) as session:
         verify_services(session, project)
         key = android_key(session, project)

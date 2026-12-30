@@ -119,6 +119,8 @@ def hall_trial(
     seed=42,
     reproject=False,
     occlusion=False,
+    height_error=0,
+    count_visible=False,
 ):
     (w, d), items = scene if scene is not None else classroom()
     meta = Record(
@@ -140,7 +142,7 @@ def hall_trial(
 
         known = method != "assumed"
         meta.calibration = Record(
-            camera_height_m=height if known else 1.45,
+            camera_height_m=height + height_error if known else 1.45,
             x_m=w / 2 + (offset if known else 0),
             y_m=d / 2,
             radius_m=radius if known else 0,
@@ -149,7 +151,7 @@ def hall_trial(
             chair=sample("chair"),
         )
     rng = np.random.default_rng(seed)
-    inputs, seen = [], set()
+    inputs, seen, retained = [], set(), set()
     focal = 450 / tan(radians(fov / 2))
     bounds = np.array([900, 1200, 900, 1200])
     for i in range(frames):
@@ -158,6 +160,7 @@ def hall_trial(
         x, y = w / 2 + offset + radius * sin(yaw), d / 2 - radius * cos(yaw)
         pose = Record(index=i, azimuth_deg=heading, pitch_deg=pitch, roll_deg=0)
         detections = []
+        labels = []
         for obj in items:
             solid = dict(obj, h_m=obj["h_m"] + furniture_error)
             box = project(
@@ -175,16 +178,19 @@ def hall_trial(
                     continue
             seen.add(obj["id"])
             detections.append(Detection(obj["type"], 0.8, box))
+            labels.append(obj["id"])
         if occlusion:
             # Approximate visibility only: nearest projected rectangles cover
             # farther ones. Discard boxes when less than 35% remains visible.
             mask = np.zeros((300, 225), dtype=bool)
             visible = []
-            for det in sorted(detections, key=lambda v: -v.box[3]):
+            ordered = sorted(zip(detections, labels), key=lambda pair: -pair[0].box[3])
+            for det, identifier in ordered:
                 x1, y1, x2, y2 = np.rint(np.array(det.box) / 4).astype(int)
                 region = mask[y1:y2, x1:x2]
                 iy, ix = np.nonzero(~region)
-                if ix.size >= 0.35 * region.size:
+                if ix.size and ix.size >= 0.35 * region.size:
+                    retained.add(identifier)
                     clipped = (
                         x1 + ix.min(),
                         y1 + iy.min(),
@@ -220,6 +226,7 @@ def hall_trial(
     return {
         **({"centers": proposals} if include_centers else {}),
         "seen": len(seen),
+        **({"visible": len(retained if occlusion else seen)} if count_visible else {}),
         "objects": len(items),
         "proposals": len(proposals),
         "wrong_desk_axis": sum(

@@ -4,7 +4,6 @@ from math import atan2, cos, floor, hypot, isfinite, pi, radians, remainder, sin
 from statistics import median
 
 import cv2
-
 from positioning import Lens, from_top, lens_position
 
 MIN_SPAN_M = 0.05
@@ -298,6 +297,8 @@ class _View:
     lens: Lens
     height_m: float | None = None
     evidence: tuple[Evidence, ...] = ()
+    solid_fit: bool = False
+    guided: bool = False
 
 
 def _placement(label, wall, offset, span, sides, levels, base, plane, w, d, lens=None):
@@ -933,7 +934,9 @@ def _join_fronts(views, w, d):
 def _similarity(a, b):
     # A track cannot absorb a second simultaneous observation of a neighbour.
     if (
-        (a.placement == "top" and len(a.evidence) > 1)
+        a.solid_fit
+        or b.solid_fit
+        or (a.placement == "top" and len(a.evidence) > 1)
         or (b.placement == "top" and len(b.evidence) > 1)
     ) and not {e.frame for e in a.evidence}.isdisjoint(e.frame for e in b.evidence):
         return None
@@ -1278,6 +1281,14 @@ def _explain(review, item, group):
     if all(e.hint and e.hint.background for _, e in choices):
         reason = "background"
     entry = {"frame": source.frame, "box": list(source.box), "placement": reason}
+    if (
+        view.guided
+        and len(choices) == len(group) == 1
+        and view.clipped
+        and view.distance is None
+        and reason not in ("background", "outside_room", "wall_mounted")
+    ):
+        entry["placement"] = "isolated_crop"
     if source.label != item["type"] and _related(source.label, item["type"]):
         entry["alternative"] = source.label
     elif (
@@ -1421,6 +1432,14 @@ def fuse(
         observations_by_view = associate(
             observations_by_view, observations, meta.capture_fov_deg
         )
+    elif reproject and len(observations) == 16:
+        from solids import associate
+
+        observations_by_view = associate(
+            observations_by_view, observations, meta.capture_fov_deg, w, d
+        )
+    if len(observations) == 16 and review is not None:
+        observations_by_view = [replace(v, guided=True) for v in observations_by_view]
     observations_by_view = _background(observations_by_view)
     merged = (
         _join_fragments(_consensus(observations_by_view, w, d), w, d)

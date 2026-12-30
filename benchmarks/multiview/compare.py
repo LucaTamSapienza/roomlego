@@ -18,7 +18,7 @@ from spike import burst_frames
 
 def report(meta, obs):
     review = {}
-    _, openings, items = fuse(meta, obs, review=review)
+    _, openings, items = fuse(meta, obs, review=review, reproject=False)
     return dict(openings=len(openings), **indicators(items, review))
 
 

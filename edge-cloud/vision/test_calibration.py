@@ -128,3 +128,38 @@ def test_inconsistent_or_unobserved_top_does_not_override_base(box):
     (v,) = _views(raw, 90, 10, 8, calibration=desk_profile())
     assert v.placement != "top"
     assert fuse(meta(desk_profile()), raw) == fuse(meta(profile(classroom=False)), raw)
+
+
+def test_guided_track_keeps_rows_and_best_photo():
+    from reprojection import associate
+
+    cal = desk_profile()
+    raw = [
+        (frame(index=i), (1000, 800), [desk_box(-0.58, 810), desk_box(0.58, 810)])
+        for i in range(16)
+    ]
+    views = list(_views(raw, 90, 10, 8, calibration=cal))
+    tracks = associate(views, raw, 90)
+    assert len(tracks) == 2
+    for v in tracks:
+        assert sorted(e.frame for e in v.evidence) == list(range(16))
+    review = {}
+    furniture = fuse(meta(cal), raw, review=review)[2]
+    assert len(furniture) == len(review) == 2
+    assert sorted(d["x_m"] for d in furniture) == pytest.approx([2.42, 3.58])
+    assert furniture == fuse(meta(cal), raw[::-1])[2]
+
+
+def test_projection_abstains_on_ambiguous_neighbours():
+    from reprojection import associate
+
+    raw = [
+        (frame(index=0), (1000, 800), [desk_box(0, 810)]),
+        (frame(index=1), (1000, 800), [desk_box(-0.1, 810), desk_box(0.1, 810)]),
+    ]
+    views = list(_views(raw, 90, 10, 8, calibration=desk_profile()))
+    # Only the first frame supplies a trusted center.
+    from dataclasses import replace
+
+    views[1:] = [replace(v, placement="occluded") for v in views[1:]]
+    assert associate(views, raw, 90) == views

@@ -116,6 +116,9 @@ def hall_trial(
     include_centers=False,
     backrests=False,
     scene=None,
+    seed=42,
+    reproject=False,
+    occlusion=False,
 ):
     (w, d), items = scene if scene is not None else classroom()
     meta = Record(
@@ -145,7 +148,7 @@ def hall_trial(
             desk=sample("student_desk"),
             chair=sample("chair"),
         )
-    rng = np.random.default_rng(42)
+    rng = np.random.default_rng(seed)
     inputs, seen = [], set()
     focal = 450 / tan(radians(fov / 2))
     bounds = np.array([900, 1200, 900, 1200])
@@ -172,6 +175,31 @@ def hall_trial(
                     continue
             seen.add(obj["id"])
             detections.append(Detection(obj["type"], 0.8, box))
+        if occlusion:
+            # Approximate visibility only: nearest projected rectangles cover
+            # farther ones. Discard boxes when less than 35% remains visible.
+            mask = np.zeros((300, 225), dtype=bool)
+            visible = []
+            for det in sorted(detections, key=lambda v: -v.box[3]):
+                x1, y1, x2, y2 = np.rint(np.array(det.box) / 4).astype(int)
+                region = mask[y1:y2, x1:x2]
+                iy, ix = np.nonzero(~region)
+                if ix.size >= 0.35 * region.size:
+                    clipped = (
+                        x1 + ix.min(),
+                        y1 + iy.min(),
+                        x1 + ix.max() + 1,
+                        y1 + iy.max() + 1,
+                    )
+                    visible.append(
+                        Detection(
+                            det.label,
+                            det.confidence,
+                            tuple(float(v * 4) for v in clipped),
+                        )
+                    )
+                region[:] = True
+            detections = visible
         inputs.append((pose, (1200, 900), detections))
     if method in ("top", "calibrated", "transverse"):
         from row_estimate import predict
@@ -188,7 +216,7 @@ def hall_trial(
     elif method == "no-join":
         proposals = fuse(meta, inputs, join_fragments=False)[2]
     else:
-        proposals = fuse(meta, inputs)[2]
+        proposals = fuse(meta, inputs, reproject=reproject)[2]
     return {
         **({"centers": proposals} if include_centers else {}),
         "seen": len(seen),

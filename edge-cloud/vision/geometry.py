@@ -931,6 +931,12 @@ def _join_fronts(views, w, d):
 
 
 def _similarity(a, b):
+    # A track cannot absorb a second simultaneous observation of a neighbour.
+    if (
+        (a.placement == "top" and len(a.evidence) > 1)
+        or (b.placement == "top" and len(b.evidence) > 1)
+    ) and not {e.frame for e in a.evidence}.isdisjoint(e.frame for e in b.evidence):
+        return None
     alternative = a.label != b.label
     if alternative and not any(
         a.label in family and b.label in family for family in ALTERNATIVES
@@ -1380,7 +1386,9 @@ def _surface_position(view, w, d):
     )
 
 
-def fuse(meta, observations, *, join_fragments=True, margin=0.0, review=None):
+def fuse(
+    meta, observations, *, join_fragments=True, margin=0.0, review=None, reproject=None
+):
     w, d = meta.declared_dimensions_m.width, meta.declared_dimensions_m.depth
     corners = [(0, 0), (w, 0), (w, d), (0, d)]
     walls = [
@@ -1405,6 +1413,14 @@ def fuse(meta, observations, *, join_fragments=True, margin=0.0, review=None):
             calibration=getattr(meta, "calibration", None),
         )
     )
+    if reproject is None:
+        reproject = len(observations) == 16
+    if reproject and getattr(meta, "calibration", None) and meta.calibration.classroom:
+        from reprojection import associate
+
+        observations_by_view = associate(
+            observations_by_view, observations, meta.capture_fov_deg
+        )
     observations_by_view = _background(observations_by_view)
     merged = (
         _join_fragments(_consensus(observations_by_view, w, d), w, d)

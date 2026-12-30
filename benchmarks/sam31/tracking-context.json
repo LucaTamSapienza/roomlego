@@ -1,0 +1,23 @@
+{
+  "lebombo": {
+    "seeds": 1,
+    "steps": [
+      {
+        "elapsed_ms": 2309,
+        "eligible": 1,
+        "present": 1,
+        "iou_ge_05": 0,
+        "median_iou": 0.125
+      },
+      {
+        "elapsed_ms": 2978,
+        "eligible": 1,
+        "present": 1,
+        "iou_ge_05": 0,
+        "median_iou": 0.109
+      }
+    ]
+  },
+  "peak_mlx_gib": 7.48,
+  "peak_rss_gib": 0.51
+}

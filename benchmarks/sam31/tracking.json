@@ -1,0 +1,27 @@
+{
+  "lebombo": {
+    "seeds": 0,
+    "steps": []
+  },
+  "artist_workshop": {
+    "seeds": 1,
+    "steps": [
+      {
+        "elapsed_ms": 2322,
+        "eligible": 1,
+        "present": 1,
+        "iou_ge_05": 1,
+        "median_iou": 0.946
+      },
+      {
+        "elapsed_ms": 3225,
+        "eligible": 0,
+        "present": 0,
+        "iou_ge_05": 0,
+        "median_iou": null
+      }
+    ]
+  },
+  "peak_mlx_gib": 7.48,
+  "peak_rss_gib": 0.51
+}

@@ -1,0 +1,22 @@
+{
+  "engine": "sam",
+  "frames": 4,
+  "load_ms": 7508,
+  "first_ms": 7424,
+  "warm_median_ms": 5377,
+  "total_inference_ms": 23563,
+  "peak_rss_gib": 3.61,
+  "max_swap_delta_mib": 0,
+  "detections": {
+    "sofa": 2,
+    "chair": 5,
+    "bed": 1,
+    "table": 4,
+    "desk": 4,
+    "cabinet": 6
+  },
+  "peak_mlx_gib": 5.38,
+  "empty_masks": 0,
+  "median_box_fill": 0.569,
+  "cross_label_mask_pairs_iou_ge_05": 6
+}

@@ -1,0 +1,18 @@
+{
+  "engine": "yolo",
+  "frames": 16,
+  "load_ms": 1034,
+  "first_ms": 481,
+  "warm_median_ms": 413,
+  "total_inference_ms": 6665,
+  "peak_rss_gib": 0.75,
+  "max_swap_delta_mib": 0,
+  "detections": {
+    "sofa": 5,
+    "chair": 6,
+    "bed": 4,
+    "table": 0,
+    "desk": 5,
+    "cabinet": 6
+  }
+}

@@ -107,6 +107,10 @@ unset ROOMLEGO_DEMO GOOGLE_APPLICATION_CREDENTIALS
 export FIREBASE_PROJECT_ID DEPLOY_MODE=edge VISION_BACKEND=yolo ROOMLEGO_BENCHMARK=1
 export CLOUD_API_URL="$api_url" EDGE_SERVICE_ACCOUNT="$service_account"
 export OUTBOX_PATH="$edge_dir/outbox$suffix.db"
-exec .venv-yolo/bin/python -m uvicorn app:app \
+runner=.venv-yolo/bin/python
+if [[ ${ROOMLEGO_QUALITY:-0} == 1 ]]; then
+    runner=.venv-quality/bin/python
+fi
+exec "$runner" -m uvicorn app:app \
     --host "$host" --port 18443 --workers 1 --no-access-log \
     --ssl-certfile "$edge_dir/edge$suffix.crt" --ssl-keyfile "$edge_dir/edge$suffix.key"

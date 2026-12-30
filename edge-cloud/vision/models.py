@@ -86,12 +86,12 @@ class Yolo:
 
 
 class Depth:
-    """Offline metric depth experiment for the spike, independent of assisted geometry."""
+    """Offline metric depth. The experimental tools default to the small checkpoint."""
 
-    def __init__(self):
+    def __init__(self, path=None):
         from transformers import AutoImageProcessor, DepthAnythingForDepthEstimation
 
-        path = WEIGHTS / "depth"
+        path = path or WEIGHTS / "depth"
         self.processor = AutoImageProcessor.from_pretrained(
             path, local_files_only=True, use_fast=False
         )

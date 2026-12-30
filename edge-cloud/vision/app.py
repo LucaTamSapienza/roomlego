@@ -174,7 +174,7 @@ def decode(data):
     return image
 
 
-def process(meta, files, size, uid, mode, detect):
+def process(meta, files, size, uid, mode, detect, review=None):
     # Preserve the digest of uncalibrated requests already in the 0.10 outbox.
     digest = hashlib.sha256(meta.model_dump_json(exclude_none=True).encode())
     digest.update(uid.encode())
@@ -186,12 +186,14 @@ def process(meta, files, size, uid, mode, detect):
         start = time.monotonic()
         image = decode(data)
         decoded = time.monotonic()
-        observations.append((frame, image.shape, detect(image)))
+        analyze = getattr(detect, "analyze", None)
+        objects = analyze(image, frame, meta) if analyze else detect(image)
+        observations.append((frame, image.shape, objects))
         decode_time += decoded - start
         inference_time += time.monotonic() - decoded
         del image, data
     start = time.monotonic()
-    geometry, openings, furniture = fuse(meta, observations)
+    geometry, openings, furniture = fuse(meta, observations, review=review)
     telemetry = {
         "input_bytes": size,
         "cloud_json_bytes": 0,
@@ -239,6 +241,13 @@ async def lifespan(app):
         app.state.detect = Yolo()
     else:
         raise ValueError("Invalid VISION_BACKEND")
+    app.state.assisted = None
+    if os.getenv("ROOMLEGO_QUALITY") == "1":
+        if backend != "yolo" or cloud.mode != "edge":
+            raise ValueError("ROOMLEGO_QUALITY requires the local YOLO Edge")
+        from quality import Assisted
+
+        app.state.assisted = Assisted(app.state.detect)
     app.state.backend = backend
     app.state.lock = asyncio.Lock()
     app.state.cold = True
@@ -265,6 +274,8 @@ def health(response: Response):
         pending, rejected = app.state.outbox.counts()
         response.headers["X-RoomLego-Outbox-Pending"] = str(pending)
         response.headers["X-RoomLego-Outbox-Rejected"] = str(rejected)
+    if app.state.assisted is not None:
+        response.headers["X-RoomLego-Quality"] = "depth-base"
     return {"status": "ok", "backend": app.state.backend, "mode": app.state.cloud.mode}
 
 
@@ -292,15 +303,25 @@ async def reconstruct(request: Request):
             start = time.perf_counter()
             await run_in_threadpool(cloud.authorize, uid, auth[1], meta.building_id)
             auth_seconds += time.perf_counter() - start
+            # Keep lab runs comparable to Cloud Vision. Only an ordinary
+            # local reconstruction may use the additional models.
+            enhanced = app.state.assisted is not None and not benchmark
+            detector = app.state.assisted if enhanced else app.state.detect
+            review = None if benchmark else {}
             room, digest = await run_in_threadpool(
-                process, meta, files, size, uid, cloud.mode, app.state.detect
+                process, meta, files, size, uid, cloud.mode, detector, review
             )
         finally:
             files.clear()
         cold = app.state.cold
         app.state.cold = False
         if not benchmark:
+            predicted = room["furniture"]
             room = await run_in_threadpool(app.state.outbox.submit, room, digest)
+            # Never persist local evidence in the outbox or cloud. A retry
+            # may return the original proposal from a previous model.
+            if review and room["furniture"] == predicted:
+                room = {**room, "review": review}
         return JSONResponse(
             room,
             headers={

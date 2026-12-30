@@ -14,11 +14,33 @@ MAX_FURNITURE = 512
 
 
 @dataclass(frozen=True)
+class VisualHint:
+    vote: str | None = None
+    margin: float = 0.0
+    vector: tuple[float, ...] = ()
+    point: tuple[float, float] | None = None
+    beyond: bool = False
+    scale: float | None = None
+    wall_ratio: float | None = None
+    background: bool = False
+
+
+@dataclass(frozen=True)
+class Evidence:
+    frame: int
+    box: tuple[float, float, float, float]
+    confidence: float
+    label: str
+    hint: VisualHint | None
+
+
+@dataclass(frozen=True)
 class Detection:
     label: str
     confidence: float
     box: tuple[float, float, float, float]
     normal_hint: float | None = None
+    hint: VisualHint | None = None
 
 
 def opencv(image):
@@ -275,6 +297,7 @@ class _View:
     front: float | None
     lens: Lens
     height_m: float | None = None
+    evidence: tuple[Evidence, ...] = ()
 
 
 def _placement(label, wall, offset, span, sides, levels, base, plane, w, d, lens=None):
@@ -618,6 +641,20 @@ def _views(observations, fov, w, d, *, margin=0.0, calibration=None):
                     cut,
                     front,
                     lens,
+                    evidence=(
+                        Evidence(
+                            getattr(frame, "index", index),
+                            (
+                                box[0] / width,
+                                box[1] / height,
+                                box[2] / width,
+                                box[3] / height,
+                            ),
+                            det.confidence,
+                            det.label,
+                            getattr(det, "hint", None),
+                        ),
+                    ),
                 )
             )
             if calibration and calibration.classroom and footprint is not None:
@@ -745,6 +782,7 @@ def _shared_front(left, right, w, d):
         footprint=footprint,
         clipped=False,
         partial=False,
+        evidence=left.evidence + right.evidence,
         placement="shared_depth"
         if "bottom_cut" in (left.placement, right.placement)
         else "shared_front",
@@ -855,6 +893,7 @@ def _silhouettes(views, w, d):
             cut=-1 if first.cut == 0 else (1 if last.cut == 0 else 0),
             front=None,
             placement="shared_outline",
+            evidence=tuple(e for k in chain for e in views[k].evidence),
         )
     for i, view in enumerate(views):
         if i not in used:
@@ -1086,7 +1125,7 @@ def _weak_conflict(candidate, stronger, evidence):
     return score < 0.4 and score < 0.75 * stronger["confidence"]
 
 
-def _suppress_furniture(proposals, groups=None):
+def _suppress_furniture(proposals, groups=None, review=None):
     """Keep the strongest indistinguishable footprint, then restore proposal order."""
     retained = []
     ranked = sorted(range(len(proposals)), key=lambda i: -proposals[i][0]["confidence"])
@@ -1134,10 +1173,214 @@ def _suppress_furniture(proposals, groups=None):
         item["id"] = f"F{len(furniture) + 1}"
         item["confidence"] = round(item["confidence"], 4)
         furniture.append(item)
+        if review is not None and groups:
+            _explain(review, item, groups[index])
     return furniture
 
 
-def fuse(meta, observations, *, join_fragments=True, margin=0.0):
+def _related(a, b):
+    # Avoid proposing arbitrary category changes from an ambiguous crop.
+    return any(
+        {a, b} <= family
+        for family in (
+            {
+                "table",
+                "desk",
+                "teacher_desk",
+                "student_desk",
+                "coffee_table",
+                "counter",
+                "lectern",
+                "nightstand",
+            },
+            {
+                "chair",
+                "armchair",
+                "lecture_seat",
+                "office_chair",
+                "bench",
+                "stool",
+                "sofa",
+            },
+            {
+                "cabinet",
+                "wardrobe",
+                "dresser",
+                "bookshelf",
+                "bookcase_low",
+                "locker",
+                "nightstand",
+            },
+            {"tv", "monitor", "computer"},
+            {"blackboard", "whiteboard", "projection_screen"},
+        )
+    )
+
+
+def _background(views):
+    # An uncalibrated frame can see through a doorway. Use scale from
+    # other directions for a warning only, never for a metric position.
+    scales = {}
+    for v in views:
+        if v.evidence and (h := v.evidence[0].hint) and h.scale is not None:
+            scales[v.frame] = h.scale
+    if len(scales) < 3:
+        return views
+    scale = median(scales.values())
+    if median(abs(x / scale - 1) for x in scales.values()) > 0.2:
+        return views
+    distant = {}
+    for i, v in enumerate(views):
+        if not v.evidence or v.distance is not None or v.frame in scales:
+            continue
+        h = v.evidence[0].hint
+        if h and h.wall_ratio is not None and h.wall_ratio * scale > 1.6:
+            distant.setdefault(v.frame, []).append(i)
+    out = list(views)
+    for indices in distant.values():
+        # Require corroboration by floor projection from different categories.
+        if (
+            len(
+                {
+                    views[i].label
+                    for i in indices
+                    if views[i].placement == "outside_room"
+                }
+            )
+            < 2
+        ):
+            continue
+        for i in indices:
+            v = views[i]
+            e = v.evidence[0]
+            out[i] = replace(
+                v, evidence=(replace(e, hint=replace(e.hint, background=True)),)
+            )
+    return out
+
+
+def _explain(review, item, group):
+    choices = [(v, e) for v in group if v.label == item["type"] for e in v.evidence]
+    if not choices:
+        return
+    view, source = max(
+        choices, key=lambda p: (p[0].distance is not None, p[1].confidence)
+    )
+    reason = view.placement
+    if view.distance is None and source.hint and source.hint.beyond:
+        reason = "outside_room"
+    if all(e.hint and e.hint.background for _, e in choices):
+        reason = "background"
+    entry = {"frame": source.frame, "box": list(source.box), "placement": reason}
+    if source.label != item["type"] and _related(source.label, item["type"]):
+        entry["alternative"] = source.label
+    elif (
+        source.hint
+        and source.hint.vote in SIZES
+        and source.hint.vote != source.label
+        and _related(source.hint.vote, source.label)
+        and source.hint.margin >= 0.01
+    ):
+        entry["alternative"] = source.hint.vote
+    review[item["id"]] = entry
+
+
+def _consensus(views, w, d):
+    # A single crop classification is only a suggestion. Override labels
+    # only on a unique complementary pair of similar overlapping fragments
+    # when the original detector disagrees with itself across the seam.
+    candidates = []
+    for i, view in enumerate(views):
+        if view.placement != "bottom_cut" or not view.clipped or not view.evidence:
+            continue
+        hint = view.evidence[0].hint
+        if hint and hint.vote in WIDE_ITEMS and hint.vector:
+            candidates.append((i, replace(view, label=hint.vote), hint))
+    links = []
+    for i, left, a in candidates:
+        for j, right, b in candidates:
+            if views[i].label == views[j].label or not _same_silhouette(left, right):
+                continue
+            if max(a.margin, b.margin) < 0.02 or len(a.vector) != len(b.vector):
+                continue
+            if sum(x * y for x, y in zip(a.vector, b.vector)) < 0.8:
+                continue
+            # Require the actual joining pass to accept this isolated pair.
+            if len(list(_silhouettes([left, right], w, d))) != 1:
+                continue
+            links.append((i, j))
+    # The silhouette pass updates the final footprint from the joined sides.
+    counts = {}
+    for pair in links:
+        for i in pair:
+            counts[i] = counts.get(i, 0) + 1
+    out = list(views)
+    for i, j in links:
+        if counts[i] == counts[j] == 1:
+            vote = views[i].evidence[0].hint.vote
+            if any(
+                k not in (i, j)
+                and other.clipped
+                and other.label == vote
+                and any(
+                    _same_silhouette(replace(views[n], label=vote), other)
+                    or _same_silhouette(other, replace(views[n], label=vote))
+                    for n in (i, j)
+                )
+                for k, other in enumerate(views)
+            ):
+                continue
+            for n in (i, j):
+                q = out[n]
+                out[n] = replace(q, label=q.evidence[0].hint.vote)
+    return out
+
+
+def _surface_position(view, w, d):
+    # Preserve valid projective measurements and intentional wall mounts.
+    # A median point on an object is a centre proxy, never a measured foot.
+    if (
+        view.distance is not None
+        or view.label in WALL_ITEMS | SURFACE_ITEMS
+        or view.footprint is None
+    ):
+        return view
+    if view.placement in ("outside_room", "out_of_range", "implausible_height"):
+        return view
+    pts = [
+        e.hint.point
+        for e in view.evidence
+        if e.hint and e.hint.point and not e.hint.beyond
+    ]
+    if not pts or any(e.hint and e.hint.beyond for e in view.evidence):
+        return view
+    _, _, dx, dy = view.footprint
+    # A joined outline may cover a corner or a very long surface. Require
+    # compatible depths instead of moving a large object from one sliver.
+    if len(pts) * 2 < len(view.evidence):
+        return view
+    x, y = map(median, zip(*pts))
+    if any(hypot(a - x, b - y) > max(dx, dy) * 0.65 for a, b in pts):
+        return view
+    if not (dx / 2 <= x <= w - dx / 2 and dy / 2 <= y <= d - dy / 2):
+        return view
+    if hypot(x - view.lens.x, y - view.lens.y) < 0.25:
+        return view
+    # Positions on the other side of a wall-normal projection are invalid.
+    if (y >= view.lens.y, x <= view.lens.x, y <= view.lens.y, x >= view.lens.x)[
+        view.wall
+    ]:
+        return view
+    return replace(
+        view,
+        footprint=(x, y, dx, dy),
+        offset=(x, y, w - x, d - y)[view.wall],
+        distance=hypot(x - view.lens.x, y - view.lens.y),
+        placement="depth",
+    )
+
+
+def fuse(meta, observations, *, join_fragments=True, margin=0.0, review=None):
     w, d = meta.declared_dimensions_m.width, meta.declared_dimensions_m.depth
     corners = [(0, 0), (w, 0), (w, d), (0, d)]
     walls = [
@@ -1162,10 +1405,14 @@ def fuse(meta, observations, *, join_fragments=True, margin=0.0):
             calibration=getattr(meta, "calibration", None),
         )
     )
-    views = sorted(
-        _join_fragments(observations_by_view, w, d)
+    observations_by_view = _background(observations_by_view)
+    merged = (
+        _join_fragments(_consensus(observations_by_view, w, d), w, d)
         if join_fragments
-        else observations_by_view,
+        else observations_by_view
+    )
+    views = sorted(
+        (_surface_position(v, w, d) for v in merged),
         key=lambda v: (
             v.placement != "top",
             v.partial,
@@ -1223,7 +1470,7 @@ def fuse(meta, observations, *, join_fragments=True, margin=0.0):
             )
             proposals.append((item, (item["x_m"], item["y_m"], dx, dy)))
             sources.append(group)
-    furniture = _suppress_furniture(proposals, sources)
+    furniture = _suppress_furniture(proposals, sources, review)
     openings = _fit_openings(sorted(openings, key=lambda x: -x["confidence"])[:256])
     counts = {"door": 0, "window": 0}
     for item in openings:

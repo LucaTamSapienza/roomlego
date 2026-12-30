@@ -1,5 +1,6 @@
 """Online preparation only. Runtime consumes the frozen embeddings, never CLIP."""
 
+import argparse
 import hashlib
 from urllib.request import urlretrieve
 
@@ -23,6 +24,14 @@ DEPTH = {
 }
 
 
+BASE_DEPTH = {
+    "config.json": "a4866557c087110f817d0f95f1e6f14abdaad22ac446a79450bb4dfe6fbf4128",
+    "preprocessor_config.json": "533b16a60445d7cab5086d39b45f92be45624b977972c62d5984d93e98366063",
+    "model.safetensors": "8b902f5d9a8c8a9520f3a8c6a00afe442b464eff5aaf0cb405d1da721cd9f79f",
+}
+BASE_URL = "https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Indoor-Base-hf/resolve/c6d9784685727bfc6d0a7b5452ce94afaee1e7f5/"
+
+
 def fetch(path, url, expected):
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
@@ -35,6 +44,16 @@ def fetch(path, url, expected):
 if __name__ == "__main__":
     import clip
     import torch
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--quality",
+        action="store_true",
+        help="Include the additional indoor model for the Mac",
+    )
+    if parser.parse_args().quality:
+        for name, digest in BASE_DEPTH.items():
+            fetch(WEIGHTS / "depth-base" / name, BASE_URL + name, digest)
 
     for name, pair in ASSETS.items():
         fetch(WEIGHTS / name, *pair)

@@ -4,6 +4,7 @@ from math import atan2, cos, floor, hypot, isfinite, pi, radians, remainder, sin
 from statistics import median
 
 import cv2
+
 from positioning import Lens, from_top, lens_position
 
 MIN_SPAN_M = 0.05

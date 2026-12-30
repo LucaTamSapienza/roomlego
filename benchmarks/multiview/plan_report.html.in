@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoomLego · Verifica della pianta</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f2;color:#182f33;font:15px/1.45 system-ui,sans-serif}
+main{width:min(1220px,96%);margin:0 auto;padding:24px 12px 40px}header,.row,.tools,.legend,.metrics{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between;font-size:12px;letter-spacing:1.6px;font-weight:720;color:#11635b}header b{font-size:15px}h1{font-size:clamp(28px,4vw,47px);letter-spacing:-.05em;line-height:1.1;margin:24px 0 8px}p{margin:0 0 16px;color:#456166}
+.tools{justify-content:space-between;margin:20px auto}.row{gap:6px}button,select{cursor:pointer;background:white;color:#243f42;padding:10px 14px;font:inherit;font-weight:600;border:1px solid #cedbd8;border-radius:10px}
+button[aria-pressed=true]{background:#105e57;color:white;border-color:#105e57}input{accent-color:#105e57;width:18px;height:18px;vertical-align:middle}
+.legend{font-size:14px;margin:12px 0}.legend b{font-size:18px;margin-right:6px}.ok{color:#007361}.extra{color:#af480e}.miss{color:#6644a4}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+article{border-radius:16px;border:1px solid #d5dfdc;background:white;padding:16px 18px}h2{font-size:18px;letter-spacing:-.03em;margin:0 0 10px}.metrics{align-items:flex-start;display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;font-size:13px;font-weight:550}.metrics strong{display:block;font-size:26px;letter-spacing:-.04em;font-variant-numeric:tabular-nums}svg{display:block;width:100%;margin:12px auto 0;max-height:53vh}svg g:hover{stroke:#172f33;stroke-width:3}
+footer{padding-top:16px;font-size:14px;color:#456166}footer p{margin:8px 0}#delta{font-weight:650;margin-bottom:12px;color:#174e4b}button:focus-visible,select:focus-visible{outline:3px solid #dd9138}
+@media(max-width:740px){main{width:100%;padding:18px 12px}.grid{grid-template-columns:1fr}.legend,.tools{gap:8px}button,select{font-size:14px;padding:9px}article{padding:14px}}
+</style>
+<main>
+<header><b>ROOMLEGO</b><span>0.13.1 · SIMULAZIONE</span></header>
+<h1>Quanto si avvicina la pianta alla stanza?</h1>
+<p>Ogni rettangolo grigio è un mobile di riferimento. Un centro conta come corretto se dista al massimo 30 cm da un mobile dello stesso tipo. Ogni mobile può essere abbinato una volta sola.</p>
+<div class="tools"><div class="row" id="rooms" role="group" aria-label="Ambiente"></div>
+<label><input id="hidden" type="checkbox" checked> Con occlusioni</label>
+<label>Confronto <select id="left"><option value="0">8 viste</option><option value="1" selected>16 viste senza riproiezione</option></select></label></div>
+<div id="delta" aria-live="polite"></div>
+<div class="legend"><span class="ok"><b>●</b>Abbinato</span><span class="extra"><b>✕</b>Proposta senza abbinamento</span><span class="miss"><b>◇</b>Riferimento senza abbinamento</span></div>
+<div class="grid"><article id="old"></article><article id="new"></article></div>
+<footer><div id="method"></div><p>Una sola simulazione per condizione, con etichette ideali e rumore sui bordi fino all’1%. Gli errori di posizione possono produrre insieme una croce e un rombo. Passa sui simboli per i dettagli.</p>
+<p>Lente a 1,45 m · raggio 15 cm · inclinazione −12° · campo orizzontale 54° · griglia da 1 m · seme 7300.</p></footer>
+</main>
+<script>
+const data=/*DATA*/[];
+const el=id=>document.getElementById(id);
+let index=0;
+const labels={student_desk:'Banco',teacher_desk:'Cattedra',office_chair:'Sedia da ufficio',chair:'Sedia',sofa:'Divano',coffee_table:'Tavolino',desk:'Scrivania',armchair:'Poltrona',wardrobe:'Armadio',bookshelf:'Libreria'};
+function render(id,title,room,run){
+  const marks=room.runs[run].marks, used=new Set(marks.map(p=>p[5]).filter(i=>i!==null));
+  const ok=used.size,bad=marks.length-ok,lost=room.truth.length-ok;
+  const w=room.w,d=room.d;
+  let svg='<svg role="img" aria-label="'+title+' con '+ok+' centri entro trenta centimetri" viewBox="-20 -36 '+(w+40)+' '+(d+52)+'">';
+  svg+='<text x="'+w/2+'" y="-12" text-anchor="middle" fill="#627274" font-size="21">W1 · '+(w/100).toLocaleString('it-IT')+' m</text>';
+  svg+='<rect width="'+w+'" height="'+d+'" stroke="#395354" stroke-width="4" fill="#fcfcfa"/>';
+  for(let x=100;x<w;x+=100)svg+='<path d="M'+x+' 0v'+d+'" stroke="#dce2df" stroke-width="1.5"/>';
+  for(let y=100;y<d;y+=100)svg+='<path d="M0 '+y+'h'+w+'" stroke="#dce2df" stroke-width="1.5"/>';
+  room.truth.forEach(([type,x,y,a,b],i)=>{
+    svg+='<g transform="translate('+x+' '+y+')"><title>'+labels[type]+' · riferimento '+(i+1)+'</title><rect x="'+(-a/2)+'" y="'+(-b/2)+'" width="'+a+'" height="'+b+'" rx="5" stroke="#9eafaf" fill="#e1e8e6"/>';
+    if(!used.has(i))svg+='<path d="M0 -10L10 0 0 10 -10 0Z" fill="white" stroke="#7952b5" stroke-width="4"/>';
+    svg+='</g>';
+  });
+  marks.forEach(([type,x,y,a,b,i])=>{
+    let text=labels[type]+' · ';
+    if(i===null)svg+='<g transform="translate('+x+' '+y+')"><title>'+text+'senza abbinamento</title><path d="M-7 -7L7 7M-7 7L7 -7" stroke="#c4591c" stroke-width="5" stroke-linecap="round"/></g>';
+    else{
+      const [,u,v]=room.truth[i];
+      svg+='<g><title>'+text+Math.round(Math.hypot(u-x,v-y))+' cm dal centro</title><path d="M'+u+' '+v+'L'+x+' '+y+'" stroke="#146d60" stroke-width="3"/><circle cx="'+u+'" cy="'+v+'" r="3" fill="#15433a"/><circle cx="'+x+'" cy="'+y+'" r="9" stroke="white" stroke-width="2" fill="#037967"/></g>';
+    }
+  });
+  el(id).innerHTML='<h2>'+title+'</h2><div class="metrics"><div class="ok"><strong>'+ok+' / '+room.truth.length+'</strong>entro 30 cm</div><div class="extra"><strong>'+bad+'</strong>in eccesso</div><div class="miss"><strong>'+lost+'</strong>mancanti</div></div>'+svg+'</svg>';
+  return [ok,bad];
+}
+function update(){
+  const room=data[index],base=el('hidden').checked?0:3,n=Number(el('left').value);
+  [...el('rooms').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+  const a=render('old',el('left').selectedOptions[0].text,room,base+n);
+  const b=render('new','16 viste con riproiezione',room,base+2);
+  const signed=x=>x>0?'+'+x:String(x);
+  el('delta').textContent=room.name+' · Variazione dei centri corretti '+signed(b[0]-a[0])+' · Variazione delle proposte in eccesso '+signed(b[1]-a[1]);
+  el('method').textContent=(index===2?'Stanza ordinaria, arredi di dimensioni diverse.':'Modalità Aula con posizione della lente e misure campione di banco e sedia.')+(n?' Le due piante partono dalle stesse osservazioni.':' Il numero di osservazioni cambia insieme al metodo.');
+}
+data.forEach((room,i)=>{const b=document.createElement('button');b.textContent=room.name;b.onclick=()=>{index=i;update()};el('rooms').appendChild(b)});
+el('left').onchange=el('hidden').onchange=update;
+update();
+</script></html>

@@ -1,6 +1,10 @@
-# Piano di ricostruzione · 0.12
+# Piano di ricostruzione · 0.13.1
 
 L’obiettivo è ridurre le correzioni necessarie prima di pubblicare una stanza. Per l’aula contano il numero di posti, la distanza dalla parete, la direzione dei banchi e i corridoi. La vista 3D usa le stesse coordinate della pianta. Una posizione errata si vede in entrambe le viste.
+
+## Scelte della 0.13.1
+
+Il video campiona 16 direzioni. L’Edge verifica la rotazione sulle sovrapposizioni e usa più osservazioni per stimare un unico volume modificabile. Restano le otto foto manuali per il confronto di rete. Il [registro delle prove](../benchmarks/results/vision-13/README.md) comprende anche le ipotesi scartate, le condizioni di ripiego e le misure di Google Cloud. La priorità sul campo è confrontare i centri automatici prima dell’editing con centri misurati in un’aula e in stanze diverse, registrando anche il tempo di correzione.
 
 ## Aggiornamento 0.12
 

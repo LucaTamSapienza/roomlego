@@ -1,4 +1,4 @@
-# RoomLego 0.12 sul campo
+# RoomLego 0.13.1 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
 
@@ -26,12 +26,12 @@ Per la prova calibrata, da **Nuova stanza** toccate **Regola posizione e altezza
 
 ## 2. Acquisire e conservare gli originali
 
-1. Inserite le dimensioni misurate. Tenete il telefono in formato ritratto all’altezza dichiarata, ruotando intorno al punto scelto. Con le impostazioni standard partite dal centro a circa 1,45 m da terra. Iniziate perpendicolarmente a W1. Seguite le indicazioni di inclinazione per includere la base dei mobili. Annotate se perdete la parte alta delle porte. In video, abilitate il salvataggio dei sensori solo per una prova autorizzata. Toccate **Avvia video senza audio** e ruotate lentamente verso destra fino all’ottavo fotogramma. In modalità manuale ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
-2. All'ottava foto tornate alla direzione iniziale e scegliete **Misura lo scarto**. Il controllo riutilizza la prima foto. Dopo una ripresa dello scatto il riferimento è quello del riallineamento.
-3. Per il benchmark lasciate la bozza a 8/8. **L'invio ordinario elimina i JPEG della bozza di lavoro quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per conservare una copia scegliete **Conserva una copia per le prove → Salva copia** prima dell’invio. Seguite la [procedura di export locale](../android/README.md#copie-private-per-le-prove) per il replay con annotazioni. Tenete fuori da Git JPEG, manifest e annotazioni.
+1. Inserite le dimensioni misurate. Tenete il telefono in formato ritratto all’altezza dichiarata, ruotando intorno al punto scelto. Con le impostazioni standard partite dal centro a circa 1,45 m da terra. Iniziate perpendicolarmente a W1. Seguite le indicazioni di inclinazione per includere la base dei mobili. Annotate se perdete la parte alta delle porte. In video, abilitate il salvataggio dei sensori solo per una prova autorizzata. Toccate **Avvia video senza audio** e ruotate lentamente verso destra fino a **16/16**. Puntate a circa 35 secondi per giro. Se la guida segnala una direzione saltata, tornate lentamente indietro fino al bersaglio. In modalità manuale ruotate sul posto verso destra di circa 45° a scatto. Se l'anteprima è mossa, usate **Ripeti**. Per una parete uniforme a fuoco potete scegliere **Usa comunque**.
+2. A fine video o dopo l’ottava foto manuale tornate alla direzione iniziale e scegliete **Misura lo scarto**. Il controllo riutilizza la prima foto. Dopo una ripresa dello scatto il riferimento è quello del riallineamento.
+3. Per il benchmark di rete acquisite un giro manuale separato e lasciate la bozza a 8/8. Il video va all’Edge ordinario. **L'invio ordinario elimina i JPEG della bozza di lavoro quando l'Edge accetta la proposta**, anche se la sincronizzazione Cloud è ancora in attesa. Per conservare una copia scegliete **Conserva una copia per le prove → Salva copia** prima dell’invio. Seguite la [procedura di export locale](../android/README.md#copie-private-per-le-prove) per il replay con annotazioni. Tenete fuori da Git JPEG, manifest e annotazioni.
 4. Per una stanza già sincronizzata senza originali, usate una nuova acquisizione misurata per il benchmark. Mantenete separata la vecchia proposta.
 
-Conservate la proposta automatica prima delle modifiche. In **Arredi** verificate i riquadri disponibili e quali mobili appartengono alla stanza. Per confrontare i modelli in locale usate il [replay 0.12](../benchmarks/results/vision-12/README.md). Il benchmark di rete usa il medesimo profilo di base su entrambi i servizi.
+Conservate la proposta automatica prima delle modifiche. In **Arredi** verificate i riquadri disponibili e quali mobili appartengono alla stanza. **Controlla i bordi** elenca gli oggetti tagliati visibili in una sola foto. Spuntate solo quelli da scartare. **Annulla** ripristina il gruppo. Verificate anche l’orientamento con **Vista 3D**. Per confrontare i modelli in locale usate il [replay 0.12](../benchmarks/results/vision-12/README.md). Il benchmark di rete usa il medesimo profilo di base su entrambi i servizi.
 
 ## 3. Confrontare Edge e Cloud
 
@@ -44,7 +44,7 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 
 ## 4. Dal progetto di stanza al 3D
 
-1. **Invia 8 foto** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
+1. **Invia 16 foto** o **Invia 8 foto** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
 2. Verificate le quote in **Stanza**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
 3. Selezionate prima l'arredo, poi trascinatelo anche al centro oppure usate **Misure**. In aula, **+ Arredo → Aula** apre banchi e sedute. **Duplica** continua una fila e **↻ 90°** orienta la copia. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
 4. Provate **Vista 3D**. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
@@ -52,7 +52,7 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 
 ## 5. Provare le interruzioni su una rete dedicata
 
-- **Edge irraggiungibile**. Con una bozza di prova completa spegnete solo il servizio Edge. Controllate che dopo l'errore restino gli otto scatti anche alla riapertura. Ripristinate il servizio e ritentate sulla stessa bozza.
+- **Edge irraggiungibile**. Con una bozza di prova completa spegnete solo il servizio Edge. Controllate che dopo l'errore restino tutti gli scatti anche alla riapertura. Ripristinate il servizio e ritentate sulla stessa bozza.
 - **WAN assente con LAN attiva**. Prima della prova fate verificare allo stesso processo Edge lo stesso utente e lo stesso edificio con una richiesta online. Il token deve restare valido e verificabile e la verifica di appartenenza deve risalire a meno di un'ora. Mantenete il processo attivo. Interrompete solo l'accesso a Internet della rete di prova, evitando il passaggio ai dati mobili. Inviate un'altra bozza. Con accesso valido attendete `PENDING_SYNC`, correggete una porta e salvate. Se la verifica fallisce, conservate il codice di errore e riprovate online.
 - **Rientro**. Ripristinate la WAN, attendete il worker, scegliete **Aggiorna stato**. Verificate singola proposta in Cloud, correzione locale intatta e successiva conferma da parte dell'autore. Annotate ritardo, eventuali retry ed esito.
 

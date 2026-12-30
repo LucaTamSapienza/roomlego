@@ -81,9 +81,15 @@ Dalla radice del progetto segui l’[avvio HTTPS del Mac](../../android/README.m
 
 Il profilo **Aula** calibrato e le richieste benchmark usano la geometria precedente. Il [confronto locale](../../benchmarks/results/vision-12/README.md) isola il beneficio sulla stessa acquisizione. Il campo facoltativo `review` accompagna solo la risposta diretta quando gli arredi coincidono con quelli restituiti dall’outbox. Le coordinate del riquadro sono normalizzate. Il server scarta gli embedding e le mappe di profondità dopo l’elaborazione.
 
+## Video guidato 0.13.1
+
+Il percorso ordinario a 16 viste confronta le immagini adiacenti con SIFT. Il [worker VGGT-Omega facoltativo](../../benchmarks/multiview/README.md) su Apple Silicon si abilita impostando `ROOMLEGO_OMEGA` sulla cartella preparata prima di avviare il server. L’header di salute `X-RoomLego-Alignment` riporta la configurazione. Il log indica la sorgente usata per il singolo giro. Il worker usa solo le camere, un processo separato con timeout di 65 secondi e nessun accesso alla rete richiesto. Se i controlli falliscono si mantengono le pose del telefono.
+
+In Aula la [riproiezione](reprojection.py) controlla le file usando i campioni misurati o il catalogo. Nelle altre stanze si può [stimare un volume](solids.py) da un contorno e verificarlo nelle immagini vicine. Un arredo isolato che tocca il bordo laterale senza una stima della distanza può ricevere `isolated_crop` come motivo di verifica. La scelta di rimuoverlo resta all’autore. Vedi [misure e limiti](../../benchmarks/results/vision-13/README.md).
+
 ## Contratto
 
-`POST /v1/reconstruct` segue [§3.1](../../docs/technical-spec.md). Un campo `metadata` JSON e 6–8 parti `files` JPEG binarie, normalmente 8. Dimensione massima 20 MiB inclusi separatori e metadati, verificata anche in streaming. JPEG orientati dal client, massimo 24 megapixel per frame. Indici consecutivi da zero, nomi univoci, azimut 0–360°, pitch obbligatorio, roll facoltativo, FoV orizzontale effettivo. Il client completa i metadati di acquisizione con `mode=assisted`, `building_id` e `capture_fov_deg`. Le immagini restano in memoria.
+`POST /v1/reconstruct` segue [§3.1](../../docs/technical-spec.md). Un campo `metadata` JSON e 6–8 parti `files` JPEG binarie, normalmente 8. Solo l’Edge ordinario supporta anche 16 parti per il video guidato. Dimensione massima 20 MiB inclusi separatori e metadati, verificata anche in streaming. JPEG orientati dal client, massimo 24 megapixel per frame. Indici consecutivi da zero, nomi univoci, azimut 0–360°, pitch obbligatorio, roll facoltativo, FoV orizzontale effettivo. Il client completa i metadati di acquisizione con `mode=assisted`, `building_id` e `capture_fov_deg`. Le immagini restano in memoria.
 
 La pianta usa le dimensioni dichiarate, il centro della stanza come origine dei raggi e l'azimut zero verso W1. Ignora `wall_hint`. Le rilevazioni `person` sono escluse dalla pianta. OpenCV propone porte e finestre da contorni rettangolari con punteggio di riempimento, senza classificare arredi.
 

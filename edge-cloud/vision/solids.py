@@ -4,6 +4,7 @@ from dataclasses import replace
 from math import hypot
 
 import numpy as np
+
 from geometry import DESKS, SEATS, SIZES, STORAGE, WIDTHS
 from reprojection import _camera, _expected, _iou
 

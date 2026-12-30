@@ -1,16 +1,20 @@
 # RoomLego
 
-Collaborative 2D floorplans for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
+Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
-RoomLego is a Type A project. Android captures eight JPEGs and relative poses, then sends a multipart request to a PC running Vision. The user supplies the room dimensions. Vision proposes openings and furniture, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
+RoomLego is a Type A project. Android selects 16 frames from a guided sweep or captures eight manual JPEGs, each with a measured pose, then sends a multipart request to a PC running Vision. The user supplies the room dimensions. Vision proposes openings and furniture, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.12 · 30 December 2026
+## RoomLego 0.13.1 · 30 December 2026
 
-New scans start with a silent CameraX stream. Turn slowly in place. The phone matches frames to sensor poses and selects one sharp image per direction. The manual path is still available. A private sensor log requires a separate choice before starting. The app defaults to light mode and remembers the appearance setting.
+New scans start with a silent CameraX stream. Turn right in place over about 35 seconds. The phone samples a frame every 22.5° and rejects fast motion. The phone matches frames to sensor poses and selects one sharp image per direction. The manual path is still available. A private sensor log requires a separate choice before starting. The app defaults to light mode and remembers the appearance setting.
 
-The [optional Mac profile](edge-cloud/vision/README.md#profilo-locale-012) combines image embeddings, estimated indoor depth and geometric checks. In **Arredi**, inspect a proposal, check its source in a voluntarily saved photo and correct or discard it. Review evidence stays on the client. A group of likely distant objects can be dismissed together and restored with Undo. The calibrated classroom path and benchmark requests keep the original estimator. The [paired comparison](benchmarks/results/vision-12/README.md) reports overlaps and limits on two local captures.
+The [optional Mac profile](edge-cloud/vision/README.md#profilo-locale-012) combines image embeddings, estimated indoor depth and geometric checks. In **Arredi**, inspect a proposal, check its source in a voluntarily saved photo and correct or discard it. Review evidence stays on the client. A group of likely distant objects can be dismissed together and restored with Undo. The eight-photo benchmark keeps the original estimator. The [paired comparison](benchmarks/results/vision-12/README.md) reports overlaps and limits on two local captures.
+
+On a guided sweep, Vision looks for common points and checks whether the turn closes. It can consult an optional VGGT-Omega camera model on Apple Silicon. A second view must support a fitted piece of furniture. Under **Arredi → Controlla i bordi**, inspect isolated fragments and select which to discard. **Annulla** restores the whole selection. The 3D view uses the edited plan, supplied dimensions and conventional heights.
+
+Download the standalone [interactive comparison](benchmarks/results/vision-13/report.html) to view three simulated rooms with and without occlusion. The [experiment log](benchmarks/results/vision-13/README.md) includes classroom and home simulations, public panoramas, local model comparisons, Cloud Run measurements and Android checks. The [field procedure](docs/field-demo.md) covers the remaining measurements. In particular, synthetic placements within 30 cm do not establish accuracy on real rooms.
 
 Vision runs YOLO-World v2 Large with [40 furniture types](edge-cloud/vision/vocabulary.py). A second pass looks for openings. When the base is visible, the estimator intersects the camera ray with the floor assuming a level floor. The default lens is 1.45 m above the room center. For partially obscured desks or seats, the estimator can use the top edges of nearby matching objects. Without a reliable reference, rows may still collapse onto one wall. [Public evaluation and limits](benchmarks/results/vision-09/README.md).
 
@@ -20,7 +24,7 @@ For new captures, **Regola posizione e altezza** lets you specify the rotation p
 
 In a simulation with 50 objects, the standard method placed 3 centers within 30 cm. Classroom calibration placed 49 with 52 proposals. In a second classroom with gaps, calibration and sample sizes placed 22 of 25 with 29 proposals. Both simulations supply correct labels and omit mutual occlusion. Recognition and editing time still need to be measured on real captures. See the [reconstruction plan](docs/reconstruction-plan.md) and [reproducible comparison](benchmarks/results/vision-11/README.md).
 
-## Checks from 0.8 through 0.12
+## Earlier checks from 0.8 through 0.12
 
 Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** makes the room read-only. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
 
@@ -63,7 +67,7 @@ For automatic USB recovery, run `./scripts/demo-macos.sh watch` once per session
 
 For manual recovery, reconnect and authorize the phone, then run `./scripts/demo-macos.sh reconnect`. Use `./scripts/demo-macos.sh stop` to stop the services and retain their SQLite volumes. For manual Compose, alternate host ports or LAN access, see the [Compose guide](edge-cloud/README.md).
 
-1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Prova con 8 immagini di test**. Use 4 × 3 m and tap **Invia all’Edge**.
+1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Genera 8 immagini di test**. Use 4 × 3 m and tap **Invia 8 foto**.
 2. In the editor, remove unwanted detections and use **Elenco** → **Parete · Destra** → **+ Porta** for a centered 0.9 m door on the empty wall. Tap **Pubblica**, then **Pubblica v1**.
 3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **Parete · Sinistra**. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m². Open **Vista 3D** and rotate the layout.
 4. Switch to **Outsider** and refresh. The building list should be empty. See the [Android guide](android/README.md) for camera capture, offline drafts and conflict handling.

@@ -3,6 +3,7 @@
 from math import cos, radians, sin
 
 import pytest
+
 from geometry import Detection, _views, fuse
 from solids import associate
 from test_calibration import frame, meta

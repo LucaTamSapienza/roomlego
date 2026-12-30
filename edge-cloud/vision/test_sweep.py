@@ -2,9 +2,10 @@
 
 from unittest.mock import Mock
 
-import heading
 import numpy as np
 import pytest
+
+import heading
 import sweep
 from app import Metadata, process
 from test_app import burst

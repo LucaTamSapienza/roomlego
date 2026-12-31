@@ -6,12 +6,11 @@ import sys
 import unittest
 from collections import Counter
 from contextlib import redirect_stdout
-from math import hypot, pi, radians, sin, cos, tan
+from math import cos, hypot, pi, radians, sin, tan
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import numpy as np
-
 import walk_trials as bench
 from walk_trials import Room, Solid
 
@@ -260,11 +259,19 @@ class MetricTests(unittest.TestCase):
         )
         room = Room(19000, "living", "ordinary", 6, 5, truth)
         openings = [
-            dict(type="door", wall_id="W4", width_m=0.9, offset_m=1.2),
-            dict(type="window", wall_id="W3", width_m=1.7, offset_m=1),
-            dict(type="door", wall_id="W1", width_m=1, offset_m=0.1),
+            {"type": "door", "wall_id": "W4", "width_m": 0.9, "offset_m": 1.2},
+            {"type": "window", "wall_id": "W3", "width_m": 1.7, "offset_m": 1},
+            {"type": "door", "wall_id": "W1", "width_m": 1, "offset_m": 0.1},
         ]
-        desk = dict(type="desk", wall_id="W2", x_m=2, y_m=2, w_m=1.1, d_m=0.7, h_m=0.9)
+        desk = {
+            "type": "desk",
+            "wall_id": "W2",
+            "x_m": 2,
+            "y_m": 2,
+            "w_m": 1.1,
+            "d_m": 0.7,
+            "h_m": 0.9,
+        }
         prediction = bench.proposals(room, openings, [desk, desk])
         result = bench.evaluate(room, prediction)
         self.assertEqual(result["furniture_tp"], 1)

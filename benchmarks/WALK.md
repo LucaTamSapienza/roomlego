@@ -4,10 +4,12 @@ Il benchmark genera stanze sintetiche, simula le detection e valuta le proposte
 prima dell'editing. Misura l'effetto delle pose e della traiettoria sulla
 ricostruzione. Ogni stanza ha un seed e produce una riga CSV per metodo.
 
+[Risultati e limiti](results/walk/README.md) · [Confronto interattivo](results/walk/compare.html) · [Percorso sul telefono](../android/WALK.md)
+
 ## Esecuzione
 
 Dalla radice del checkout, con Python 3.11 e l'ambiente Vision che include
-NumPy, OpenCV e SciPy. I comandi usano il codice del checkout corrente.
+NumPy, OpenCV, SciPy e Pydantic. I comandi usano il codice del checkout corrente.
 
 ```sh
 export PYTHONPATH="$PWD/edge-cloud/vision:$PWD/benchmarks"
@@ -16,6 +18,7 @@ PY="$PWD/edge-cloud/vision/.venv-quality/bin/python"
 "$PY" -B benchmarks/walk_trials.py --split validation --method center
 "$PY" -B benchmarks/walk_trials.py --split validation --method static
 "$PY" -B benchmarks/walk_trials.py --split validation --method walk
+"$PY" -B benchmarks/walk_trials.py --split validation --method short
 ```
 
 Per l'esperimento finale si sostituisce `validation` con `test`
@@ -28,11 +31,16 @@ stdout. I test unitari usano solo validation e casi costruiti a mano.
 |---|---|---|
 | `center` | Giro centrale, 16 scatti | `geometry.fuse(meta, observations, guided_openings=True)` |
 | `static` | Stessi frame, pose e detection di `center` | `walk.reconstruct(meta, observations, review={})` |
-| `walk` | Percorso a 16 posizioni, stessi angoli | `walk.reconstruct(meta, observations, review={})` |
+| `walk` | Percorso a 16 posizioni, stessi angoli | `walk.reconstruct` |
+| `short` | Due giri distanti 80 cm, 8 scatti a 45° e secondo giro sfalsato di 22,5° | `walk.reconstruct` |
+| `paired` | Due giri distanti il 32% del lato lungo | Solo validazione |
+| `halves` | Due semigiri verso le estremità opposte | Solo validazione |
+| `inward` | Percorso ellittico guardando verso il centro | Solo validazione |
+| `extra` | 12 viste centrali, altre quattro da punti decentrati | Solo validazione |
 
 `center` usa il modo `assisted` e la geometria RC3 assume il centro della
-stanza a 1,45 m. Gli altri due usano il modo `walk` e le pose misurate.
-Nessuno riceve una calibrazione. `static` è un controllo interno per misurare
+stanza a 1,45 m. Gli altri metodi usano il modo `walk` e le pose misurate.
+Il campo facoltativo di calibrazione centrale è assente. `static` è un controllo interno per misurare
 quanto cambia la ricostruzione con il nuovo motore sullo stesso giro.
 Il confronto `walk` contro `static` include l'effetto del movimento sulle
 occlusioni e sui riquadri disponibili.

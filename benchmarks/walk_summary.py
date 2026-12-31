@@ -79,6 +79,29 @@ def compare(samples):
     return out
 
 
+def by_room(samples):
+    pairs = []
+    for family in ("all", *FAMILIES):
+        for name in CATEGORIES:
+            values = [
+                float(a[name + "_f1"]) - float(b[name + "_f1"])
+                for a, b in zip(samples["short"], samples["center"], strict=True)
+                if family == "all" or a["family"] == family
+            ]
+            pairs.append(
+                {
+                    "family": family,
+                    "category": name,
+                    "rooms": len(values),
+                    "mean_short_minus_center": round(float(np.mean(values)), 5),
+                    "improved": sum(v > 0 for v in values),
+                    "tied": values.count(0),
+                    "declined": sum(v < 0 for v in values),
+                }
+            )
+    return pairs
+
+
 def main():
     samples = {}
     out = []
@@ -102,6 +125,7 @@ def main():
             )
     write(ROOT / "test-summary.csv", out)
     write(ROOT / "differences.csv", compare(samples))
+    write(ROOT / "by-room.csv", by_room(samples))
 
 
 if __name__ == "__main__":

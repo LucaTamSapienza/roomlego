@@ -1,0 +1,11 @@
+family,category,rooms,mean_short_minus_center,improved,tied,declined
+all,furniture,64,0.40189,61,1,2
+all,openings,64,0.03481,25,22,17
+living,furniture,16,0.43584,16,0,0
+living,openings,16,0.09187,8,6,2
+classroom_office,furniture,16,0.40489,16,0,0
+classroom_office,openings,16,0.05215,6,7,3
+bedroom,furniture,16,0.33125,16,0,0
+bedroom,openings,16,0.01126,5,3,8
+corridor,furniture,16,0.43557,13,1,2
+corridor,openings,16,-0.01603,6,6,4

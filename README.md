@@ -6,6 +6,14 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
+## Experimental branch · engine-multiview
+
+**Percorso AR** keeps the floor measurement session open and estimates editable objects from calibrated photos taken at different positions. Try two sets of eight shots about 80 cm apart, with the second set offset by half a sector. This is optional and requires both Android and Edge from this branch. The existing assisted workflow remains available.
+
+[Phone guide and loopback check](android/WALK.md) · [Evaluation and limitations](benchmarks/results/walk/README.md) · [Offline plan comparison](benchmarks/results/walk/compare.html)
+
+The synthetic solver improved furniture placement. On six independent low-resolution RGB scans, 10 of 47 annotated objects matched within 30 cm. Field validation on a physical Android device is still pending.
+
 ## RoomLego 1.0-rc3 · 31 December 2026
 
 [RC3 screens and checks](benchmarks/results/rc3/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)

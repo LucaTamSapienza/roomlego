@@ -19,7 +19,8 @@ data class Detail(
     val rooms: List<Floorplan>,
     val layout: Layout?,
     // Campo locale opzionale per le cache create dalla versione 0.2.
-    val localEdits: List<Floorplan>? = null
+    val localEdits: List<Floorplan>? = null,
+    val trash: List<Floorplan>? = null
 ) {
     fun emptyLayout() = Layout(buildingId, name, members)
     fun withRoom(room: Floorplan) = copy(
@@ -50,7 +51,8 @@ data class Floorplan(
     val furniture: List<Furniture> = emptyList(),
     val telemetry: JsonObject? = null,
     @JsonAdapter(FurnitureReviewReader::class)
-    val review: Map<String, FurnitureReview>? = null
+    val review: Map<String, FurnitureReview>? = null,
+    val revision: Long? = null
 )
 
 fun Floorplan.objectCounts(): String {
@@ -231,13 +233,15 @@ fun Layout.first(room: Floorplan): Layout {
     return copy(rooms = listOf(Placement(room.roomId)), totalAreaM2 = room.geometry.areaM2)
 }
 
+internal fun Door.fits(other: Door) = abs(opening.widthM - other.opening.widthM) <= 0.02 + 1e-9
+
 fun Layout.snap(a: Door, b: Door, plans: List<Floorplan>): Layout {
     require(a.room.confirmed && b.room.confirmed && a in freeDoors(a.room) && b in freeDoors(b.room)) {
         "Seleziona due porte confermate e libere."
     }
     val anchor = rooms.single { it.roomId == a.room.roomId }
     require(rooms.none { it.roomId == b.room.roomId }) { "Stanza già inserita." }
-    require(abs(a.opening.widthM - b.opening.widthM) <= 0.02 + 1e-9) {
+    require(a.fits(b)) {
         "Le larghezze delle porte differiscono di oltre 2 cm."
     }
     val angle = (anchor.rotationDeg + a.direction + 180 - b.direction + 360) % 360

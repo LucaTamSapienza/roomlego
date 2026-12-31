@@ -136,10 +136,13 @@ internal fun EditorAction(
 }
 
 @Composable
-internal fun EditorMenu(content: @Composable ColumnScope.(() -> Unit) -> Unit) {
+internal fun EditorMenu(
+    label: String = "Altre azioni", enabled: Boolean = true,
+    content: @Composable ColumnScope.(() -> Unit) -> Unit
+) {
     var open by remember { mutableStateOf(false) }
     Box {
-        EditorIcon(Icons.Default.MoreVert, "Altre azioni") { open = true }
+        EditorIcon(Icons.Default.MoreVert, label, enabled) { open = true }
         DropdownMenu(open, { open = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             content { open = false }
         }

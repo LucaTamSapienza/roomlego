@@ -229,6 +229,7 @@ private fun EntryCard(
     enabled: Boolean,
     onClick: () -> Unit,
     room: Floorplan? = null,
+    actions: (@Composable () -> Unit)? = null,
     details: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -245,7 +246,8 @@ private fun EntryCard(
                 Text(name, style = MaterialTheme.typography.titleMedium)
                 details()
             }
-            Text("›", style = MaterialTheme.typography.headlineSmall, color = colors.primary)
+            if (actions != null) actions()
+            else Text("›", style = MaterialTheme.typography.headlineSmall, color = colors.primary)
         }
     }
 }
@@ -418,9 +420,14 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
         trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Cancella") } })
     val rooms = detail.rooms.filter { !canSearch || it.roomName.contains(query.trim(), ignoreCase = true) }
     if (rooms.isEmpty() && detail.rooms.isNotEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
-    for (room in rooms) {
-        EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) }, room = room) {
+    for (room in rooms) key(room.requestId) {
+        EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) }, room = room,
+            actions = if (room.authorUid == ui.uid) {
+                { RoomActions(room, ui, model) { query = "" } }
+            } else null
+        ) {
             val status = when {
+                detail.layout.containsRoom(room) -> "In planimetria"
                 room.confirmed -> "Confermata"
                 room.syncStatus == "PENDING_SYNC" -> "In attesa di sincronizzazione"
                 else -> "Proposta sincronizzata"
@@ -439,6 +446,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
     if (detail.rooms.isEmpty()) {
         Text("Qui troverai le stanze dell’edificio e le proposte condivise.", color = colors.onSurfaceVariant)
     }
+    RoomTrash(ui, model) { query = "" }
     HorizontalDivider()
     SectionHeading("Strumenti")
     if (ui.captures.isNotEmpty()) CaptureList(ui, model)

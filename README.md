@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc4** · [Explore the redesigned 2D and 3D editor, screenshots and checks](docs/editor-design.md). The editor uses the RC3 service contract.
+> **Android 1.0-rc5** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,7 +8,7 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc4 · 31 December 2026
+## RoomLego 1.0-rc5 · 31 December 2026
 
 [RC3 screens and checks](benchmarks/results/rc3/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
 
@@ -46,7 +46,7 @@ In a simulation with 50 objects, the standard method placed 3 centers within 30 
 
 ## Earlier checks from 0.8 through 0.12
 
-Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** makes the room read-only. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
+Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** locks the geometry and furniture. The author can still rename the room or move it to the trash from the room list. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
 
 | Check | Evidence |
 | --- | --- |

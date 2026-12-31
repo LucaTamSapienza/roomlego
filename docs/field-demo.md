@@ -1,6 +1,6 @@
 # RoomLego 1.0-rc3 sul campo
 
-**Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
+**Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** blocca geometria e arredi anche per l'autore. Il nome rimane modificabile.
 
 La [visita guidata offline](../benchmarks/results/rc1/demo.html) usa esempi sintetici. Per esercitarsi aprite il file dal checkout con la cartella delle schermate accanto. Le [schermate della RC3](../benchmarks/results/rc3/README.md) mostrano il nuovo editor. I [risultati della RC2](../benchmarks/results/rc2/README.md) separano le prove di interfaccia e di riconoscimento.
 
@@ -56,7 +56,7 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Prove
 2. Verificate le quote in **Misure**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
 3. Selezionate prima l'arredo, poi trascinatelo anche al centro oppure usate **Misure**. In aula, **+ Arredo → Aula** apre banchi e sedute. **Duplica** continua una fila e **↻ 90°** orienta la copia. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
 4. Provate **Vista 3D**. In una bozza toccate la parete e scegliete **+ Porta**. Per un passaggio aperto usate **Modifica → Porte → Cambia → Porta senza anta**. Toccate una sedia, verificate che diventi blu per intero e scegliete **↻ 90°**. Con **Sposta** trascinate da una zona libera della pianta e toccate **Fine**. Usate **Seleziona più**, aggiungete un banco, scegliete **Elimina (2)** e confermate. Verificate che **Annulla** recuperi entrambi anche cambiando vista. Salvate la bozza. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
-5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Planimetria 2D** selezionate la prima stanza e le due porte comuni. Controllate area, collegamenti e orientamento. Salvate il layout. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
+5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Planimetria 2D** selezionate la prima stanza e le due porte comuni. Controllate l'orientamento in anteprima e toccate **Collega**. Verificate l'area, poi scegliete **Salva planimetria**. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
 
 ## 5. Provare le interruzioni su una rete dedicata
 
@@ -69,3 +69,11 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Prove
 Mostrate prima acquisizione e offloading, poi una correzione, la pubblicazione, l'aggancio e la lettura dall'altro account. Spiegate i limiti delle misure con il report. Per la riserva usate la [demo Docker](../README.md#local-demo) con stanze sintetiche da 4 × 3 m e area finale 24 m², oppure una registrazione dichiarata come tale. Prima dell'appello verificate accesso del docente, [form di autovalutazione e badge](classroom/self-assessment-checklist.md).
 
 Per mostrare il catalogo in una demo locale già attiva eseguite `python3 scripts/demo-classroom.py` dalla radice. In **Appartamento Demo**, come Luca, scegliete **Aggiorna** e aprite **Aula · esempio sintetico**. È una pianta di prova costruita a mano, con 24 banchi e 24 sedie. Lo script usa solo l'API di demo su loopback e un ID fisso per evitare copie ripetute. Lasciatela in v0 per usare l'editor.
+
+## Verifica RC5 · 31 dicembre 2026
+
+Prova con dati sintetici su emulatore Android 15 e API locale isolata. La pianta v1 conteneva una stanza senza porte. L’autore ha rinominato una proposta, l’ha pubblicata, poi ha spostato la prima stanza nel cestino confermando lo svuotamento della pianta. Dalla v2 vuota ha unito due stanze di 4 × 3 m con porte da 90 cm. L’anteprima e il salvataggio hanno prodotto la v3 con 24 m², due stanze raggiungibili e un collegamento.
+
+Il ripristino della vecchia stanza e la rinomina di quella collegata hanno conservato la v3 anche dopo **Aggiorna**. Una seconda prova ha scollegato una stanza in bozza, cambiato la stanza iniziale e ripristinato la v3. La vista 3D ha mostrato entrambe le stanze con il passaggio allineato.
+
+Su RC5 sono passati 164 test JVM per variante e 22 test API, inclusa la prova con Auth e Firestore emulati. I test di regressione si trovano in [RoomManagementTest](../android/app/src/test/java/it/roomlego/RoomManagementTest.kt), [test_api](../edge-cloud/api/test_api.py) e [test_firebase_emulators](../edge-cloud/api/test_firebase_emulators.py).

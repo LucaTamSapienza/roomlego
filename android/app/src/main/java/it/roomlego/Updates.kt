@@ -17,20 +17,23 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 
 internal data class RoomNotice(
-    val roomId: String, val requestId: String?, val author: String, val version: Long, val status: String?
+    val roomId: String, val requestId: String?, val author: String, val version: Long, val status: String?,
+    val revision: Long = 0
 )
 
 internal class RoomUpdates(private val uid: String, private val building: String, cached: Detail? = null) {
-    private var others = cached?.rooms?.filter { it.authorUid != uid }?.associate { it.roomId to it.version.toLong() }
+    private var others = cached?.rooms?.filter { it.authorUid != uid }?.associate {
+        it.roomId to (it.version.toLong() to (it.revision ?: 0L))
+    }
     private var own = emptyList<RoomNotice>()
     private val reported = mutableSetOf<String>()
 
     fun receive(rooms: List<RoomNotice>): Boolean {
         own = rooms.filter { it.author == uid && it.status == "SYNCED" }
-        val versions = rooms.filter { it.author != uid }.associate { it.roomId to it.version }
+        val versions = rooms.filter { it.author != uid }.associate { it.roomId to (it.version to it.revision) }
         val previous = others
         others = versions
-        return previous != null && versions.any { (id, version) -> version > (previous[id] ?: -1L) }
+        return previous != null && previous != versions
     }
 
     // La prima risposta del server può precedere la ricevuta dell’Edge o arrivare
@@ -106,12 +109,13 @@ fun ObserveBuilding(ui: Ui, model: RoomModel) {
             if (snapshot == null || snapshot.metadata.isFromCache ||
                 snapshot.metadata.hasPendingWrites()) return@addSnapshotListener
             val notices = snapshot.documents.mapNotNull {
+                if (it.getBoolean("trashed") == true) return@mapNotNull null
                 val author = it.getString("author_uid") ?: return@mapNotNull null
                 RoomNotice(it.id, it.getString("request_id"), author, it.getLong("version") ?: 0L,
-                    it.getString("sync_status"))
+                    it.getString("sync_status"), it.getLong("revision") ?: 0L)
             }
             if (updates.receive(notices)) {
-                changed("Nuova stanza o versione disponibile. Aggiorna l’edificio.")
+                changed("Le stanze sono cambiate. Aggiorna l’edificio.")
             }
             checkOwn()
         }

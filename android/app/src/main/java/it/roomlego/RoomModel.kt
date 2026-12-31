@@ -298,6 +298,36 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             listenerError = if (page == Page.HOME) null else ui.listenerError))
     }
 
+    internal fun manage(room: Floorplan, action: RoomAction, name: String? = null) = runTask {
+        val detail = ui.detail!!
+        val change = detail.changeFor(room, action, name, ui.uid, ui.layoutDraft)
+        if (action == RoomAction.RENAME && !room.confirmed) {
+            saveDetail(detail.withEdit(room.copy(roomName = change.roomName!!)))
+            update(ui.copy(message = "Nome salvato. Pubblica la stanza per condividerlo."))
+            return@runTask
+        }
+        val api = api()
+        val token = token()
+        try {
+            val result = withContext(Dispatchers.IO) { api.changeRoom(token, room, change) }
+            saveDetail(detail.applyChange(room, change, result))
+        } catch (failure: HttpFailure) {
+            throw failure
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (failure: Exception) {
+            update(ui.copy(conflict = true, failed = true,
+                message = "Esito incerto. Aggiorna l’edificio prima di riprovare."))
+            return@runTask
+        }
+        val message = when (action) {
+            RoomAction.RENAME -> "Stanza rinominata."
+            RoomAction.TRASH -> "Stanza spostata nel cestino."
+            RoomAction.RESTORE -> "Stanza ripristinata."
+        }
+        update(ui.copy(message = message))
+    }
+
     fun edit(room: Floorplan) {
         if (!ui.busy) update(ui.copy(page = Page.EDIT, selected = room.requestId,
             message = null, failed = false, conflict = false))
@@ -600,6 +630,9 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     fun saveLayout() = runTask {
         val layout = ui.layout!!
+        require(layout.rooms.all { p -> ui.detail!!.rooms.any { it.roomId == p.roomId && it.confirmed } }) {
+            "Una stanza non è più disponibile. Ripristina la planimetria."
+        }
         require(ui.layoutDraft == layout && layout.version == (ui.detail!!.layout?.version ?: 0)) {
             "La bozza si basa su una versione precedente."
         }

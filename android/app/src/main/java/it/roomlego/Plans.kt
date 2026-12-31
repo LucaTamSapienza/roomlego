@@ -5,6 +5,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -147,15 +149,22 @@ fun Builder(ui: Ui, model: RoomModel) {
     val detail = ui.detail!!
     val plans = detail.rooms.filter { it.confirmed }
     val available = plans.filter { room -> layout.rooms.none { it.roomId == room.roomId } }
+    var replacing by remember(layout) { mutableStateOf(false) }
+    var detaching by remember(layout) { mutableStateOf(false) }
+    var preview by remember(layout) { mutableStateOf<Layout?>(null) }
     var anchor by remember(layout) { mutableStateOf<Door?>(null) }
     var issue by remember(layout) { mutableStateOf<String?>(null) }
+    val links = if (layout.connections.size == 1) "1 collegamento" else "${layout.connections.size} collegamenti"
     BlueprintHeader("PLANIMETRIA   /   V${layout.version}",
         if (layout.rooms.isEmpty()) "Unisci le stanze" else "${number(layout.totalAreaM2)} m²",
         if (layout.rooms.isEmpty()) "Collega le porte in comune per costruire la pianta dell’edificio."
-        else "${layout.rooms.size} di ${plans.size} stanze · ${layout.connections.size} collegamenti")
-    val stale = layout.version != (detail.layout?.version ?: 0)
+        else "${layout.rooms.size} di ${plans.size} stanze · $links")
+    val missing = layout.rooms.any { p -> plans.none { it.roomId == p.roomId } }
+    val stale = missing || layout.version != (detail.layout?.version ?: 0)
     val changed = ui.layoutDraft != null
-    if (stale) Text("Bozza v${layout.version} · Cloud v${detail.layout?.version ?: 0}. Ripristina la versione Cloud per ripartire.",
+    if (missing) Text("Una stanza non è più disponibile. Ripristina la planimetria salvata.",
+        color = MaterialTheme.colorScheme.error)
+    else if (stale) Text("Bozza v${layout.version} · Cloud v${detail.layout?.version ?: 0}. Ripristina la versione Cloud per ripartire.",
         color = MaterialTheme.colorScheme.error)
     if (changed) {
         var restore by remember { mutableStateOf(false) }
@@ -167,14 +176,24 @@ fun Builder(ui: Ui, model: RoomModel) {
             dismissButton = { TextButton({ restore = false }) { Text("Annulla") } }
         )
     }
+    if (missing) return
+    if (detail.rooms.any { !it.confirmed && it.authorUid == ui.uid }) {
+        Text("Manca una stanza? Aprila e scegli ⋮ → Pubblica per poterla collegare.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     if (plans.isEmpty()) {
-        Text("Conferma una stanza per iniziare.")
+        Text("Pubblica una stanza per iniziare.")
         return
     }
-    if (layout.rooms.isEmpty()) {
-        SectionHeading("Scegli la prima stanza", "Puoi iniziare dall’ingresso o dal corridoio.")
-        for (room in plans) {
-            OutlinedCard({ model.changeLayout(layout.first(room)) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+    if (layout.rooms.isEmpty() || replacing) {
+        SectionHeading("Scegli la prima stanza", if (replacing)
+            "Potrai ripristinare la pianta precedente fino al salvataggio."
+            else "Puoi iniziare dall’ingresso o dal corridoio.")
+        if (replacing) TextButton({ replacing = false }) { Text("Annulla") }
+        for (room in available) {
+            OutlinedCard({
+                model.changeLayout(if (replacing) layout.replaceFirst(room) else layout.first(room))
+            }, Modifier.fillMaxWidth(), enabled = !ui.busy && !stale) {
                 Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     RoomThumbnail(room)
@@ -198,6 +217,38 @@ fun Builder(ui: Ui, model: RoomModel) {
     for (link in layout.connections) {
         Text("${name(link.fromRoomId)} · ${link.fromDoorId} ↔ ${name(link.toRoomId)} · ${link.toDoorId}")
     }
+    if (!stale && layout.rooms.size == 1 && available.isNotEmpty()) {
+        OutlinedButton({ replacing = true }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+            Text("Cambia stanza iniziale")
+        }
+    }
+    val last = layout.connections.lastOrNull()
+    val detachable = layout.rooms.filter { layout.canDetach(it.roomId) }
+    if (!stale && changed && last != null && last !in detail.layout?.connections.orEmpty() &&
+        layout.canDetach(last.toRoomId)) {
+        TextButton({ model.changeLayout(layout.detach(last.toRoomId, plans)) }, enabled = !ui.busy) {
+            Text("Annulla ultimo collegamento")
+        }
+    } else if (!stale && detachable.isNotEmpty()) {
+        OutlinedButton({ detaching = true }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+            Text("Scollega stanza")
+        }
+    }
+    if (detaching) {
+        val close = { detaching = false }
+        AlertDialog(onDismissRequest = close, title = { Text("Scollega stanza") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("La stanza rimane nell’elenco. Puoi ricollegarla da un’altra porta prima di salvare.")
+                if (detachable.size < layout.rooms.size) Text("Puoi scollegare solo stanze con al massimo un collegamento.")
+                for (p in detachable) {
+                    OutlinedButton({
+                        close()
+                        model.changeLayout(layout.detach(p.roomId, plans))
+                    }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text(name(p.roomId)) }
+                }
+            }
+        }, confirmButton = { TextButton(close) { Text("Annulla") } })
+    }
     if (changed) Text("Bozza salvata sul dispositivo", color = MaterialTheme.colorScheme.primary)
     Button(model::saveLayout, Modifier.fillMaxWidth(), enabled = changed && !stale && !ui.busy && !ui.conflict) {
         Text("Salva planimetria")
@@ -206,23 +257,41 @@ fun Builder(ui: Ui, model: RoomModel) {
     val anchors = plans.filter { it !in available }.flatMap { layout.freeDoors(it) }
     val targets = available.flatMap { layout.freeDoors(it) }
     if (anchors.isEmpty() || targets.isEmpty()) {
-        Text("Serve una porta libera per ciascuna stanza da collegare.")
+        Text(if (anchors.isEmpty() && layout.rooms.size == 1)
+            "La stanza iniziale non ha porte libere. Puoi cambiarla per iniziare da un’altra stanza."
+            else "Serve una porta libera per ciascuna stanza da collegare.")
         return
     }
-    SectionHeading("1   Porta di partenza", "Scegli sulla pianta la porta che comunica con un’altra stanza.")
+    SectionHeading("1   Porta di partenza", "Scegli la porta in comune. Le pareti sono indicate come nell’editor della stanza.")
     for (door in anchors) {
-        FilterChip(anchor == door, { anchor = door; issue = null }, { Text(door.label()) })
+        val compatible = targets.any { door.fits(it) }
+        FilterChip(anchor == door, { anchor = door; issue = null }, {
+            Text(door.label() + if (compatible) "" else " · Nessuna larghezza compatibile")
+        }, enabled = !ui.busy && compatible)
     }
     if (anchor != null) {
         SectionHeading("2   Porta di arrivo", "L’app allinea i centri e ruota la stanza. Le larghezze possono differire al massimo di 2 cm.")
         issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        for (door in targets) {
+        for (door in targets.filter { anchor!!.fits(it) }) {
             OutlinedButton({
                 runCatching { layout.snap(anchor!!, door, plans) }
-                    .onSuccess(model::changeLayout)
+                    .onSuccess { preview = it; issue = null }
                     .onFailure { issue = it.message }
-            }, Modifier.fillMaxWidth()) { Text(door.label()) }
+            }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text(door.label()) }
         }
+    }
+    preview?.let { next ->
+        val link = next.connections.last()
+        val close = { preview = null }
+        AlertDialog(onDismissRequest = close, title = { Text("Anteprima collegamento") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Plan(next.rooms, plans, next.connections)
+                Text("${name(link.fromRoomId)} · ${link.fromDoorId} ↔ ${name(link.toRoomId)} · ${link.toDoorId}")
+                Text("Salva la planimetria per condividere questa disposizione.")
+            }
+        }, confirmButton = {
+            TextButton({ close(); model.changeLayout(next) }, enabled = !ui.busy) { Text("Collega") }
+        }, dismissButton = { TextButton(close) { Text("Cambia porta") } })
     }
 }
 

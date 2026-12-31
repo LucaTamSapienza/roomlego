@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc4 (build 23)
+# RoomLego · Android 1.0-rc5 (build 24)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -73,7 +73,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc3 --to-version 1.0-rc4 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc4 --to-version 1.0-rc5 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -285,7 +285,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    Ripeti con una seconda stanza e una porta su W4 di uguali misure.
    Aggiorna l’edificio per leggere le stanze pubblicate.
 6. In **Planimetria 2D** scegli la prima stanza, la sua porta e la porta dell’altra
-   stanza. La tela supporta zoom e trascinamento a due dita. Verifica area e collegamenti,
+   stanza. Controlla l’anteprima e tocca **Collega** oppure **Cambia porta**.
+   La tela supporta zoom e trascinamento a due dita. Verifica area e collegamenti,
    poi salva. In caso di conflitto 409, **Ricarica dal Cloud** aggiorna la versione remota
    e conserva la bozza locale. Per ripartire dalla versione Cloud, apri la bozza,
    scegli **Ripristina ultima versione** e conferma l’eliminazione.
@@ -365,10 +366,18 @@ e verifica la sincronizzazione nell’editor. In caso di conflitto **Ricarica da
 Cloud** conserva la bozza e verifica la versione remota. **Pubblica** richiede
 una pianta valida e sincronizzata. **Pubblica v1** salva prima la bozza e
 conferma le aperture nella copia inviata. Se l’invio fallisce, l’editor mostra
-l’errore e conserva la bozza locale. La versione 1 blocca le modifiche anche
-per l’autore. Le stanze pubblicate e le proposte degli altri membri sono in sola
-lettura. Se un’altra pubblicazione precede la tua, usa **Confronta bozza locale**
+l’errore e conserva la bozza locale. La versione 1 blocca la modifica di geometria e arredi anche
+per l’autore. Le proposte degli altri membri sono in sola lettura. Se un’altra pubblicazione precede la tua, usa **Confronta bozza locale**
 sulla stanza pubblicata.
+
+## Gestire le stanze e provare i collegamenti
+
+Due acquisizioni restano distinte anche se hanno lo stesso nome. Nell’elenco **Stanze** usa **⋮** sulla scheda di una tua stanza.
+
+- **Rinomina** salva il nome della proposta sul telefono. Per condividerlo, apri la stanza e scegli **⋮ → Pubblica → Pubblica v1**. Per una stanza già confermata, la rinomina aggiorna subito il nome condiviso e mantiene i collegamenti.
+- **Sposta nel cestino** richiede conferma. Se la stanza è l’unica della pianta salvata, l’app avvisa che la svuoterà per tutti. Se è collegata, scollegala prima e salva la nuova pianta. **Cestino → Ripristina** recupera la stanza nell’elenco e lascia intatta la pianta corrente. Le copie private delle acquisizioni restano separate.
+- Per provare un nuovo abbinamento con una sola stanza già in pianta, apri **Planimetria 2D → Cambia stanza iniziale**. Scegli una stanza confermata e due porte comuni con larghezze entro 2 cm. Verifica la rotazione in anteprima. **Collega** salva la bozza sul telefono. **Salva planimetria** condivide il risultato.
+- **Annulla ultimo collegamento** toglie l’ultima aggiunta dalla bozza. **Scollega stanza** consente di riposizionare una stanza già salvata con al massimo un collegamento. Se una stanza ha più vicini, scollega prima quelle alle estremità. Puoi sempre usare **Ripristina ultima versione** prima di condividere le modifiche.
 
 La planimetria ruota gli arredi insieme alle stanze. Le quote esterne indicano
 l’ingombro complessivo, mentre l’area somma le stanze. Due tratti verdi delimitano

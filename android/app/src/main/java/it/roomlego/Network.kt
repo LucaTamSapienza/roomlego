@@ -135,7 +135,8 @@ class Api(private val servers: Servers, initial: Boolean = false) {
 
     fun detail(token: String, id: String): Detail {
         val detail = json.fromJson(send(path(id), token), Detail::class.java)
-        return detail.copy(rooms = detail.rooms.map { it.copy(review = null) }, localEdits = null)
+        return detail.copy(rooms = detail.rooms.map { it.copy(review = null) },
+            localEdits = null, trash = detail.trash?.map { it.copy(review = null) })
     }
 
     fun reconstruct(token: String, metadata: Metadata, folder: File): Floorplan {
@@ -153,6 +154,11 @@ class Api(private val servers: Servers, initial: Boolean = false) {
     }
 
     private fun payload(data: Any) = json.toJson(data).toRequestBody("application/json".toMediaType())
+
+    internal fun changeRoom(token: String, room: Floorplan, change: RoomChange): RoomChangeResult {
+        val url = "${path(room.buildingId)}/rooms/${room.roomId}"
+        return json.fromJson(send(url, token, "PATCH", payload(change)), RoomChangeResult::class.java)
+    }
 
     fun confirm(token: String, room: Floorplan): Floorplan {
         val url = "${path(room.buildingId)}/rooms/${room.roomId}/confirm"

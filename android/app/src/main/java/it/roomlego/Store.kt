@@ -80,21 +80,30 @@ fun Detail.merge(local: Detail?, uid: String? = null): Detail {
     var merged = copy(localEdits = local.localEdits?.filter {
         it.buildingId == buildingId && (uid == null || it.authorUid == uid)
     })
-    for (saved in local.rooms) {
+    for (saved in local.rooms + local.trash.orEmpty()) {
         if (saved.buildingId != buildingId || (uid != null && saved.authorUid != uid)) continue
-        val remote = rooms.find { it.requestId == saved.requestId }
+        val archived = trash.orEmpty().find { it.requestId == saved.requestId }
+        val remote = archived ?: rooms.find { it.requestId == saved.requestId }
         require(remote == null || remote.sameRoom(saved)) {
             "Identità della stanza incoerente. Dati locali conservati."
         }
+        if (remote == null && saved in local.trash.orEmpty()) continue
         if (remote == null && !saved.confirmed &&
             (saved.syncStatus == "PENDING_SYNC" || !saved.review.isNullOrEmpty() || saved.openings.any { it.confirmed } ||
                 local.localEdits.orEmpty().any { it.sameRoom(saved) })) {
             merged = merged.withRoom(saved)
         } else if (remote != null && !remote.confirmed && !saved.confirmed) {
-            val synced = saved.copy(syncStatus = remote.syncStatus)
-            merged = if (local.localEdits.orEmpty().any { it.sameRoom(saved) }) {
-                merged.withEdit(synced)
-            } else merged.withRoom(synced)
+            // Keep the author's draft, including a pending name, through trash and restore.
+            val synced = saved.copy(syncStatus = remote.syncStatus, revision = remote.revision)
+            if (archived != null) {
+                merged = merged.copy(trash = merged.trash.orEmpty().map {
+                    if (it.sameRoom(synced)) synced else it
+                })
+            } else {
+                merged = if (local.localEdits.orEmpty().any { it.sameRoom(saved) }) {
+                    merged.withEdit(synced)
+                } else merged.withRoom(synced)
+            }
         }
     }
     return merged

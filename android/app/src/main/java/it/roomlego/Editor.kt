@@ -378,7 +378,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         Panel.CLEAR -> Confirm("Rimuovere tutte le aperture?", "Puoi annullare questa operazione.",
             "Rimuovi", close) { change(plan.copy(openings = emptyList()), null) }
         Panel.PUBLISH -> Confirm("Pubblicare ${room.roomName}?",
-            "La stanza sarà visibile ai membri dell’edificio. La versione 1 sarà definitiva e in sola lettura anche per te.",
+            "La stanza sarà visibile ai membri dell’edificio. La pianta e gli arredi diventeranno definitivi. Potrai ancora cambiare il nome.",
             "Pubblica v1", close) {
             close()
             model.publishRoom(plan)

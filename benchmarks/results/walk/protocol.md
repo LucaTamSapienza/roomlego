@@ -1,0 +1,16 @@
+# Percorso AR, protocollo del 31 dicembre 2026
+
+La domanda è se una seconda posizione di ripresa e la posa metrica di ogni immagine riducono le correzioni necessarie. La RC3 di riferimento è e4fc15d. Il salotto, la camera e i corridoi del gruppo sono esclusi dalla scelta dei parametri e dalla misura di accuratezza. La valutazione riguarda le proposte automatiche prima delle modifiche manuali.
+
+## Disegno fissato prima della messa a punto
+
+- 24 stanze procedurali di validazione, semi da 19000 a 19023. 64 stanze per la verifica finale, semi da 19100 a 19163. Una stanza per seme e gruppi bilanciati di soggiorni, aule o uffici, camere e corridoi. La verifica include proporzioni, disposizioni e angoli riservati. Tutte le viste della stessa stanza restano nello stesso gruppo.
+- 16 inquadrature per condizione. RC3 usa il giro centrale di 16 direzioni ogni 22,5°, inclinazione nominale −12°. Il nuovo algoritmo usa sia le stesse osservazioni centrali con pose metriche, per isolare il contributo del solutore, sia viste da più posizioni. Le pose centrali vengono ammesse solo nel confronto interno. La modalità di acquisizione richiede una traslazione reale.
+- Il simulatore produce riquadri con occlusioni e tagli, errori di posizione e orientamento, classi errate, omissioni e falsi positivi. Nessun identificativo o parametro dell’oggetto reale entra nella ricostruzione. Questa prova misura la geometria a valle del rilevatore. Per verificare l’intera pipeline servono anche immagini e pose registrate.
+- Abbinamento uno a uno per classe, distanza del centro entro 30 cm, parete corretta per le aperture. Massimizzare prima gli abbinamenti e poi minimizzare la somma delle distanze. Riportare TP, FP, FN e F1 per mobili e aperture, errore di misura sugli abbinamenti e coppie con area comune superiore al 50% dell’ingombro minore.
+- Selezionare le varianti con la media dei due F1 aggregati di validazione. Controllare separatamente famiglia, errori assoluti e sovrapposizioni. Nel dubbio conservare la soluzione più semplice. Congelare il motore prima della verifica finale. Riportare anche regressioni e risultati negativi. I valori percepiti dopo la correzione manuale non stabiliscono un riferimento quantitativo.
+- In aggiunta cercare sequenze RGB pubbliche con pose e annotazioni indipendenti. Nessuna foto, indirizzo, identificativo utente o peso del modello nel repository. Consentiti in Git solo script, riferimenti pubblici, dati sintetici e risultati aggregati.
+
+## Motivazione
+
+[RoomPlan](https://machinelearning.apple.com/research/roomplan) combina più osservazioni e conserva una rappresentazione parametrica. [OpenM3D](https://penghaohsu.github.io/projects/openm3d/) e [Rooms from Motion](https://proceedings.neurips.cc/paper_files/paper/2025/file/e9721921b799b6ea98d37f9e77f1a7fe-Paper-Conference.pdf) motivano il confronto fra viste. Qui l’ipotesi verificabile a costo locale è usare le [pose e gli intrinseci di ARCore](https://developers.google.com/ar/reference/java/com/google/ar/core/Camera) con i quattro punti a terra già acquisiti, i riquadri del rilevatore locale e vincoli geometrici. Questo mantiene il formato di pianta modificabile e il riferimento metrico anche dopo uno spostamento. L’utente conserva il giro standard sui dispositivi senza tracciamento.

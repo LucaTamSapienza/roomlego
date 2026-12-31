@@ -9,10 +9,10 @@ from math import cos, hypot, pi, radians, sin, tan
 from statistics import mean
 from types import SimpleNamespace
 
-import numpy as np
-from scipy.optimize import linear_sum_assignment
-
 import geometry
+import numpy as np
+import walk_contract
+from scipy.optimize import linear_sum_assignment
 
 SEEDS = {"validation": range(19000, 19024), "test": range(19100, 19164)}
 FAMILIES = ("living", "classroom_office", "bedroom", "corridor")
@@ -637,12 +637,13 @@ def evaluate(room, predicted):
 def trial(seed, split, method):
     room = generate(seed)
     meta, observations = capture(room, method)
-    _, openings, furniture = solve(method, meta, observations)
+    floor, openings, furniture = solve(method, meta, observations)
     return {
         "split": split,
         "seed": seed,
         "family": room.family,
         "layout": room.layout,
+        "valid": walk_contract.valid(floor, openings, furniture),
         "method": method,
         "width_m": room.width,
         "depth_m": room.depth,
@@ -661,7 +662,9 @@ def main():
     for seed in SEEDS[args.split]:
         row = trial(seed, args.split, args.method)
         if writer is None:
-            writer = csv.DictWriter(sys.stdout, fieldnames=list(row))
+            writer = csv.DictWriter(
+                sys.stdout, fieldnames=list(row), lineterminator="\n"
+            )
             writer.writeheader()
         writer.writerow(row)
 

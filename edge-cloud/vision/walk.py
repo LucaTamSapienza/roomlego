@@ -170,6 +170,11 @@ class WallSpan:
             and self.lintel - self.sill < 1.2
         )
 
+    def incidence(self):
+        l, t, r, b = self.obs.box
+        ray = self.obs.camera.ray((l + r) / 2, (t + b) / 2)
+        return abs(ray[1 - self.wall % 2]) / max(1e-5, hypot(*ray[:2]))
+
     def vote(self):
         door = self.obs.label == "door"
         if not self.obs.clipped[3]:
@@ -189,7 +194,7 @@ class WallSpan:
 def openings(spans):
     groups = []
     for span in sorted(spans, key=lambda s: -s.obs.confidence):
-        if not span.plausible():
+        if not span.plausible() or span.incidence() < 0.20:
             continue
         best = max(groups, key=lambda g: min(span.affinity(s) for s in g), default=None)
         if best and min(span.affinity(s) for s in best) > 0.44:
@@ -203,7 +208,12 @@ def openings(spans):
         right = [s.right for s in group if not s.obs.clipped[2]]
         # A cropped side is only a bound. The opposite jamb may be visible
         # in a different image, including a non-consecutive one.
-        if len(group) == 1 and (leader.obs.confidence < 0.30 or not left or not right):
+        if len(group) == 1 and (
+            leader.obs.confidence < 0.30
+            or leader.incidence() < 0.40
+            or not left
+            or not right
+        ):
             continue
         lo = median(left) if left else min(s.left for s in group)
         hi = median(right) if right else max(s.right for s in group)
@@ -299,6 +309,9 @@ def fit(group, size):
     for axis in (0, 1):
         prior = np.array([width, depth, height])
         weights = np.array([0.22, 0.47, 0.47])
+        # Small rigid objects have lower size dispersion than sofas or desks.
+        if label in ("chair", "office_chair", "stool", "lecture_seat", "student_desk"):
+            weights[0] = 0.47
         if axis:
             prior[[0, 1]] = prior[[1, 0]]
             weights[[0, 1]] = weights[[1, 0]]
@@ -424,6 +437,12 @@ def distinct(tracks):
     ):
         obs = track.group[0]
         if len(track.group) == 1:
+            if (
+                obs.clipped[3]
+                and not (obs.hint and obs.hint.point)
+                and track.confidence < 0.75
+            ):
+                continue
             if track.confidence < 0.5 or track.error > 0.14:
                 continue
             if (obs.clipped[0] or obs.clipped[2]) and obs.label not in WALL_ITEMS:

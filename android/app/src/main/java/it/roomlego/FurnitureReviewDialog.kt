@@ -71,50 +71,47 @@ internal fun FurnitureReviewDialog(
     }
     val index = checks.indexOf(current)
     val next = checks.getOrNull(index + 1)
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("${item.name} · ${item.id}") },
-        text = {
-            key(item.id) {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${index + 1} di ${checks.size} · X ${number(item.xM)} · Y ${number(item.yM)} m")
-                    current.evidence?.let { evidence ->
-                        Text("Foto ${evidence.frame + 1} · ${evidence.description()}")
-                        key(ui.scope, ui.room?.buildingId, ui.room?.requestId, evidence.frame) {
-                            ReviewPhoto(ui, evidence)
-                        }
-                    }
-                    ReviewWarnings(current)
-                    if (item.confidence > 0) Text("Punteggio di riconoscimento ${field(item.confidence)}")
-                    current.alternative?.let { type ->
-                        FilledTonalButton({ reclassify(current, type) }, Modifier.fillMaxWidth()) {
-                            Text("Alternativa · ${furnitureNames.getValue(type)}")
-                        }
-                    }
-                    OutlinedButton({ choosing = true }, Modifier.fillMaxWidth()) { Text("Cambia categoria") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(edit, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
-                            Text("Misure")
-                        }
-                        if (item.needsReview) {
-                            OutlinedButton({ keep(current) }, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
-                                Text("Tieni")
-                            }
-                        }
-                        TextButton({ discard(current) }, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
-                            Text("Scarta", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    Text("Puoi annullare le modifiche nell’editor.", style = MaterialTheme.typography.bodySmall)
-                }
+    EditorPage("${item.name} · ${item.id}", "${index + 1} di ${checks.size}", close,
+        actions = {
+            EditorMenu { dismiss ->
+                EditorMenuItem("Cambia categoria", dismiss) { choosing = true }
+                EditorMenuItem("Scarta", dismiss, destructive = true) { discard(current) }
             }
-        },
-        confirmButton = {
-            if (next != null) TextButton({ inspect(next.target) }) { Text("Avanti") }
-            Button({ locate(current.target) }) { Text("In pianta") }
-        },
-        dismissButton = { TextButton({ listing = true }) { Text("Arredi") } }
-    )
+        }
+    ) {
+        key(item.id) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("X ${number(item.xM)} · Y ${number(item.yM)} m",
+                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+                current.evidence?.let { evidence ->
+                    Text("Foto ${evidence.frame + 1} · ${evidence.description()}")
+                    key(ui.scope, ui.room?.buildingId, ui.room?.requestId, evidence.frame) {
+                        ReviewPhoto(ui, evidence)
+                    }
+                }
+                ReviewWarnings(current)
+                if (item.confidence > 0) Text("Punteggio di riconoscimento ${field(item.confidence)}",
+                    style = MaterialTheme.typography.editorMetric)
+                current.alternative?.let { type ->
+                    EditorAction("Alternativa · ${furnitureNames.getValue(type)}",
+                        { reclassify(current, type) }, Modifier.fillMaxWidth())
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EditorAction("Misure", edit, Modifier.weight(1f))
+                    if (item.needsReview) {
+                        EditorAction("Tieni", { keep(current) }, Modifier.weight(1f))
+                    }
+                }
+                Text("Puoi annullare le modifiche nell’editor.", style = MaterialTheme.typography.editorMetric)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditorAction("Arredi", { listing = true }, Modifier.weight(1f))
+            if (next != null) EditorAction("Avanti", { inspect(next.target) }, Modifier.weight(1f))
+            EditorAction("In pianta", { locate(current.target) }, Modifier.weight(1.2f), primary = true)
+        }
+    }
 }
 
 @Composable
@@ -125,48 +122,41 @@ private fun ReviewList(
     val count = checks.count { it.uncertain }
     var onlyUncertain by remember { mutableStateOf(count > 0) }
     val visible = if (onlyUncertain) checks.filter { it.uncertain } else checks
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Arredi") },
-        text = {
-            Column {
-                if (count > 0) {
-                    FilterChip(onlyUncertain, { onlyUncertain = !onlyUncertain }, {
-                        Text("Da verificare · $count")
-                    })
+    val colors = MaterialTheme.colorScheme
+    EditorPage("Verifica arredi", "${checks.size} arredi · $count da verificare", close) {
+        if (count > 0) {
+            EditorTabs(listOf("Tutti", "Da verificare · $count"), if (onlyUncertain) 1 else 0) {
+                onlyUncertain = it == 1
+            }
+        }
+        key(onlyUncertain) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (cropCount > 0) item {
+                    EditorAction("Controlla i bordi · $cropCount", checkCrops, Modifier.fillMaxWidth())
                 }
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                    if (cropCount > 0) item {
-                        FilledTonalButton(checkCrops, Modifier.fillMaxWidth()) {
-                            Text("Controlla i bordi · $cropCount")
-                        }
+                groups.forEach { (frame, batch) ->
+                    item {
+                        EditorAction("Foto ${frame + 1} · ${batch.size} possibili arredi fuori stanza",
+                            { checkGroup(frame) }, Modifier.fillMaxWidth())
                     }
-                    groups.forEach { (frame, batch) ->
-                        item {
-                            FilledTonalButton({ checkGroup(frame) }, Modifier.fillMaxWidth()) {
-                                Text("Foto ${frame + 1} · ${batch.size} possibili arredi fuori stanza")
-                            }
+                }
+                items(visible, key = { it.item.id }) { check ->
+                    val item = check.item
+                    Surface({ inspect(check.target) }, Modifier.fillMaxWidth(),
+                        color = colors.surfaceContainer, shape = MaterialTheme.shapes.small) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${item.name} · ${item.id}", style = MaterialTheme.typography.titleMedium)
+                            val photo = check.evidence?.let { "Foto ${it.frame + 1} · " }.orEmpty()
+                            Text("${photo}X ${number(item.xM)} · Y ${number(item.yM)} m",
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.editorMetric)
+                            ReviewWarnings(check)
                         }
-                    }
-                    items(visible, key = { it.item.id }) { check ->
-                        val item = check.item
-                        TextButton({ inspect(check.target) }, Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = 8.dp)) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text("${item.name} · ${item.id}", style = MaterialTheme.typography.titleSmall)
-                                val photo = check.evidence?.let { "Foto ${it.frame + 1} · " }.orEmpty()
-                                Text("${photo}X ${number(item.xM)} · Y ${number(item.yM)} m",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                ReviewWarnings(check)
-                            }
-                        }
-                        HorizontalDivider()
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(close) { Text("Chiudi") } }
-    )
+        }
+    }
 }
 
 @Composable
@@ -216,38 +206,45 @@ private fun ReviewSelection(
     close: () -> Unit, discard: (Set<String>) -> Unit
 ) {
     var selected by remember(batch) { mutableStateOf(emptySet<String>()) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(title) },
-        text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                item {
-                    Text("$hint Puoi annullare nell’editor.")
-                    val all = selected.size == batch.size
-                    TextButton({
-                        selected = if (all) emptySet() else batch.map { it.item.id }.toSet()
-                    }) { Text(if (all) "Deseleziona tutti" else "Seleziona tutti") }
-                }
-                items(batch, key = { it.item.id }) { check ->
-                    val id = check.item.id
-                    val evidence = requireNotNull(check.evidence)
-                    Column(Modifier.fillMaxWidth().toggleable(id in selected, role = Role.Checkbox) {
-                        selected = if (it) selected + id else selected - id
-                    }.padding(vertical = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(id in selected, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
-                            Text("${check.item.name} · $id · Foto ${evidence.frame + 1}")
-                        }
-                        Text("X ${number(check.item.xM)} · Y ${number(check.item.yM)} m", style = MaterialTheme.typography.bodySmall)
-                        ReviewPhoto(ui, evidence)
-                    }
-                    HorizontalDivider()
+    val colors = MaterialTheme.colorScheme
+    EditorPage(title, "${selected.size} di ${batch.size} selezionati", close) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("$hint Puoi annullare nell’editor.", style = MaterialTheme.typography.bodyLarge)
+                val all = selected.size == batch.size
+                TextButton({
+                    selected = if (all) emptySet() else batch.map { it.item.id }.toSet()
+                }, Modifier.heightIn(min = 48.dp)) {
+                    Text(if (all) "Deseleziona tutti" else "Seleziona tutti")
                 }
             }
-        },
-        confirmButton = {
-            Button({ discard(selected) }, enabled = selected.isNotEmpty()) { Text("Escludi ${selected.size}") }
-        },
-        dismissButton = { TextButton(close) { Text("Indietro") } }
-    )
+            items(batch, key = { it.item.id }) { check ->
+                val id = check.item.id
+                val evidence = requireNotNull(check.evidence)
+                val chosen = id in selected
+                Surface(Modifier.fillMaxWidth().toggleable(chosen, role = Role.Checkbox) {
+                    selected = if (it) selected + id else selected - id
+                }, shape = MaterialTheme.shapes.medium,
+                    color = if (chosen) colors.primaryContainer else colors.surfaceContainer) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(chosen, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
+                            Column {
+                                Text("${check.item.name} · $id · Foto ${evidence.frame + 1}",
+                                    style = MaterialTheme.typography.titleMedium)
+                                Text("X ${number(check.item.xM)} · Y ${number(check.item.yM)} m",
+                                    style = MaterialTheme.typography.editorMetric)
+                            }
+                        }
+                        ReviewPhoto(ui, evidence)
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditorAction("Indietro", close, Modifier.weight(1f))
+            EditorAction("Escludi ${selected.size}", { discard(selected) }, Modifier.weight(1f),
+                selected.isNotEmpty(), primary = true)
+        }
+    }
 }

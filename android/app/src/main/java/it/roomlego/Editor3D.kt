@@ -3,11 +3,10 @@ package it.roomlego
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.unit.dp
 
 // Only an editable single room supplies these actions. History, dialogs and
@@ -44,10 +43,7 @@ internal class Touch3D {
 @Composable
 internal fun RowScope.OpeningButtons(enabled: Boolean, add: (OpeningKind) -> Unit) {
     for (kind in listOf(OpeningKind.DOOR, OpeningKind.WINDOW)) {
-        FilledTonalButton({ add(kind) }, Modifier.weight(1f),
-            enabled = enabled, contentPadding = PaddingValues(2.dp)) {
-            Text("+ ${kind.label}", maxLines = 1, style = MaterialTheme.typography.labelLarge)
-        }
+        EditorAction(kind.label, { add(kind) }, Modifier.weight(1f), enabled, icon = Icons.Default.Add)
     }
 }
 
@@ -70,12 +66,6 @@ internal fun EditControls(edit: Edit3D, touch: Touch3D) {
     val target = edit.selected
     val enabled = edit.enabled
     val colors = MaterialTheme.colorScheme
-    val heading = when (target) {
-        is PlanElement.Wall -> "${plan.label(target)} · ${number(plan.geometry.length(target.id))} m"
-        is PlanElement.Item -> plan.item(target).let { "${it.name} · ${it.angle}°" }
-        is PlanElement.Aperture -> "${plan.label(target)} · ${number(plan.opening(target).widthM)} m"
-        null -> "Tocca una parete o un oggetto"
-    }
     val overlap = remember(plan, target) {
         (target as? PlanElement.Item)?.let { plan.overlap3D(it) }
     }
@@ -85,32 +75,21 @@ internal fun EditControls(edit: Edit3D, touch: Touch3D) {
         overlap != null -> "Sovrapposizione con ${overlap.name.lowercase()}"
         else -> null
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(heading, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall,
-                color = if (touch.error == null) colors.primary else colors.error)
-        }
+    InspectorHeading(plan, target, if (target != null) ({ edit.select(null) }) else null) {
         if (target is PlanElement.Item || target is PlanElement.Aperture) {
-            TextButton(edit.batch.begin, enabled = enabled, contentPadding = PaddingValues(6.dp)) {
-                Text("Seleziona più")
+            EditorMenu { dismiss ->
+                EditorMenuItem("Seleziona più", dismiss, enabled, action = edit.batch.begin)
+                EditorMenuItem("Elimina", dismiss, enabled, destructive = true, action = edit.delete)
             }
         }
-        if (target != null) IconButton({ edit.select(null) }) {
-            Text("×", Modifier.clearAndSetSemantics { contentDescription = "Deseleziona" },
-                style = MaterialTheme.typography.headlineSmall)
-        }
     }
-    val pad = PaddingValues(3.dp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    AdaptiveEditorRow {
         when (target) {
             null -> {
-                Button(edit.add, Modifier.weight(1f), enabled, contentPadding = pad) { Text("+ Aggiungi") }
-                OutlinedButton(edit.list, Modifier.weight(.82f), enabled, contentPadding = pad) { Text("Elenco") }
+                EditorAction("Aggiungi", edit.add, Modifier.weight(1.1f), enabled, primary = true, icon = Icons.Default.Add)
+                EditorAction("Elenco", edit.list, Modifier.weight(.95f), enabled, icon = Icons.AutoMirrored.Filled.List)
                 if (plan.furniture.isNotEmpty() || plan.openings.isNotEmpty()) {
-                    FilledTonalButton(edit.batch.begin, Modifier.weight(1.16f), enabled, contentPadding = pad) {
-                        Text("Seleziona più")
-                    }
+                    EditorAction("Seleziona più", edit.batch.begin, Modifier.weight(1.15f), enabled)
                 }
             }
             is PlanElement.Wall -> OpeningButtons(enabled) { kind ->
@@ -121,22 +100,21 @@ internal fun EditControls(edit: Edit3D, touch: Touch3D) {
                 else edit.change(plan.replace(opening), PlanElement.Aperture(opening.id))
             }
             else -> {
+                EditorAction("Sposta", edit.move, Modifier.weight(1f), enabled, primary = true)
                 if (target is PlanElement.Item) {
-                    FilledTonalButton({
+                    RotateAction(enabled) {
                         val item = plan.item(target).turn(plan.geometry)
                         if (item == null) touch.error = "Spazio insufficiente per ruotare."
                         else edit.change(plan.replace(item), target)
-                    }, Modifier.weight(1f), enabled, contentPadding = pad) { Text("↻ 90°") }
+                    }
                 }
-                Button(edit.move,
-                    Modifier.weight(1f), enabled, contentPadding = pad) { Text("Sposta") }
-                OutlinedButton(edit.modify, Modifier.weight(1f), enabled, contentPadding = pad) {
-                    Text(if (target is PlanElement.Item) "Misure" else "Modifica")
-                }
-                TextButton(edit.delete, Modifier.weight(1f), enabled, contentPadding = pad) {
-                    Text("Elimina", color = colors.error)
-                }
+                EditorAction("Misure", edit.modify, Modifier.weight(1f), enabled)
             }
         }
     }
+    Text(hint ?: if (target == null) "Tocca una parete o un oggetto per modificarlo."
+        else "Trascina per ruotare la vista. Pizzica per ingrandire.",
+        style = MaterialTheme.typography.editorMetric,
+        color = if (touch.error != null || overlap != null) colors.error else colors.onSurfaceVariant,
+        minLines = 2)
 }

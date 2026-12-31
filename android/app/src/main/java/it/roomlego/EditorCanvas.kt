@@ -2,7 +2,13 @@ package it.roomlego
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -31,11 +37,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withSave
 import kotlin.math.min
 
-private val ink = Color(0xFF142545)
-private val focus = Color(0xFF2049D9)
-private val danger = Color(0xFFB32D23)
 private val door = Color(0xFF168657)
 private val window = Color(0xFF147BB0)
+private val windowDark = Color(0xFF69C7F5)
 
 private class Projection(val scale: Double, val origin: Offset) {
     fun point(p: Point) = origin + Offset((p.x * scale).toFloat(), (p.y * scale).toFloat())
@@ -55,8 +59,10 @@ internal fun EditorCanvas(
     plan: Floorplan, selected: PlanElement?, editable: Boolean, invalid: Set<PlanElement>,
     onSelect: (PlanElement?) -> Unit, onMove: (Floorplan, PlanElement) -> Unit, onError: (String) -> Unit,
     locate: Int, openingsOnly: Boolean = false,
-    batch: Set<PlanElement>? = null, moveMode: Boolean = false
+    batch: Set<PlanElement>? = null, moveMode: Boolean = false,
+    onPreview: ((Floorplan?) -> Unit)? = null
 ) {
+    val colors = MaterialTheme.colorScheme
     val shown = plan.visiblePlan(openingsOnly)
     val shape = plan.geometry
     val multiple = batch != null
@@ -67,6 +73,7 @@ internal fun EditorCanvas(
     var moving by remember(plan, editable, openingsOnly, multiple, moveMode, dragTarget) {
         mutableStateOf<Floorplan?>(null)
     }
+    val preview by rememberUpdatedState(onPreview)
     val selection by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onSelect)
     val commit by rememberUpdatedState(onMove)
@@ -103,7 +110,25 @@ internal fun EditorCanvas(
     }
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
         .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
-        .background(Color(0xFFE6ECF7))
+        .drawWithCache {
+            val step = 16.dp.toPx()
+            val area = size
+            val dots = buildList {
+                var y = area.height / 2 % step
+                while (y < area.height) {
+                    var x = area.width / 2 % step
+                    while (x < area.width) {
+                        add(Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            }
+            onDrawBehind {
+                drawRect(colors.surfaceContainerHigh)
+                drawPoints(dots, PointMode.Points, colors.outlineVariant, 1.5.dp.toPx(), StrokeCap.Round)
+            }
+        }
         .semantics {
             contentDescription = if (moveMode) description else "$description. Per selezionare un elemento usa Elenco."
         }
@@ -130,6 +155,7 @@ internal fun EditorCanvas(
                         if (event.changes.count { it.pressed || it.previousPressed } > 1) {
                             multi = true
                             moving = null
+                            preview?.invoke(null)
                             val oldZoom = zoom
                             zoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
                             val center = event.calculateCentroid(useCurrent = false)
@@ -145,6 +171,7 @@ internal fun EditorCanvas(
                             }
                             if (dragged && movable && target != null) {
                                 moving = plan.move(target, Point(delta.x / map.scale, delta.y / map.scale))
+                                preview?.invoke(moving)
                             } else if (dragged && zoom > 1f) {
                                 panTo(initialPan + delta)
                             }
@@ -166,28 +193,35 @@ internal fun EditorCanvas(
                     }
                 } finally {
                     moving = null
+                    preview?.invoke(null)
                 }
             }
         }) {
         val map = projection(shape, size, pad, zoom, pan)
         val active = moving
         val errors = if (active == null || selected == null) invalid else invalid - selected
-        drawEditorPlan(active?.visiblePlan(openingsOnly) ?: shown, map, highlights, errors, zoom == 1f)
+        drawEditorPlan(active?.visiblePlan(openingsOnly) ?: shown, map, highlights, errors, zoom == 1f, colors)
     }
 }
 
 private fun DrawScope.drawEditorPlan(
-    plan: Floorplan, map: Projection, selected: Set<PlanElement>, invalid: Set<PlanElement>, labels: Boolean
+    plan: Floorplan, map: Projection, selected: Set<PlanElement>, invalid: Set<PlanElement>, labels: Boolean,
+    colors: ColorScheme
 ) {
+    val ink = colors.onSurface
+    val focus = colors.primary
+    val danger = colors.error
+    val lightPaper = colors.surface.luminance() > .5f
     val g = plan.geometry
     val corner = map.point(Point(g.widthM, g.depthM))
-    drawRect(Color.White, map.origin, Size(corner.x - map.origin.x, corner.y - map.origin.y))
+    drawRect(colors.surface, map.origin, Size(corner.x - map.origin.x, corner.y - map.origin.y))
     val native = drawContext.canvas.nativeCanvas
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(20, 37, 69)
+        color = ink.toArgb()
         textAlign = Paint.Align.CENTER
-        textSize = 12.sp.toPx()
+        textSize = min(13.sp.toPx(), 19.dp.toPx())
         isFakeBoldText = true
+        fontFeatureSettings = "tnum"
     }
     for ((wall, name) in directions) {
         val from = map.point(g.onWall(wall, 0.0))
@@ -198,7 +232,16 @@ private fun DrawScope.drawEditorPlan(
             val mid = (from + to) / 2f
             val vertical = wall == "W2" || wall == "W4"
             val direction = if (wall == "W1" || wall == "W4") -1 else 1
-            val gap = 19.dp.toPx() * direction
+            val gap = min(23.dp.toPx(), size.minDimension / 8f) * direction
+            val normal = if (vertical) Offset(direction.toFloat(), 0f) else Offset(0f, direction.toFloat())
+            val guide = normal * 9.dp.toPx()
+            val tick = normal * 3.dp.toPx()
+            val ruler = if (active) focus else colors.outline
+            drawLine(ruler, from + guide, to + guide, 1.dp.toPx())
+            for (end in listOf(from, to)) {
+                drawLine(ruler, end + guide - tick, end + guide + tick, 1.5.dp.toPx())
+            }
+            text.color = if (active) focus.toArgb() else ink.toArgb()
             val label = "$name · ${number(g.length(wall))} m"
             val available = if (vertical) size.height else size.width
             native.withSave {
@@ -226,7 +269,7 @@ private fun DrawScope.drawEditorPlan(
         val mid = (start + end) / 2f
         native.drawFurniture(item, placement, mid.x, mid.y, map.scale.toFloat(), 1.dp.toPx())
         if (active) {
-            drawRect(focus.copy(alpha = .48f), start, box)
+            drawRect(focus.copy(alpha = .30f), start, box)
             drawRect(Color.White, start, box, style = Stroke(5.dp.toPx()))
         }
         if (active || target in invalid || item.needsReview) {
@@ -247,8 +290,8 @@ private fun DrawScope.drawEditorPlan(
         val color = when {
             target in invalid -> danger
             active -> focus
-            opening.type == "door" -> door
-            else -> window
+            opening.type == "door" -> if (lightPaper) door else colors.secondary
+            else -> if (lightPaper) window else windowDark
         }
         if (active) {
             drawLine(Color.White, from, to, 16.dp.toPx())

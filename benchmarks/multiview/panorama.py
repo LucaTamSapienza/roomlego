@@ -25,7 +25,7 @@ def render(pano, yaw, fov=54.0, pitch=-10.0, width=720, height=960):
     )
 
 
-def generate(path, target, count, dims):
+def generate(path, target, count, dims, pitch=-10):
     pano = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if pano is None or pano.shape[1] != 2 * pano.shape[0]:
         raise ValueError("Expected a 2:1 panorama")
@@ -39,7 +39,9 @@ def generate(path, target, count, dims):
         yaw = i * 360 / count
         name = f"f{i}.jpg"
         if not cv2.imwrite(
-            str(target / name), render(pano, yaw), [cv2.IMWRITE_JPEG_QUALITY, 90]
+            str(target / name),
+            render(pano, yaw, pitch=pitch),
+            [cv2.IMWRITE_JPEG_QUALITY, 90],
         ):
             raise OSError("Could not save frame")
         frames.append(
@@ -47,7 +49,7 @@ def generate(path, target, count, dims):
                 "index": i,
                 "filename": name,
                 "azimuth_deg": yaw,
-                "pitch_deg": -10,
+                "pitch_deg": pitch,
                 "roll_deg": 0,
             }
         )
@@ -68,6 +70,12 @@ if __name__ == "__main__":
     parser.add_argument("panorama", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--size", type=float, nargs=2, default=(5, 3.5))
+    parser.add_argument(
+        "--pitch",
+        type=float,
+        default=-10,
+        help="Camera tilt in degrees, negative looks down",
+    )
     args = parser.parse_args()
     for n in (8, 16):
-        generate(args.panorama, args.output / str(n), n, args.size)
+        generate(args.panorama, args.output / str(n), n, args.size, args.pitch)

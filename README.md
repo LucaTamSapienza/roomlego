@@ -6,9 +6,11 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.14 · 31 December 2026
+## RoomLego 0.15 · 31 December 2026
 
-**Nuova stanza → Misura con AR** offers an experimental [four-corner measurement](android/README.md#misurazione-opzionale) on compatible phones. Measure the floor corners clockwise, starting on the left of the front wall. Check the two dimensions before accepting. Tracking and metric accuracy still need a field test. Return to the center for the separate guided sweep.
+In **Nuova stanza → Misura con AR**, tap each floor corner in the preview or aim and press **＋**. Start at the left of the front wall and go clockwise. The fourth point closes the outline. Check both estimates before accepting. A [height assumption](android/README.md#misurazione-opzionale) is optional when tracking works but the floor is missing. Metric accuracy still needs a field test. Return to the center for the separate guided sweep.
+
+Keep the tops of doors in view during the sweep. The Mac quality profile now checks openings across frames and rejects some windows that belong to a room beyond a door. Use **Solo aperture** to temporarily hide furniture in both 2D and 3D. In [six public panoramas at three inclinations](benchmarks/results/vision-15/README.md), steep tilt lowered recall. A flush door and wide passages remain difficult.
 
 The Mac now reuses feature matches between nearby frames even when the entire turn cannot be aligned. Wide furniture can span several frames. With sufficient depth evidence, a corner sofa becomes two touching editable sections. The [experiment log](benchmarks/results/vision-14/README.md) includes the private replay statistics, 400 geometry trials, [model and product comparison](benchmarks/results/vision-14/research.md) and [Cloud Run checks](benchmarks/results/vision-14/cloud.md).
 

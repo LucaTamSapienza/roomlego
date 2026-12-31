@@ -1,0 +1,13 @@
+scene,version,reference,predicted,matched,extra,missed
+small_empty_room_1,0.14,w38 d200,w24 w40 w48 d200,2,2,0
+small_empty_room_1,0.15,w38 d200,w41 d201,2,0,0
+small_empty_room_3,0.14,d200,d200,1,0,0
+small_empty_room_3,0.15,d200,d200,1,0,0
+small_empty_room_4,0.14,w38 d238,w40 w46 d245,2,1,0
+small_empty_room_4,0.15,w38 d238,w40 d245,2,0,0
+small_empty_room_2,0.14,d241,,0,0,1
+small_empty_room_2,0.15,d241,,0,0,1
+unfinished_office,0.14,w34 d236,d23 w39 w46 d182 d228 d239,2,4,0
+unfinished_office,0.15,w34 d236,w39 d239,2,0,0
+small_empty_house,0.14,w347 d10 w32 w68 d125 d149 w200 d256,w347 d3 d7 w32 w65 w203,5,1,3
+small_empty_house,0.15,w347 d10 w32 w68 d125 d149 w200 d256,w347 d7 w32 w65 d130 d147 w203 d254,8,0,0

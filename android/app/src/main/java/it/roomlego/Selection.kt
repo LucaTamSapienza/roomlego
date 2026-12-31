@@ -7,7 +7,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -45,19 +50,28 @@ internal fun BatchControls(actions: BatchActions, enabled: Boolean) {
     val items = actions.items ?: return
     val colors = MaterialTheme.colorScheme
     val count = items.size
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(when (count) {
-            0 -> "Tocca gli elementi da eliminare"
-            1 -> "1 elemento selezionato"
-            else -> "$count elementi selezionati"
-        }, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
-        TextButton(actions.finish) { Text("Esci") }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+            Text(when (count) {
+                0 -> "Seleziona più elementi"
+                1 -> "1 elemento selezionato"
+                else -> "$count elementi selezionati"
+            }, style = MaterialTheme.typography.titleMedium)
+            Text("Tocca per includere o escludere", style = MaterialTheme.typography.editorMetric,
+                color = colors.onSurfaceVariant)
+        }
+        TextButton(actions.finish, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp)) {
+            Text("Esci")
+        }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(actions.list, Modifier.weight(1f), enabled) { Text("Elenco") }
-        Button(actions.delete, Modifier.weight(1.3f), enabled && count > 0,
-            colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
-            Text(if (count > 0) "Elimina ($count)" else "Elimina")
+        EditorAction("Elenco", actions.list, Modifier.weight(1f), enabled, icon = Icons.AutoMirrored.Filled.List)
+        Button(actions.delete, Modifier.weight(1.3f).heightIn(min = 48.dp), enabled && count > 0,
+            colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+            shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(6.dp)) {
+            Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (count > 0) "Elimina ($count)" else "Elimina", style = MaterialTheme.typography.editorAction)
         }
     }
 }
@@ -83,32 +97,54 @@ internal fun EditorWindow(close: () -> Unit, content: @Composable () -> Unit) {
 internal fun MoveDialog(plan: Floorplan, target: PlanElement, enabled: Boolean,
                         cancel: () -> Unit, apply: (Floorplan) -> Unit) {
     var preview by remember(plan, target) { mutableStateOf(plan) }
+    var dragging by remember(plan, target) { mutableStateOf<Floorplan?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     EditorWindow(cancel) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(cancel, contentPadding = PaddingValues(6.dp)) { Text("Annulla") }
-                Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Sposta in 2D", style = MaterialTheme.typography.titleMedium)
-                    Text(preview.label(target), style = MaterialTheme.typography.labelLarge,
-                        color = colors.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Button({ apply(preview) }, enabled = enabled, contentPadding = PaddingValues(horizontal = 20.dp)) {
-                    Text("Fine")
-                }
+            val shown = dragging ?: preview
+            EditorHeader(shown.label(target), "Sposta in 2D", "Annulla spostamento", cancel, close = true) {
+                EditorAction("Fine", { apply(preview) }, Modifier.widthIn(min = 78.dp), enabled, primary = true)
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 EditorCanvas(preview, target, enabled, remember(preview) { preview.invalidTargets() }, {},
-                    { next, _ -> preview = next; error = null }, { error = it }, locate = 0, moveMode = true)
+                    { next, _ -> preview = next; error = null }, { error = it }, locate = 0, moveMode = true,
+                    onPreview = { dragging = it })
             }
-            Text(error ?: if (target is PlanElement.Item) "Trascina con un dito da qualsiasi punto della pianta."
-                else "Trascina con un dito verso la parete di destinazione.",
-                style = MaterialTheme.typography.titleSmall, color = if (error == null) colors.onSurface else colors.error)
-            Text(preview.description(target), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Text("Usa due dita per spostare o ingrandire la vista.", style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant)
+            Surface(color = colors.surfaceContainer, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (target) {
+                            is PlanElement.Item -> {
+                                val item = shown.item(target)
+                                PositionValue("Centro X", "${number(item.xM)} m")
+                                PositionValue("Centro Y", "${number(item.yM)} m")
+                            }
+                            is PlanElement.Aperture -> {
+                                val opening = shown.opening(target)
+                                PositionValue("Parete", directions.getValue(opening.wallId))
+                                PositionValue("Centro", "${number(opening.offsetM)} m")
+                            }
+                            is PlanElement.Wall -> Unit
+                        }
+                    }
+                    val instruction = if (target is PlanElement.Item) "Trascina da qualsiasi punto della pianta."
+                        else "Trascina verso la parete di destinazione."
+                    Text(error ?: instruction, style = MaterialTheme.typography.bodyMedium,
+                        color = if (error == null) colors.onSurface else colors.error)
+                    Text("Usa due dita per spostare o ingrandire la vista.",
+                        style = MaterialTheme.typography.editorMetric, color = colors.onSurfaceVariant)
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RowScope.PositionValue(label: String, value: String) {
+    Column(Modifier.weight(1f)) {
+        Text(label, style = MaterialTheme.typography.editorMetric, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
     }
 }

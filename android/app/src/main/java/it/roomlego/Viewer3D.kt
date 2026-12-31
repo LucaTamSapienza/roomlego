@@ -10,6 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,8 +21,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,10 +42,15 @@ internal fun View3DButton(placements: List<Placement>, plans: List<Floorplan>, t
     var snapshot by remember { mutableStateOf<List<Room3D>?>(null) }
     val focus = LocalFocusManager.current
     if (rooms.isNotEmpty()) {
-        FilledTonalButton({
+        val show = {
             focus.clearFocus()
             snapshot = rooms
-        }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) { Text("Vista 3D") }
+        }
+        if (edit != null) {
+            EditorAction("Vista 3D", show, Modifier.fillMaxWidth(), icon = CubeIcon)
+        } else {
+            FilledTonalButton(show, Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) { Text("Vista 3D") }
+        }
     }
     snapshot?.let { selected ->
         EditorWindow(close = {
@@ -61,25 +71,36 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
     val ready = prepared
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.safeDrawingPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleLarge)
-                    if (rooms.size == 1) {
-                        Text(rooms.first().plan.objectCounts(), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (edit != null) {
+                val status = when {
+                    edit.dirty -> "Modifiche da salvare"
+                    LocalDensity.current.fontScale > 1.2f -> "Proposta · v${edit.plan.version}"
+                    else -> edit.plan.objectCounts()
+                }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    EditorHeader(title, status, "Chiudi vista 3D", close, close = true) {
+                        if (edit.batch.items == null) {
+                            EditorIcon(UndoIcon, "Annulla ultima modifica", edit.enabled && edit.canUndo, edit.undo)
+                            EditorAction("Salva", edit.save, Modifier.widthIn(min = 70.dp),
+                                edit.enabled && edit.dirty, primary = edit.dirty)
+                        }
                     }
                 }
-                if (edit != null && edit.batch.items == null) {
-                    TextButton(edit.undo, enabled = edit.enabled && edit.canUndo,
-                        contentPadding = PaddingValues(4.dp)) { Text("Annulla") }
-                    FilledTonalButton(edit.save, enabled = edit.enabled && edit.dirty,
-                        contentPadding = PaddingValues(8.dp)) { Text("Salva") }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleLarge)
+                        if (rooms.size == 1) {
+                            Text(rooms.first().plan.objectCounts(), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    TextButton(close) { Text("Chiudi") }
                 }
-                TextButton(close) { Text("Chiudi") }
             }
             when {
                 failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -125,15 +146,22 @@ private fun ViewerBoard(renderer: Renderer3D, ready: PreparedScene, rooms: List<
                 view = view.move(dx, dy, zoom)
             }
         }
+        val toggleFurniture: (Boolean) -> Unit = {
+            if (!it && edit?.selected is PlanElement.Item) edit.select(null)
+            view = view.copy(furniture = it)
+        }
         val controls: @Composable () -> Unit = {
             val colors = MaterialTheme.colorScheme
-            Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 12.dp, vertical = 6.dp)) {
-                ViewerControls(view, rooms, hasFurniture && !multiple, compact || edit != null, onFrame = ::frame) {
-                    if (!it && edit?.selected is PlanElement.Item) edit.select(null)
-                    view = view.copy(furniture = it)
-                }
-                if (edit != null) {
-                    HorizontalDivider(color = colors.outlineVariant)
+            val padding = if (edit != null) 8.dp else 6.dp
+            Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 12.dp, vertical = padding),
+                verticalArrangement = Arrangement.spacedBy(if (edit != null) 6.dp else 0.dp)) {
+                if (edit == null) {
+                    ViewerControls(view, rooms, hasFurniture, compact, ::frame, toggleFurniture)
+                } else {
+                    if (compact) {
+                        SceneTools(view, hasFurniture && !multiple, ::frame, toggleFurniture)
+                        HorizontalDivider(color = colors.outlineVariant)
+                    }
                     EditControls(edit, touch)
                 }
             }
@@ -148,11 +176,70 @@ private fun ViewerBoard(renderer: Renderer3D, ready: PreparedScene, rooms: List<
             }
         } else {
             Column(Modifier.fillMaxSize()) {
+                if (edit != null) {
+                    Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        SceneTools(view, hasFurniture && !multiple, ::frame, toggleFurniture)
+                    }
+                }
                 canvas(Modifier.weight(1f).fillMaxWidth())
-                Surface(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * .56f),
+                Surface(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * (if (edit != null) .40f else .56f)),
                     color = MaterialTheme.colorScheme.surface) {
                     Column(Modifier.verticalScroll(rememberScrollState())) { controls() }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneTools(
+    view: View3D, hasFurniture: Boolean, onFrame: (View3D) -> Unit, onFurniture: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wrap = maxWidth < 306.dp * LocalDensity.current.fontScale && hasFurniture
+        val modes: @Composable (Modifier) -> Unit = { modifier ->
+            SingleChoiceSegmentedButtonRow(modifier) {
+                ViewMode3D.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = mode == view.mode,
+                        onClick = { onFrame(view.copy(mode = mode)) },
+                        shape = SegmentedButtonDefaults.itemShape(index, ViewMode3D.entries.size),
+                        icon = {},
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = colors.primaryContainer,
+                            activeContentColor = colors.onPrimaryContainer,
+                            activeBorderColor = colors.primary,
+                            inactiveContainerColor = colors.surface,
+                            inactiveContentColor = colors.onSurface,
+                            inactiveBorderColor = colors.outline
+                        ),
+                        modifier = Modifier.weight(if (index == 0) .72f else 1.28f).heightIn(min = 48.dp)
+                    ) {
+                        Text(mode.label, style = MaterialTheme.typography.editorAction)
+                    }
+                }
+            }
+        }
+        val actions: @Composable RowScope.() -> Unit = {
+            if (hasFurniture) {
+                EditorAction("Arredi", { onFurniture(!view.furniture) },
+                    (if (wrap) Modifier.weight(1f) else Modifier.widthIn(min = 82.dp)).semantics {
+                        contentDescription = if (view.furniture) "Nascondi arredi" else "Mostra arredi"
+                    }, icon = if (view.furniture) Icons.Default.Check else null)
+            }
+            EditorIcon(FrameIcon, "Ripristina vista") { onFrame(view) }
+        }
+        val spacing = Arrangement.spacedBy(6.dp)
+        if (wrap) {
+            Column(verticalArrangement = spacing) {
+                modes(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing, content = actions)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing) {
+                modes(Modifier.weight(1f))
+                actions()
             }
         }
     }

@@ -297,7 +297,9 @@ Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salv
 
 ## Editor 2D e arredi
 
-In una proposta dell’autore, **Arredi** raccoglie i mobili da controllare. Con un elemento selezionato scegli **Verifica**. La scheda mostra la causa della stima, le sovrapposizioni e, quando disponibile, un’alternativa. **In pianta** centra l’oggetto. Il cambio di categoria conserva l’ingombro, che puoi correggere con **Misure**. **Tieni** e **Scarta** agiscono sulla bozza.
+[Schermate e prove del nuovo editor](../docs/editor-design.md). **Arredi** cambia la visibilità. Per pubblicare, scegli **⋮ → Pubblica** dalla pianta.
+
+In una proposta dell’autore, **Verifica** raccoglie i mobili da controllare. Con un elemento selezionato scegli **Verifica**. La scheda mostra la causa della stima, le sovrapposizioni e, quando disponibile, un’alternativa. **In pianta** centra l’oggetto. Il cambio di categoria conserva l’ingombro, che puoi correggere con **Misure**. **Tieni** e **⋮ → Scarta** agiscono sulla bozza.
 
 Con una copia privata della stessa acquisizione puoi vedere la foto e il riquadro di origine. Le proposte più vecchie possono essere prive di questi dati. Quando l’Edge trova più arredi forse oltre la parete, la scheda di gruppo permette di escluderli dopo verifica. **Annulla** li ripristina. Le modifiche restano locali fino alla pubblicazione.
 
@@ -312,19 +314,19 @@ con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta
   dalle pareti di riferimento. Se un elemento esce dal perimetro o due aperture
   si sovrappongono, l’app li segnala in rosso sulla pianta e in **Elenco**.
   Puoi salvare la bozza e correggerli prima di pubblicare.
-- Seleziona una parete per usare **+ Porta**, **+ Finestra** o **+ Arredo**.
+- Seleziona una parete per usare **Porta**, **Finestra** o **⋮ → Aggiungi arredo**.
   Le pareti in senso orario sono Alto (W1), Destra (W2), Basso (W3) e Sinistra (W4).
   Le porte sono verdi e le finestre azzurre. La porta parte da 90 cm e la finestra
   da 120 cm, ridotti alla lunghezza della parete per le finestre più strette.
   L’app sceglie lo spazio libero
   più vicino al centro in pianta, oppure al tocco in 3D. Verifica sempre le misure.
-- **+ Arredo** apre un catalogo di 40 tipi. Parte dal gruppo **Aula**. La ricerca
+- **Aggiungi → Arredo** apre un catalogo di 40 tipi. Parte dal gruppo **Aula**. La ricerca
   trova anche oggetti nelle categorie **Ufficio**, **Casa** e **Servizi**.
   Senza parete selezionata l'arredo parte dal centro, tranne i pannelli sospesi.
   Su una parete selezionata parte dal centro della parete. Scegli **Applica**.
 - Tocchi ripetuti sullo stesso punto selezionano gli arredi sovrapposti uno per volta.
   Il trascinamento muove quello selezionato. Per orientare una fila, ruota prima
-  un banco con **↻ 90°**, poi in **Misure** spunta **Stessa rotazione agli altri dello stesso tipo**.
+  un banco con **↻ 90°**, poi in **Misure** spunta **Applica la stessa rotazione agli altri arredi dello stesso tipo**.
   Il numero tra parentesi indica quanti altri elementi cambieranno in tutta la stanza.
   Controlla gli ingombri vicino alle pareti. **Annulla** ripristina il gruppo in un solo passo.
 - Tocca prima un elemento e poi trascinalo. Le aperture scorrono sulle pareti.
@@ -334,7 +336,8 @@ con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta
   oltre a tipo, larghezza, profondità e altezza.
 - **↻ 90°** ruota intorno al centro, spostandolo se necessario per rientrare
   nella pianta. **Duplica** cerca spazio lungo la fila lasciando 10 cm di distanza,
-  poi seleziona la copia. **Elimina** rimuove l'elemento.
+  poi seleziona la copia. **⋮ → Elimina** rimuove l'elemento.
+- Con **Sposta** puoi trascinare da qualsiasi punto della pianta. **Fine** conferma lo spostamento e riporta alla vista di partenza. Con **Seleziona più** tocca gli elementi, controlla il conteggio e conferma **Elimina**.
 - **Annulla** ripristina fino a 24 modifiche nella sessione corrente. Un trascinamento
   conta come una modifica. **Doppioni** propone arredi dello stesso tipo con punteggio
   positivo e almeno l’80% di sovrapposizione rispetto all’ingombro più piccolo.
@@ -473,9 +476,9 @@ Se compare **Con pause**, ruota nel verso indicato e fermati su ciascun obiettiv
 
 CameraX ImageAnalysis richiede 1280 × 960 con fallback. Il telefono usa il timestamp del frame e interpola le pose vicine. Valuta il dettaglio sulla luminanza ed esclude frame senza posa, con rollio oltre 8°, variazione di inclinazione oltre 8° o direzione fuori dalla finestra di ±5°. Durante la rotazione richiede varianza del Laplaciano almeno 80 e preferisce i fotogrammi vicini alla direzione richiesta. Un fotogramma valido può essere confermato anche restando fermi per 450 ms. Con pochi dettagli, dopo 900 ms sullo stesso bersaglio, conserva il fotogramma migliore della seconda metà della pausa. Vedi le [prove su pareti uniformi](../benchmarks/results/vision-13/walls-133.md). Il giro scade dopo 90 secondi. Nessun MP4 o audio viene registrato. La prima immagine scelta fissa l’origine. Le 16 direzioni nominali vanno da 0° a 337,5° con passo 22,5° e campo visivo sovrapposto. Solo a giro completo i 16 JPEG entrano nella bozza. Il manifest locale conserva per ogni frame il bersaglio in `target_deg`, la posa effettiva e il tempo `elapsed_ns` in nanosecondi, stimato alla consegna nelle pause. La misura di chiusura confronta la prima vista con quella a fine giro. La ripresa interrotta riparte dall’inizio. Il sensore stima la rotazione, mentre altezza e dimensioni restano misure manuali.
 
-Dopo l’invio apri **Arredi**. Il pulsante **Foto · possibili arredi fuori stanza** apre una lista con selezione inizialmente vuota. Se le foto sono disponibili, controlla il riquadro di ogni oggetto. Anche misure imprecise della stanza possono spostare un oggetto oltre il perimetro. Spunta soltanto le proposte da escludere.
+Dopo l’invio apri **Verifica**. Il pulsante **Foto · possibili arredi fuori stanza** apre una lista con selezione inizialmente vuota. Se le foto sono disponibili, controlla il riquadro di ogni oggetto. Anche misure imprecise della stanza possono spostare un oggetto oltre il perimetro. Spunta soltanto le proposte da escludere.
 
-Scegli **Arredi → Controlla i bordi** per verificare gli arredi che compaiono solo in un ritaglio laterale. Se hai conservato le immagini, la foto evidenzia il riquadro di origine. Seleziona eventuali errori prima di toccare **Escludi**. **Annulla** ripristina l’intera selezione.
+Scegli **Verifica → Controlla i bordi** per verificare gli arredi che compaiono solo in un ritaglio laterale. Se hai conservato le immagini, la foto evidenzia il riquadro di origine. Seleziona eventuali errori prima di toccare **Escludi**. **Annulla** ripristina l’intera selezione.
 
 ### Otto foto manuali
 

@@ -20,9 +20,11 @@ import kotlin.math.roundToInt
 
 // The parent scrolls vertically, so its maximum height is unbounded.
 @Composable
-internal fun captureHeight(): androidx.compose.ui.unit.Dp {
+internal fun captureHeight(video: Boolean = false): androidx.compose.ui.unit.Dp {
     val pixels = LocalWindowInfo.current.containerSize.height
-    return with(LocalDensity.current) { (pixels.toDp() * .48f).coerceIn(200.dp, 520.dp) }
+    val height = with(LocalDensity.current) { pixels.toDp() }
+    return if (video) (height * .64f).coerceIn(280.dp, 640.dp)
+    else (height * .48f).coerceIn(200.dp, 520.dp)
 }
 
 @Composable

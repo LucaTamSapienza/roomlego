@@ -209,8 +209,21 @@ private fun DrawScope.drawEditorPlan(
         val color = if (target in invalid) danger else if (opening.type == "door") door else window
         if (selected == target) drawLine(ink, from, to, 14.dp.toPx())
         drawLine(color, from, to, 7.dp.toPx())
-        if (opening.type == "window") {
+        if (opening.kind == OpeningKind.WINDOW) {
             drawLine(Color.White, from, to, 2.dp.toPx())
+        } else if (opening.kind != OpeningKind.DOOR) {
+            drawLine(Color.White, from, to, 5.dp.toPx())
+            val path = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()))
+            drawLine(color, from, to, 1.5.dp.toPx(), pathEffect = path)
+            if (opening.kind == OpeningKind.ARCH) {
+                val inside = Offset(from.y - to.y, to.x - from.x) * .16f
+                val arch = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(from.x, from.y)
+                    val mid = (from + to) / 2f + inside
+                    quadraticTo(mid.x, mid.y, to.x, to.y)
+                }
+                drawPath(arch, color, style = Stroke(1.5.dp.toPx()))
+            }
         } else {
             // Conventional door symbol. Capture does not determine the hinge side.
             val span = (to - from).getDistance()

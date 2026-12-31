@@ -43,12 +43,18 @@ internal data class SweepGuide(
     val exposure: Exposure = Exposure.NORMAL, val pauseProgress: Float? = null
 )
 
+// The frame's delta already accounts for the first selected photo and north crossing.
+internal val SweepGuide.dialHeading: Double
+    get() = (videoAngle(target) - delta + 360.0) % 360.0
+
+internal fun videoTolerance(held: Boolean) = if (held) 3 else 5
+
 internal enum class SweepCue {
     LEVEL, DOWN, UP, LEFT, RIGHT, SLOW, DARK, BRIGHT, HOLD, WALL, CONTINUE
 }
 
 internal fun SweepGuide.cue(): SweepCue {
-    val tolerance = if (holding) 3 else 5
+    val tolerance = videoTolerance(holding)
     return when {
         abs(roll) > 8 -> SweepCue.LEVEL
         pitchError > 8 -> SweepCue.DOWN
@@ -125,7 +131,7 @@ internal class Sweep<T>(private val start: Pose) {
                 best = null
                 bestScore = 0.0
             }
-            val tolerance = if (sample.held) 3 else 5
+            val tolerance = videoTolerance(sample.held)
             val eligible = sample.stable && abs(delta) <= tolerance && abs(pose.roll) <= 8 &&
                 abs(pitchError) <= 8 && !tooFast && variance.isFinite() && variance >= 0 &&
                 exposure == Exposure.NORMAL

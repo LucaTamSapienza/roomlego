@@ -32,7 +32,7 @@ internal fun Floorplan.label(target: PlanElement): String {
     val direction = directions.getValue(wallOf(target))
     return when (target) {
         is PlanElement.Wall -> "Parete · $direction"
-        is PlanElement.Aperture -> "${if (opening(target).type == "door") "Porta" else "Finestra"} · $direction"
+        is PlanElement.Aperture -> "${opening(target).kind.label} · $direction"
         is PlanElement.Item -> "${item(target).name} · $direction"
     }
 }
@@ -76,7 +76,7 @@ internal fun Floorplan.invalidTargets(): Set<PlanElement> = buildSet {
     }
 }
 
-private fun Geometry.project(wall: String, p: Point) = when (wall) {
+internal fun Geometry.project(wall: String, p: Point) = when (wall) {
     "W1" -> p.x
     "W2" -> p.y
     "W3" -> widthM - p.x
@@ -152,11 +152,26 @@ internal fun Floorplan.freeCenter(wall: String, width: Double, desired: Double, 
     return best
 }
 
-internal fun Floorplan.insertOpening(wall: String, type: String): Opening? {
-    if (openings.size >= 256) return null
-    val width = if (type == "door") 0.9 else minOf(1.2, geometry.length(wall))
-    val center = freeCenter(wall, width, geometry.length(wall) / 2) ?: return null
-    return Opening(nextOpeningId(type), wall, center, width, type)
+internal fun Floorplan.insertOpening(wall: String, type: String): Opening? =
+    insertOpening(wall, if (type == "window") OpeningKind.WINDOW else OpeningKind.DOOR)
+
+internal fun Floorplan.insertOpening(
+    wall: String, kind: OpeningKind, desired: Double = geometry.length(wall) / 2
+): Opening? {
+    if (openings.size >= 256 || wall !in directions || !desired.isFinite()) return null
+    val length = geometry.length(wall)
+    val widths = when (kind) {
+        OpeningKind.DOOR -> listOf(.9)
+        OpeningKind.WINDOW -> listOf(minOf(1.2, length))
+        OpeningKind.PASSAGE, OpeningKind.ARCH -> listOf(1.2, 1.0, .9, .8, .7, .6)
+    }
+    // Prefer a narrower passage under the finger over a distant full-width one.
+    val best = widths.mapNotNull { width ->
+        freeCenter(wall, width, desired)?.let { center -> center to width }
+    }.minByOrNull { (center, width) -> round(maxOf(0.0, abs(center - desired) - width / 2) * 1000) }
+        ?: return null
+    return Opening(nextOpeningId(kind.wireType), wall, best.first, best.second, kind.wireType,
+        confidence = 0.0, profile = kind.profile)
 }
 
 internal fun Floorplan.nextOpeningId(type: String): String {

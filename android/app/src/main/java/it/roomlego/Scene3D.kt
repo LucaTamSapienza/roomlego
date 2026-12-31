@@ -25,7 +25,8 @@ internal enum class Layer3D { FLOOR, BASE, WALL, FURNITURE }
 
 internal data class Volume3D(
     val base: Bounds, val bottom: Double, val top: Double, val color: Int,
-    val outward: Point? = null, val layer: Layer3D = Layer3D.FLOOR, val room: Int = 0
+    val outward: Point? = null, val layer: Layer3D = Layer3D.FLOOR, val room: Int = 0,
+    val target: PlanElement? = null
 )
 
 internal enum class ViewMode3D(val label: String) {
@@ -161,7 +162,7 @@ internal fun buildScene3D(rooms: List<Room3D>): Scene3D {
             val origin = placement.world(g.onWall(wall, 0.0))
             val angle = (placement.rotationDeg + i * 90) % 360
             val openings = plan.openings.filter { it.wallId == wall }
-            addWall(volumes, origin, angle, g.length(wall), height, openings, wallDepth, index)
+            addWall(volumes, origin, angle, g.length(wall), height, openings, wallDepth, index, wall)
         }
         for (item in plan.furniture) {
             if (item.wallId !in setOf("W1", "W2", "W3", "W4") ||
@@ -180,21 +181,26 @@ internal fun buildScene3D(rooms: List<Room3D>): Scene3D {
             val inset = if (mounted) wallDepth - back else 0.0
             val delta = Point(0.0, inset).rotate(item.angle)
             val outward = if (mounted) Point(0.0, -1.0).rotate((item.angle + placement.rotationDeg) % 360) else null
+            val first = volumes.size
             addFurniture3D(volumes, placement,
                 item.copy(xM = item.xM + delta.x, yM = item.yM + delta.y),
                 height, outward, supportHeight(item, plan.furniture), index)
+            val target = PlanElement.Item(item.id)
+            for (i in first until volumes.size) volumes[i] = volumes[i].copy(target = target)
         }
     }
     return Scene3D(volumes)
 }
 
+internal const val PASSAGE_3D = 0x078D93
 internal const val DOOR_3D = 0x168268
 internal const val WINDOW_3D = 0x2689C0
 
 private fun addWall(
     volumes: MutableList<Volume3D>, origin: Point, angle: Int, length: Double,
-    height: Double, openings: List<Opening>, thickness: Double, room: Int
+    height: Double, openings: List<Opening>, thickness: Double, room: Int, wallId: String
 ) {
+    val wall = PlanElement.Wall(wallId)
     val outward = Point(0.0, -1.0).rotate(angle)
     val cut = minOf(0.16, height * 0.1)
     val lintel = minOf(2.1, height * 0.86)
@@ -205,7 +211,7 @@ private fun addWall(
 
     fun block(
         a: Double, b: Double, low: Double, high: Double, color: Int, hide: Boolean = true,
-        front: Double = 0.0, back: Double = thickness
+        front: Double = 0.0, back: Double = thickness, target: PlanElement = wall
     ) {
         if (a >= b || low >= high) return
         val start = origin + Point(a, front).rotate(angle)
@@ -213,13 +219,13 @@ private fun addWall(
         val base = Bounds(minOf(start.x, end.x), minOf(start.y, end.y),
             maxOf(start.x, end.x), maxOf(start.y, end.y))
         volumes += Volume3D(base, low, high, color, if (hide) outward else null,
-            if (hide) Layer3D.WALL else Layer3D.BASE, room)
+            if (hide) Layer3D.WALL else Layer3D.BASE, room, target)
     }
 
-    fun solid(a: Double, b: Double, top: Double, sillFrame: Int? = null) {
+    fun solid(a: Double, b: Double, top: Double, window: PlanElement.Aperture? = null) {
         block(a, b, 0.0, cut, trim, false)
-        if (sillFrame != null) block(a, b, cut, cut + cap, sillFrame, false)
-        block(a, b, if (sillFrame != null) cut + cap else cut, top - cap, wallColor)
+        if (window != null) block(a, b, cut, cut + cap, WINDOW_3D, false, target = window)
+        block(a, b, if (window != null) cut + cap else cut, top - cap, wallColor)
         block(a, b, top - cap, top, trim)
     }
 
@@ -230,29 +236,48 @@ private fun addWall(
         val b = minOf(length, opening.offsetM + opening.widthM / 2)
         if (a >= b) continue
         solid(cursor, a, height)
-        block(a, b, lintel, height - cap, wallColor)
+        val target = PlanElement.Aperture(opening.id)
         block(a, b, height - cap, height, trim)
+        if (opening.kind == OpeningKind.ARCH || opening.kind == OpeningKind.PASSAGE) {
+            // Keep the passage clear. Only the thin threshold survives the wall cut.
+            block(a, b, 0.0, 0.012, PASSAGE_3D, false, target = target)
+            val arch = opening.kind == OpeningKind.ARCH
+            val rise = if (arch) minOf((b - a) * .5, lintel * .25) else 0.0
+            val crown = lintel + minOf(rise * .45, (height - cap - lintel) * .65)
+            val slices = if (arch) 32 else 1
+            for (i in 0 until slices) {
+                val u = (i + .5) * 2 / slices - 1
+                val bottom = crown - rise * (1 - kotlin.math.sqrt(1 - u * u))
+                val x0 = a + (b - a) * i / slices
+                val x1 = a + (b - a) * (i + 1) / slices
+                block(x0, x1, bottom, bottom + cap, PASSAGE_3D, target = target)
+                block(x0, x1, bottom + cap, height - cap, wallColor)
+            }
+            cursor = b
+            continue
+        }
+        block(a, b, lintel, height - cap, wallColor)
         val window = opening.type == "window"
         val frame = if (window) WINDOW_3D else DOOR_3D
         val low = if (window) sill else 0.0
         val edge = minOf(0.045, (b - a) * 0.12, (lintel - low) * 0.08)
         if (window) {
-            solid(a, b, sill, frame)
-            block(a, b, sill, sill + edge, frame)
+            solid(a, b, sill, target)
+            block(a, b, sill, sill + edge, frame, target = target)
             block(a + edge, b - edge, sill + edge, lintel - edge, 0xA7D9EB,
-                front = thickness * 0.45, back = thickness * 0.55)
+                front = thickness * 0.45, back = thickness * 0.55, target = target)
             val mid = (a + b) / 2
-            block(mid - edge / 2, mid + edge / 2, sill + edge, lintel - edge, frame)
+            block(mid - edge / 2, mid + edge / 2, sill + edge, lintel - edge, frame, target = target)
         } else {
-            block(a, b, 0.0, cut * 0.18, frame, false)
+            block(a, b, 0.0, cut * 0.18, frame, false, target = target)
             // Gli stipiti restano visibili quando la parete viene tagliata.
-            block(a, a + edge, cut * 0.18, cut, frame, false)
-            block(b - edge, b, cut * 0.18, cut, frame, false)
+            block(a, a + edge, cut * 0.18, cut, frame, false, target = target)
+            block(b - edge, b, cut * 0.18, cut, frame, false, target = target)
         }
         val start = if (window) low else cut
-        block(a, a + edge, start, lintel - edge, frame)
-        block(b - edge, b, start, lintel - edge, frame)
-        block(a, b, lintel - edge, lintel, frame)
+        block(a, a + edge, start, lintel - edge, frame, target = target)
+        block(b - edge, b, start, lintel - edge, frame, target = target)
+        block(a, b, lintel - edge, lintel, frame, target = target)
         cursor = b
     }
     solid(cursor, length, height)

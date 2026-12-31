@@ -74,6 +74,13 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         }
         select(target)
     }
+    fun undo() {
+        if (!enabled || history.isEmpty()) return
+        val last = history.removeAt(history.lastIndex)
+        draft = last.plan
+        removed = last.removed
+        select(last.selected)
+    }
     fun leave() {
         if (!ui.busy) {
             if (dirty) panel = Panel.EXIT else back()
@@ -117,7 +124,16 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 }
             }
             Box(Modifier.weight(1f)) {
-                View3DButton(listOf(Placement(plan.roomId)), listOf(visible), room.roomName)
+                val edit = if (!editable) null else Edit3D(
+                    plan, selected, enabled, dirty, history.isNotEmpty(), !openingsOnly,
+                    message = ui.message, select = ::select, change = { next, target -> change(next, target) },
+                    undo = ::undo, save = { model.saveRoom(plan) },
+                    add = { select(null); panel = Panel.ADD },
+                    list = { panel = Panel.LIST },
+                    modify = { panel = if (selected is PlanElement.Item) Panel.ITEM else Panel.OPENING },
+                    delete = { panel = Panel.DELETE }
+                )
+                View3DButton(listOf(Placement(plan.roomId)), listOf(edit?.plan ?: visible), room.roomName, edit)
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -172,12 +188,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                                 Text(if (currentCheck != null) "Verifica" else if (count > 0) "Arredi · $count" else "Arredi")
                             }
                         }
-                        if (history.isNotEmpty()) TextButton({
-                            val last = history.removeAt(history.lastIndex)
-                            draft = last.plan
-                            removed = last.removed
-                            select(last.selected)
-                        }, enabled = enabled && history.isNotEmpty(), contentPadding = PaddingValues(6.dp)) {
+                        if (history.isNotEmpty()) TextButton(::undo, enabled = enabled && history.isNotEmpty(), contentPadding = PaddingValues(6.dp)) {
                             Text("Annulla")
                         }
                         if (target != null) {
@@ -189,20 +200,11 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         when (target) {
                             is PlanElement.Wall -> {
-                                for (type in listOf("door", "window")) {
-                                    val name = if (type == "door") "Porta" else "Finestra"
-                                    FilledTonalButton({
-                                        val opening = plan.insertOpening(target.id, type)
-                                        if (opening == null) {
-                                            issue = "Spazio insufficiente per $name. Verifica le misure."
-                                        } else change(plan.replace(opening), PlanElement.Aperture(opening.id))
-                                    }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
-                                        Text("+ $name")
-                                    }
+                                OpeningButtons(enabled) { kind ->
+                                    val opening = plan.insertOpening(target.id, kind)
+                                    if (opening == null) issue = "Spazio insufficiente. Scegli un’altra parete."
+                                    else change(plan.replace(opening), PlanElement.Aperture(opening.id))
                                 }
-                                FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f),
-                                    enabled = enabled && plan.furniture.size + removed.size < 512,
-                                    contentPadding = PaddingValues(4.dp)) { Text("+ Arredo") }
                             }
                             null -> {
                                 Button({ panel = Panel.ADD }, Modifier.weight(1f), enabled = enabled,
@@ -244,6 +246,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                             }
                         }
                     }
+                    if (target is PlanElement.Wall) {
+                        OutlinedButton({ panel = Panel.ITEM }, Modifier.fillMaxWidth(),
+                            enabled = enabled && plan.furniture.size + removed.size < 512) { Text("+ Arredo") }
+                    }
                     if (ui.conflict || room.syncStatus == "PENDING_SYNC") {
                         OutlinedButton({ model.refreshRoom(plan) }, Modifier.fillMaxWidth(), enabled = enabled) {
                             Text(if (ui.conflict) "Ricarica dal Cloud" else "Aggiorna stato")
@@ -283,9 +289,9 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     Button({ panel = Panel.ITEM }, Modifier.fillMaxWidth(),
                         enabled = enabled && plan.furniture.size + removed.size < 512) { Text("+ Arredo") }
                     if (canMarkPhoto) FilledTonalButton({ panel = Panel.PHOTO }, Modifier.fillMaxWidth()) {
-                        Text("Porta o finestra da foto")
+                        Text("Apertura da foto")
                     }
-                    Text("Per aggiungere a mano una porta o finestra, scegli la parete.")
+                    Text("Per aggiungere una porta, un varco, un arco o una finestra scegli la parete.")
                     for ((wall, name) in directions) {
                         OutlinedButton({ select(PlanElement.Wall(wall)) }, Modifier.fillMaxWidth()) {
                             Text("$name · ${number(plan.geometry.length(wall))} m")

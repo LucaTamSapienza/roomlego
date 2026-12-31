@@ -103,7 +103,23 @@ data class Opening(
     val type: String = "door",
     val confidence: Double = 1.0,
     val confirmed: Boolean = false,
-    val needsReview: Boolean = false
+    val needsReview: Boolean = false,
+    val profile: String? = null
+)
+
+internal enum class OpeningKind(val label: String, val wireType: String, val profile: String? = null) {
+    DOOR("Porta", "door"),
+    PASSAGE("Varco", "door", "passage"),
+    ARCH("Arco", "door", "arch"),
+    WINDOW("Finestra", "window")
+}
+
+internal val Opening.kind: OpeningKind
+    get() = OpeningKind.entries.find { it.wireType == type && it.profile == profile }
+        ?: if (type == "window") OpeningKind.WINDOW else OpeningKind.DOOR
+
+internal fun Opening.asKind(kind: OpeningKind) = copy(
+    type = kind.wireType, profile = kind.profile
 )
 
 internal fun Floorplan.forPublication(): Floorplan {

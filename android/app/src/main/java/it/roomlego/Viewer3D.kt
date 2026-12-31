@@ -4,6 +4,9 @@ import android.opengl.GLSurfaceView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -13,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -31,7 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun View3DButton(placements: List<Placement>, plans: List<Floorplan>, title: String) {
+internal fun View3DButton(placements: List<Placement>, plans: List<Floorplan>, title: String, edit: Edit3D? = null) {
     val rooms = remember(placements, plans) { rooms3D(placements, plans) }
     var snapshot by remember { mutableStateOf<List<Room3D>?>(null) }
     val focus = LocalFocusManager.current
@@ -46,20 +50,19 @@ internal fun View3DButton(placements: List<Placement>, plans: List<Floorplan>, t
             onDismissRequest = { snapshot = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            Viewer3D(selected, title) { snapshot = null }
+            Viewer3D(if (edit == null) selected else rooms, title, edit) { snapshot = null }
         }
     }
 }
 
 @Composable
-private fun Viewer3D(rooms: List<Room3D>, title: String, close: () -> Unit) {
+private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
-    val renderer by produceState<Renderer3D?>(null, rooms) {
-        value = withContext(Dispatchers.Default) {
-            Renderer3D(buildScene3D(rooms)) { failed = true }
-        }
+    val renderer = remember { Renderer3D { failed = true } }
+    val prepared by produceState<PreparedScene?>(null, rooms) {
+        value = withContext(Dispatchers.Default) { PreparedScene(buildScene3D(rooms)) }
     }
-    val ready = renderer
+    val ready = prepared
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding()) {
             Row(
@@ -74,6 +77,12 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, close: () -> Unit) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                if (edit != null) {
+                    TextButton(edit.undo, enabled = edit.enabled && edit.canUndo,
+                        contentPadding = PaddingValues(4.dp)) { Text("Annulla") }
+                    FilledTonalButton(edit.save, enabled = edit.enabled && edit.dirty,
+                        contentPadding = PaddingValues(8.dp)) { Text("Salva") }
+                }
                 TextButton(close) { Text("Chiudi") }
             }
             when {
@@ -83,16 +92,26 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, close: () -> Unit) {
                 ready == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                else -> ViewerBoard(ready, rooms)
+                else -> ViewerBoard(renderer, ready, rooms, edit)
             }
         }
     }
 }
 
 @Composable
-private fun ViewerBoard(renderer: Renderer3D, rooms: List<Room3D>) {
-    var view by remember(renderer) { mutableStateOf(View3D()) }
-    var showFurniture by remember(renderer) { mutableStateOf(true) }
+private fun ViewerBoard(renderer: Renderer3D, ready: PreparedScene, rooms: List<Room3D>, edit: Edit3D?) {
+    var showFurniture by remember { mutableStateOf(edit?.initialFurniture ?: true) }
+    var view by remember { mutableStateOf(View3D(furniture = showFurniture)) }
+    val touch = remember(edit?.plan) { Touch3D() }
+    LaunchedEffect(edit?.selected) {
+        touch.moving = false
+        touch.error = null
+        if (edit?.selected !is PlanElement.Wall) touch.offset = null
+        if (edit?.selected is PlanElement.Item && !view.furniture) {
+            view = view.copy(furniture = true)
+            showFurniture = true
+        }
+    }
     var aspect by remember(renderer) { mutableFloatStateOf(0f) }
     val selected = view.room?.let { listOf(rooms[it]) } ?: rooms
     val hasFurniture = selected.any { it.plan.furniture.isNotEmpty() }
@@ -103,13 +122,14 @@ private fun ViewerBoard(renderer: Renderer3D, rooms: List<Room3D>) {
             next.mode == ViewMode3D.OPENINGS -> false
             else -> showFurniture
         }
-        view = renderer.scene.preset(next.copy(furniture = furniture), aspect)
+        if (!furniture && edit?.selected is PlanElement.Item) edit.select(null)
+        view = ready.scene.preset(next.copy(furniture = furniture), aspect)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 380.dp && maxWidth >= 520.dp
         val canvas: @Composable (Modifier) -> Unit = { modifier ->
-            SceneCanvas(renderer, view, rooms, modifier, onAspect = { ratio ->
+            SceneCanvas(renderer, ready, view, rooms, modifier, edit, touch, onAspect = { ratio ->
                 val initial = aspect == 0f
                 aspect = ratio
                 if (initial) frame(view)
@@ -118,20 +138,23 @@ private fun ViewerBoard(renderer: Renderer3D, rooms: List<Room3D>) {
             }
         }
         val controls: @Composable () -> Unit = {
-            ViewerControls(view, rooms, hasFurniture, compact, onFrame = ::frame) {
+            ViewerControls(view, rooms, hasFurniture, compact || edit != null, onFrame = ::frame) {
                 if (view.mode != ViewMode3D.OPENINGS) showFurniture = it
+                if (!it && edit?.selected is PlanElement.Item) edit.select(null)
                 view = view.copy(furniture = it)
             }
+            if (edit != null) EditControls(edit, touch)
         }
         if (compact) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 canvas(Modifier.weight(1f).fillMaxHeight())
-                Column(Modifier.width(270.dp).padding(horizontal = 12.dp)) { controls() }
+                Column(Modifier.width(if (edit != null) 314.dp else 270.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { controls() }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 canvas(Modifier.weight(1f).fillMaxWidth())
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { controls() }
+                Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .55f).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 6.dp)) { controls() }
             }
         }
     }
@@ -236,12 +259,16 @@ private fun RoomMenu(rooms: List<Room3D>, selected: Int?, choose: (Int?) -> Unit
 
 @Composable
 private fun SceneCanvas(
-    renderer: Renderer3D, view: View3D, rooms: List<Room3D>, modifier: Modifier,
+    renderer: Renderer3D, ready: PreparedScene, view: View3D, rooms: List<Room3D>, modifier: Modifier,
+    edit: Edit3D?, touch: Touch3D,
     onAspect: (Float) -> Unit, move: (Float, Float, Float) -> Unit
 ) {
     var surface by remember { mutableStateOf<GLSurfaceView?>(null) }
     val background = MaterialTheme.colorScheme.surfaceContainer.toArgb()
     val onMove by rememberUpdatedState(move)
+    val onTap by rememberUpdatedState { w: Float, h: Float, p: Offset, radius: Float ->
+        if (edit != null) touch.tap(edit, ready.scene, view, w, h, p.x, p.y, radius)
+    }
     Box(modifier.onSizeChanged { size ->
         if (size.width > 0 && size.height > 0) onAspect(size.width.toFloat() / size.height)
     }) {
@@ -255,18 +282,33 @@ private fun SceneCanvas(
                 }
             },
             update = { gl ->
+                renderer.frame = ready
                 renderer.view = view
                 renderer.background = background
                 gl.requestRender()
             },
-            modifier = Modifier.fillMaxSize().pointerInput(renderer) {
+            modifier = Modifier.fillMaxSize().pointerInput(edit != null) {
+                if (edit != null) detectTapGestures { point ->
+                    onTap(size.width.toFloat(), size.height.toFloat(), point, 10.dp.toPx())
+                }
+            }.pointerInput(renderer) {
                 detectTransformGestures { _, movement, zoom, _ ->
                     onMove(movement.x, movement.y, zoom)
                 }
             }
         )
+        edit?.selected?.let { target ->
+            val accent = MaterialTheme.colorScheme.primary
+            Canvas(Modifier.fillMaxSize()) {
+                val point = ready.scene.anchor(view, size.width, size.height, target) ?: return@Canvas
+                val at = Offset(point.x.toFloat(), point.y.toFloat())
+                val radius = if (target is PlanElement.Item) 13.dp.toPx() else 9.dp.toPx()
+                drawCircle(Color.White, radius, at, style = Stroke(4.dp.toPx()))
+                drawCircle(accent, radius, at, style = Stroke(2.5.dp.toPx()))
+            }
+        }
         if (view.mode != ViewMode3D.PERSPECTIVE && view.room == null && rooms.size > 1 && !view.furniture) {
-            RoomLabels(renderer.scene, view, rooms)
+            RoomLabels(ready.scene, view, rooms)
         }
         surface?.let { gl ->
             LifecycleResumeEffect(gl) {

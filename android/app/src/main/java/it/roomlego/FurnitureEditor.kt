@@ -171,20 +171,32 @@ internal fun RoomDimensions(plan: Floorplan, close: () -> Unit, save: (Floorplan
         dismissButton = { TextButton(close) { Text("Annulla") } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun KindChoices(kind: OpeningKind, choose: (OpeningKind) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (option in OpeningKind.entries) {
+            FilterChip(kind == option, { choose(option) }, { Text(option.label) })
+        }
+    }
+}
+
 @Composable
 internal fun OpeningDialog(plan: Floorplan, current: Opening, close: () -> Unit, save: (Opening) -> Unit) {
+    var kind by remember { mutableStateOf(current.kind) }
     var wall by remember { mutableStateOf(current.wallId) }
     var center by remember { mutableStateOf(field(current.offsetM)) }
     var width by remember { mutableStateOf(field(current.widthM)) }
     val offset = measure(center, current.offsetM)
     val span = measure(width, current.widthM)
-    val next = if (offset != null && span != null) current.copy(
+    val next = if (offset != null && span != null) current.asKind(kind).copy(
         wallId = wall, offsetM = offset, widthM = span, needsReview = false
     ) else null
     val valid = next != null && PlanElement.Aperture(current.id) !in plan.replace(next).invalidTargets()
-    AlertDialog(onDismissRequest = close, title = { Text(if (current.type == "door") "Porta" else "Finestra") },
+    AlertDialog(onDismissRequest = close, title = { Text("Modifica apertura") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                KindChoices(kind) { kind = it }
                 WallField(plan.geometry, wall) { wall = it }
                 Dimension("Centro", center, Modifier.fillMaxWidth()) { center = it }
                 Dimension("Larghezza", width, Modifier.fillMaxWidth()) { width = it }

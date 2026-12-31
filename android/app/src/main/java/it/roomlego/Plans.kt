@@ -226,4 +226,4 @@ fun Builder(ui: Ui, model: RoomModel) {
     }
 }
 
-private fun Door.label() = "${room.roomName} · ${directions[opening.wallId]} · ${opening.id} · ${number(opening.widthM)} m"
+private fun Door.label() = "${room.roomName} · ${directions[opening.wallId]} · ${opening.kind.label} ${opening.id} · ${number(opening.widthM)} m"

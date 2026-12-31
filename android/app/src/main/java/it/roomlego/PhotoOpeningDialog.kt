@@ -33,7 +33,7 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
         CaptureArchive(context.filesDir, context.noBackupFilesDir, ui.scope, plan.buildingId)
     }
     var index by remember { mutableIntStateOf(0) }
-    var type by remember { mutableStateOf(existing?.type ?: "door") }
+    var kind by remember { mutableStateOf(existing?.kind ?: OpeningKind.DOOR) }
     var taps by remember { mutableStateOf(emptyList<Jamb>()) }
     var error by remember { mutableStateOf<String?>(null) }
     var meta by remember(archive) { mutableStateOf<Metadata?>(null) }
@@ -58,7 +58,7 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
                     return@Column
                 }
                 Text(when (taps.size) {
-                    0 -> "Tocca un bordo verticale della porta o finestra."
+                    0 -> "Tocca un bordo verticale dell’apertura."
                     1 -> "Tocca il bordo opposto. Puoi cambiare fotogramma."
                     else -> "Controlla la stima. La posizione dipende dalle misure e dalla direzione di ripresa."
                 })
@@ -113,14 +113,10 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
                     }
                 }
                 val result = if (taps.size == 2) runCatching {
-                    plan.fromJambs(taps[0], taps[1], type, existing?.id)
+                    plan.fromJambs(taps[0], taps[1], kind.wireType, existing?.id).asKind(kind)
                 } else null
                 val opening = result?.getOrNull()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(type == "door", { type = "door" }, { Text("Porta") })
-                    FilterChip(type == "window", { type = "window" }, { Text("Finestra") })
-                }
+                KindChoices(kind) { kind = it }
                 (error ?: result?.exceptionOrNull()?.message)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (opening != null) Text("Parete · ${directions[opening.wallId]} · ${number(opening.widthM)} m",
                     style = MaterialTheme.typography.titleMedium)

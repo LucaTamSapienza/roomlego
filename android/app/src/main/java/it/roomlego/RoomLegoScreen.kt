@@ -57,6 +57,13 @@ import kotlin.math.sin
 fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composable () -> Unit) {
     ObserveBuilding(ui, model)
     val blocked = ui.busy || shooting
+    var sendingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val sending = if (ui.page == Page.BUILDING && ui.busy) {
+        ui.drafts.firstOrNull { it.requestId == sendingId }
+    } else null
+    LaunchedEffect(ui.busy) {
+        if (!ui.busy) sendingId = null
+    }
     val formState = rememberSaveableStateHolder()
     if (ui.page != Page.NEW && ui.page != Page.CAPTURE) {
         LaunchedEffect(ui.page) { formState.removeState("newRoom") }
@@ -72,12 +79,13 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
         if (!blocked) back()
     }
     RoomLegoTheme { darkMode, setDarkMode ->
+        if (sending != null) UploadDialog(sending)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 if (ui.page != Page.EDIT) {
                     ScreenHeader(ui, blocked, back) { model.go(Page.SETTINGS) }
                 }
-                if (blocked) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (blocked && sending == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 key(ui.page, ui.selected, ui.room?.confirmed) {
                     if (ui.page == Page.EDIT) {
                         Editor(ui, model, back)
@@ -90,7 +98,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                             Modifier.weight(1f).verticalScroll(scroll).padding(top = 16.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            ui.message?.let { Feedback(it, ui.failed || ui.conflict) }
+                            if (sending == null) ui.message?.let { Feedback(it, ui.failed || ui.conflict) }
                             ui.listenerError?.let { Feedback(it, error = true) }
                             if (ui.conflict) {
                                 OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
@@ -98,7 +106,10 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                             when (ui.page) {
                                 Page.HOME -> Home(ui, model)
                                 Page.SETTINGS -> Settings(ui, model, darkMode, setDarkMode)
-                                Page.BUILDING -> BuildingScreen(ui, model)
+                                Page.BUILDING -> BuildingScreen(ui, model) { draft ->
+                                    sendingId = draft.requestId
+                                    model.upload(draft)
+                                }
                                 Page.NEW -> formState.SaveableStateProvider("newRoom") {
                                     RoomForm(ui.canUseTestImages, model::start)
                                 }
@@ -372,7 +383,7 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
 }
 
 @Composable
-private fun BuildingScreen(ui: Ui, model: RoomModel) {
+private fun BuildingScreen(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
     val detail = ui.detail!!
     val colors = MaterialTheme.colorScheme
     val confirmed = detail.rooms.filter { it.confirmed }
@@ -395,7 +406,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
     }
     if (ui.drafts.isNotEmpty()) {
         SectionHeading("Bozze sul telefono")
-        for (draft in ui.drafts) key(draft.requestId) { DraftCard(draft, ui, model) }
+        for (draft in ui.drafts) key(draft.requestId) { DraftCard(draft, ui, model, upload) }
     }
     SectionHeading("Stanze") {
         TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
@@ -436,11 +447,10 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
 }
 
 @Composable
-private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
+private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
     val colors = MaterialTheme.colorScheme
     var discard by rememberSaveable { mutableStateOf(false) }
     var save by rememberSaveable { mutableStateOf(false) }
-    var sending by rememberSaveable { mutableStateOf(false) }
     val received = ui.detail!!.rooms.any { it.requestId == draft.requestId && it.authorUid == ui.uid }
     val complete = draft.complete
     val saved = ui.captures.any { it.id == draft.requestId }
@@ -484,10 +494,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
                         }
                     }
                     Button(
-                        onClick = {
-                            sending = true
-                            model.upload(draft)
-                        },
+                        onClick = { upload(draft) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         enabled = !ui.busy
                     ) { Text("Invia ${draft.count} foto") }
@@ -520,24 +527,23 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
         confirmButton = { TextButton({ save = false; model.saveCapture(draft) }) { Text("Salva copia") } },
         dismissButton = { TextButton({ save = false }) { Text("Annulla") } }
     )
-    if (sending && ui.busy) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Ricostruzione in corso") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(draft.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
-                        overflow = TextOverflow.Ellipsis)
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Il server riceve le ${draft.count} foto e prepara la pianta. Attendi qualche istante.")
-                }
-            },
-            confirmButton = {}
-        )
-    }
-    LaunchedEffect(ui.busy) {
-        if (!ui.busy) sending = false
-    }
+}
+
+@Composable
+private fun UploadDialog(draft: Draft) {
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text("Ricostruzione in corso") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(draft.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Il server riceve le ${draft.count} foto e prepara la pianta. Attendi qualche istante.")
+            }
+        },
+        confirmButton = {}
+    )
 }
 
 @Composable
@@ -592,7 +598,9 @@ internal fun CaptureScreen(
     var editHeight by remember(burst) { mutableStateOf(false) }
     val height = calibration?.cameraHeightM ?: lensHeight
 
-    Text(burst.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (guide == null) {
+        Text(burst.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     if (closing) {
         Text("${burst.count} foto salvate", style = MaterialTheme.typography.titleMedium)
         if (reference == null || !sensorReady || !ready) {
@@ -647,18 +655,18 @@ internal fun CaptureScreen(
         }
         return
     }
-    if (videoMode) {
-        val frame = guide?.target ?: 0
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Video guidato", style = MaterialTheme.typography.titleMedium)
-            Text("$frame di $VIDEO_FRAME_COUNT", color = colors.primary, fontWeight = FontWeight.Bold)
-        }
-        CaptureProgress(frame, VIDEO_FRAME_COUNT)
-    } else Guide(burst, pose)
-
-    AndroidView(factory = { preview }, modifier = board)
+    if (guide == null) {
+        if (videoMode) {
+            Text("Video guidato · $VIDEO_FRAME_COUNT foto", style = MaterialTheme.typography.titleMedium)
+        } else Guide(burst, pose)
+    }
+    val frame = if (guide == null) board else Modifier.fillMaxWidth().height(captureHeight(video = true))
+        .clip(RoundedCornerShape(16.dp)).background(Color.Black)
+    Box(frame) {
+        AndroidView(factory = { preview }, modifier = Modifier.matchParentSize())
+        if (guide != null) VideoGuide(guide, pose)
+    }
     if (guide != null) {
-        VideoGuide(guide, pose)
         OutlinedButton(stopVideo, modifier = action) { Text("Annulla ripresa") }
         return
     }
@@ -713,32 +721,6 @@ internal fun CaptureScreen(
             Text("Conserva foto e dati dei sensori sul telefono per la verifica, anche dopo l’invio.",
                 style = MaterialTheme.typography.bodyMedium)
         }
-    }
-}
-
-@Composable
-private fun VideoGuide(guide: SweepGuide, pose: Pose?) {
-    val degrees = abs(guide.delta).roundToInt()
-    val instruction = when (guide.cue()) {
-        SweepCue.LEVEL -> "Raddrizza il telefono e mantienilo in verticale."
-        SweepCue.DOWN -> "Riporta il telefono all’inclinazione iniziale. Punta più in basso."
-        SweepCue.UP -> "Riporta il telefono all’inclinazione iniziale. Punta più in alto."
-        SweepCue.LEFT -> "Torna a sinistra di $degrees° e fermati."
-        SweepCue.RIGHT -> if (guide.holding) "Ruota a destra di $degrees° e fermati."
-            else "Ruota lentamente a destra di $degrees°."
-        SweepCue.SLOW -> "Rallenta e fermati sul bersaglio."
-        SweepCue.DARK -> "Immagine troppo scura. Controlla la lente o accendi una luce."
-        SweepCue.BRIGHT -> "Immagine troppo chiara. Evita la luce diretta."
-        SweepCue.HOLD -> "Tieni fermo il telefono per lo scatto."
-        SweepCue.WALL -> "Pochi dettagli. Resta fermo per un secondo."
-        SweepCue.CONTINUE -> "Continua lentamente a destra."
-    }
-    val angle = videoAngle(guide.target).toString().removeSuffix(".0").replace('.', ',')
-    val step = if (guide.holding) "Pausa" else "Obiettivo"
-    CaptureTilt(pose, false, "$step $angle° · $instruction")
-    guide.pauseProgress?.let { fraction ->
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.tertiary)
     }
 }
 

@@ -9,7 +9,7 @@ import javax.microedition.khronos.opengles.GL10
 
 private const val STRIDE = 3 * Float.SIZE_BYTES + 4
 
-private class Mesh3D(
+internal class Mesh3D(
     val layer: Layer3D, val outward: Point?, val vertices: ByteBuffer,
     val spans: Map<Int, IntRange>
 )
@@ -71,11 +71,16 @@ private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
     vertex(x0, y1, z1, 1f)
 }
 
-internal class Renderer3D(val scene: Scene3D, private val failed: () -> Unit) : GLSurfaceView.Renderer {
+internal class PreparedScene(val scene: Scene3D) {
+    val meshes = scene.meshes()
+}
+
+internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Renderer {
     @Volatile var view = View3D()
     @Volatile var background = 0xE9EDF5
-    private val meshes = scene.meshes()
-    private val buffers = IntArray(meshes.size)
+    @Volatile var frame: PreparedScene? = null
+    private var active: PreparedScene? = null
+    private var buffers = IntArray(0)
     private var matrix = -1
     private var aspect = 1f
 
@@ -110,11 +115,25 @@ internal class Renderer3D(val scene: Scene3D, private val failed: () -> Unit) : 
         matrix = glGetUniformLocation(program, "projection")
         glEnableVertexAttribArray(0)
         glEnableVertexAttribArray(1)
+        active = null
+        buffers = IntArray(0)
+        checkGl()
+    }
+
+    private fun upload(next: PreparedScene) {
+        if (buffers.isNotEmpty()) glDeleteBuffers(buffers.size, buffers, 0)
+        val meshes = next.meshes
+        buffers = IntArray(meshes.size)
         glGenBuffers(buffers.size, buffers, 0)
         for ((i, mesh) in meshes.withIndex()) {
             glBindBuffer(GL_ARRAY_BUFFER, buffers[i])
             glBufferData(GL_ARRAY_BUFFER, mesh.vertices.remaining(), mesh.vertices, GL_STATIC_DRAW)
         }
+        active = next
+        checkGl()
+    }
+
+    private fun checkGl() {
         if (matrix < 0 || glGetError() != GL_NO_ERROR) {
             matrix = -1
             failed()
@@ -138,6 +157,11 @@ internal class Renderer3D(val scene: Scene3D, private val failed: () -> Unit) : 
         glClearColor((bg shr 16 and 255) / 255f, (bg shr 8 and 255) / 255f, (bg and 255) / 255f, 1f)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         if (matrix < 0) return
+        val next = frame ?: return
+        if (active !== next) upload(next)
+        if (matrix < 0) return
+        val scene = next.scene
+        val meshes = next.meshes
         val current = view
         glUniformMatrix4fv(matrix, 1, false, scene.projection(current, aspect), 0)
         for ((i, mesh) in meshes.withIndex()) {

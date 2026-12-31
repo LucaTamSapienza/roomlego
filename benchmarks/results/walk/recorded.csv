@@ -1,0 +1,7 @@
+scan,frames,centres_in_frame,centres_in_matching_box,annotated,predicted,other,matches_30cm,mean_30cm,matches_60cm,mean_60cm,valid
+41069021,16,16,11,18,7,4,4,0.1909,5,0.2672,True
+41069042,16,5,2,6,4,0,3,0.1418,3,0.1418,True
+41069048,16,1,1,1,1,1,0,,0,,True
+41125696,16,12,8,16,3,2,2,0.1183,2,0.1183,True
+41125718,16,4,4,4,4,1,1,0.2794,3,0.4029,True
+41125756,16,2,2,2,1,2,0,,0,,True

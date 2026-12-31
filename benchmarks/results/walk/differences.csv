@@ -1,0 +1,7 @@
+category,method,reference,delta_f1,lower,upper
+furniture,short,center,0.40625,0.33806,0.47495
+furniture,short,static,0.05708,0.01905,0.09583
+furniture,short,walk,0.06601,0.03124,0.0987
+openings,short,center,0.04163,-0.00638,0.0923
+openings,short,static,-0.03053,-0.06836,0.01016
+openings,short,walk,-0.02058,-0.06329,0.02096

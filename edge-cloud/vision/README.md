@@ -39,6 +39,15 @@ Usa le Application Default Credentials (ADC) già attive sul Mac. L’operatore 
 
 Imposta `FIREBASE_PROJECT_ID` al progetto Firebase, `CLOUD_API_URL` all’output Terraform `api_url` e, separatamente, `EDGE_SERVICE_ACCOUNT` all’email dell’output `edge_service_account`. Lascia `ROOMLEGO_DEMO` e `GOOGLE_APPLICATION_CREDENTIALS` assenti per usare le ADC utente locali. Non montare mai le ADC utente in un container Docker e non copiarle in un’immagine.
 
+Lo script [edge-macos.sh](../../scripts/edge-macos.sh) rispetta `CLOUDSDK_CONFIG`. In sua assenza, se trova le ADC nella directory SDK specifica del progetto, usa quella directory e il progetto di quota corrispondente. In caso di riautenticazione richiesta, dalla shell locale con `FIREBASE_PROJECT_ID` già impostato usa
+
+```sh
+export CLOUDSDK_CONFIG="$HOME/Library/Application Support/RoomLego/gcp/$FIREBASE_PROJECT_ID/sdk"
+gcloud auth login --update-adc --project="$FIREBASE_PROJECT_ID"
+```
+
+Riavvia i processi Edge attivi dopo il rinnovo. Verifica gli header `X-RoomLego-Outbox-Pending` e `X-RoomLego-Outbox-Rejected` di `GET /health` per ogni indirizzo. I due listener hanno code separate. Una risposta HTTP 200 da sola indica soltanto che il processo risponde. Confronta le proposte in attesa con quelle in Firestore prima di dichiarare riuscita la sincronizzazione.
+
 Per YOLO usa un ambiente dedicato con i pesi già preparati in `weights/` secondo la [procedura di preparazione](#yolo-world-v2-large-e-depth-anything-v2-metric-indoor-small).
 
 ```sh

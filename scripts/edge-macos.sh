@@ -104,6 +104,13 @@ fi
 
 cd "$(dirname "$0")/../edge-cloud/vision"
 unset ROOMLEGO_DEMO GOOGLE_APPLICATION_CREDENTIALS
+# Prefer project-local Application Default Credentials when configured.
+# Retain a caller's explicit SDK location and the standard fallback.
+project_sdk="$HOME/Library/Application Support/RoomLego/gcp/$FIREBASE_PROJECT_ID/sdk"
+if [[ -z ${CLOUDSDK_CONFIG:-} && -f "$project_sdk/application_default_credentials.json" ]]; then
+    export CLOUDSDK_CONFIG="$project_sdk"
+    export GOOGLE_CLOUD_QUOTA_PROJECT="$FIREBASE_PROJECT_ID"
+fi
 export FIREBASE_PROJECT_ID DEPLOY_MODE=edge VISION_BACKEND=yolo ROOMLEGO_BENCHMARK=1
 export CLOUD_API_URL="$api_url" EDGE_SERVICE_ACCOUNT="$service_account"
 export OUTBOX_PATH="$edge_dir/outbox$suffix.db"

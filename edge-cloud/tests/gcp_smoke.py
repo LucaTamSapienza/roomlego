@@ -275,7 +275,11 @@ def run():
         httpx.Client(timeout=30, trust_env=False) as client,
     ):
         os.environ.update(
-            DEPLOY_MODE="edge", VISION_BACKEND="yolo", OUTBOX_PATH=f"{tmp}/outbox.db"
+            DEPLOY_MODE="edge",
+            VISION_BACKEND="yolo",
+            ROOMLEGO_BENCHMARK="1",
+            ROOMLEGO_QUALITY="0",
+            OUTBOX_PATH=f"{tmp}/outbox.db",
         )
         with ExitStack() as cleanup, TestClient(app) as edge:
             cloud = app.state.cloud

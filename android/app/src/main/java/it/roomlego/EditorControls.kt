@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -126,7 +127,7 @@ internal fun EditorAction(
         colors = if (primary) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
             containerColor = colors.surfaceVariant, contentColor = colors.onSurface
         ), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
-        if (icon != null && (LocalDensity.current.fontScale <= 1.25f || icon == Icons.Default.Refresh)) {
+        if (icon != null && (LocalDensity.current.fontScale <= 1.25f || icon == Icons.Default.Refresh || icon == Icons.Default.Check)) {
             Icon(icon, null, Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
         }

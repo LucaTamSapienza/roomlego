@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -71,12 +72,18 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.safeDrawingPadding()) {
             if (edit != null) {
-                val status = if (edit.dirty) "Modifiche da salvare" else edit.plan.objectCounts()
-                EditorHeader(title, status, "Chiudi vista 3D", close, close = true) {
-                    if (edit.batch.items == null) {
-                        EditorIcon(UndoIcon, "Annulla ultima modifica", edit.enabled && edit.canUndo, edit.undo)
-                        EditorAction("Salva", edit.save, Modifier.widthIn(min = 70.dp),
-                            edit.enabled && edit.dirty, primary = edit.dirty)
+                val status = when {
+                    edit.dirty -> "Modifiche da salvare"
+                    LocalDensity.current.fontScale > 1.2f -> "Proposta · v${edit.plan.version}"
+                    else -> edit.plan.objectCounts()
+                }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    EditorHeader(title, status, "Chiudi vista 3D", close, close = true) {
+                        if (edit.batch.items == null) {
+                            EditorIcon(UndoIcon, "Annulla ultima modifica", edit.enabled && edit.canUndo, edit.undo)
+                            EditorAction("Salva", edit.save, Modifier.widthIn(min = 70.dp),
+                                edit.enabled && edit.dirty, primary = edit.dirty)
+                        }
                     }
                 }
             } else {
@@ -189,35 +196,52 @@ private fun SceneTools(
     view: View3D, hasFurniture: Boolean, onFrame: (View3D) -> Unit, onFurniture: (Boolean) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    AdaptiveEditorRow {
-        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-            ViewMode3D.entries.forEachIndexed { index, mode ->
-                SegmentedButton(
-                    selected = mode == view.mode,
-                    onClick = { onFrame(view.copy(mode = mode)) },
-                    shape = SegmentedButtonDefaults.itemShape(index, ViewMode3D.entries.size),
-                    icon = {},
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = colors.primaryContainer,
-                        activeContentColor = colors.onPrimaryContainer,
-                        activeBorderColor = colors.primary,
-                        inactiveContainerColor = colors.surface,
-                        inactiveContentColor = colors.onSurface,
-                        inactiveBorderColor = colors.outline
-                    ),
-                    modifier = Modifier.weight(if (index == 0) .72f else 1.28f).heightIn(min = 48.dp)
-                ) {
-                    Text(mode.label, style = MaterialTheme.typography.editorAction)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val wrap = maxWidth < 306.dp * LocalDensity.current.fontScale && hasFurniture
+        val modes: @Composable (Modifier) -> Unit = { modifier ->
+            SingleChoiceSegmentedButtonRow(modifier) {
+                ViewMode3D.entries.forEachIndexed { index, mode ->
+                    SegmentedButton(
+                        selected = mode == view.mode,
+                        onClick = { onFrame(view.copy(mode = mode)) },
+                        shape = SegmentedButtonDefaults.itemShape(index, ViewMode3D.entries.size),
+                        icon = {},
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = colors.primaryContainer,
+                            activeContentColor = colors.onPrimaryContainer,
+                            activeBorderColor = colors.primary,
+                            inactiveContainerColor = colors.surface,
+                            inactiveContentColor = colors.onSurface,
+                            inactiveBorderColor = colors.outline
+                        ),
+                        modifier = Modifier.weight(if (index == 0) .72f else 1.28f).heightIn(min = 48.dp)
+                    ) {
+                        Text(mode.label, style = MaterialTheme.typography.editorAction)
+                    }
                 }
             }
         }
-        if (hasFurniture) {
-            EditorAction("Arredi", { onFurniture(!view.furniture) },
-                Modifier.widthIn(min = 82.dp).semantics {
-                    contentDescription = if (view.furniture) "Nascondi arredi" else "Mostra arredi"
-                }, icon = if (view.furniture) Icons.Default.Check else null)
+        val actions: @Composable RowScope.() -> Unit = {
+            if (hasFurniture) {
+                EditorAction("Arredi", { onFurniture(!view.furniture) },
+                    (if (wrap) Modifier.weight(1f) else Modifier.widthIn(min = 82.dp)).semantics {
+                        contentDescription = if (view.furniture) "Nascondi arredi" else "Mostra arredi"
+                    }, icon = if (view.furniture) Icons.Default.Check else null)
+            }
+            EditorIcon(FrameIcon, "Ripristina vista") { onFrame(view) }
         }
-        EditorIcon(FrameIcon, "Ripristina vista") { onFrame(view) }
+        val spacing = Arrangement.spacedBy(6.dp)
+        if (wrap) {
+            Column(verticalArrangement = spacing) {
+                modes(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing, content = actions)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = spacing) {
+                modes(Modifier.weight(1f))
+                actions()
+            }
+        }
     }
 }
 

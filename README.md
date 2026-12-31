@@ -1,5 +1,7 @@
 # RoomLego
 
+> **design-editor** · [Explore the 2D and 3D editor, screenshots and checks](docs/editor-design.md). This branch changes the Android editing experience only. It uses the RC3 service contract.
+
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
 RoomLego is a Type A project. Android selects 16 frames from a guided sweep or captures eight manual JPEGs, each with a measured pose, then sends a multipart request to a PC running Vision. The user enters room dimensions or confirms an optional AR estimate. Vision proposes openings and furniture, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.

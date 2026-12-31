@@ -933,10 +933,14 @@ def _join_fronts(views, w, d):
 
 
 def _similarity(a, b):
+    if "corner_section" in (a.placement, b.placement):
+        return None
     # A track cannot absorb a second simultaneous observation of a neighbour.
     if (
         a.solid_fit
         or b.solid_fit
+        or (a.guided and len(a.evidence) > 1)
+        or (b.guided and len(b.evidence) > 1)
         or (a.placement == "top" and len(a.evidence) > 1)
         or (b.placement == "top" and len(b.evidence) > 1)
     ) and not {e.frame for e in a.evidence}.isdisjoint(e.frame for e in b.evidence):
@@ -1399,7 +1403,14 @@ def _surface_position(view, w, d):
 
 
 def fuse(
-    meta, observations, *, join_fragments=True, margin=0.0, review=None, reproject=None
+    meta,
+    observations,
+    *,
+    join_fragments=True,
+    margin=0.0,
+    review=None,
+    reproject=None,
+    seams=None,
 ):
     w, d = meta.declared_dimensions_m.width, meta.declared_dimensions_m.depth
     corners = [(0, 0), (w, 0), (w, d), (0, d)]
@@ -1427,7 +1438,8 @@ def fuse(
     )
     if reproject is None:
         reproject = len(observations) == 16
-    if reproject and getattr(meta, "calibration", None) and meta.calibration.classroom:
+    classroom = getattr(meta, "calibration", None) and meta.calibration.classroom
+    if reproject and classroom:
         from reprojection import associate
 
         observations_by_view = associate(
@@ -1439,7 +1451,13 @@ def fuse(
         observations_by_view = associate(
             observations_by_view, observations, meta.capture_fov_deg, w, d
         )
-    if len(observations) == 16 and review is not None:
+        if join_fragments:
+            from long_tracks import associate as link_crops
+
+            observations_by_view = link_crops(
+                observations_by_view, len(observations), w, d
+            )
+    if len(observations) == 16:
         observations_by_view = [replace(v, guided=True) for v in observations_by_view]
     observations_by_view = _background(observations_by_view)
     merged = (
@@ -1461,6 +1479,16 @@ def fuse(
             v.frame,
         ),
     )
+    if (
+        seams
+        and reproject
+        and join_fragments
+        and not classroom
+        and len(observations) == 16
+    ):
+        from long_tracks import shared_features
+
+        views = shared_features(views, len(observations), seams)
     openings, proposals, sources = [], [], []
     for group, ambiguous in _groups(views):
         anchor = group[0]

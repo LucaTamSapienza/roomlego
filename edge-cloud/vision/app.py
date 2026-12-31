@@ -189,6 +189,7 @@ def process(meta, files, size, uid, mode, detect, review=None):
     observations = []
     decode_time = inference_time = 0
     frames = meta.frames
+    seams = {}
     if mode == "edge" and len(frames) == VIDEO_FRAMES:
         from sweep import guided
 
@@ -196,7 +197,9 @@ def process(meta, files, size, uid, mode, detect, review=None):
         # Hash the original manifest above. Corrected poses exist only during
         # local inference. Never send feature correspondences to the cloud.
         try:
-            frames, source = guided(meta, files, decode, os.getenv("ROOMLEGO_OMEGA"))
+            frames, source = guided(
+                meta, files, decode, os.getenv("ROOMLEGO_OMEGA"), seams=seams
+            )
             logger.info("Guided heading source %s", source)
         except (cv2.error, ValueError, ArithmeticError):
             logger.warning("Visual alignment unavailable, using sensor headings")
@@ -214,7 +217,7 @@ def process(meta, files, size, uid, mode, detect, review=None):
         inference_time += time.monotonic() - decoded
         del image, data
     start = time.monotonic()
-    geometry, openings, furniture = fuse(meta, observations, review=review)
+    geometry, openings, furniture = fuse(meta, observations, review=review, seams=seams)
     telemetry = {
         "input_bytes": size,
         "cloud_json_bytes": 0,

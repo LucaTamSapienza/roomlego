@@ -166,7 +166,7 @@ def refine(frames, pairs, delta, omega):
     return frames, "imu"
 
 
-def guided(meta, files, decode, root):
+def guided(meta, files, decode, root, *, seams=None):
     """Two bounded passes: decode one frame at a time, then infer at corrected poses."""
     from heading import predict
 
@@ -200,4 +200,14 @@ def guided(meta, files, decode, root):
             small.append(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
         return predict(meta.frames, small, meta.capture_fov_deg, root)
 
-    return refine(meta.frames, pairs, delta, estimate if root else None)
+    result = refine(meta.frames, pairs, delta, estimate if root else None)
+    if seams is not None:
+        # Keep only verified inliers. Recompute the relative yaw correction
+        # in the chosen coordinate system, including the closing seam.
+        frames, _ = result
+        offsets = [a.azimuth_deg - b.azimuth_deg for a, b in zip(frames, meta.frames)]
+        for i, pair in enumerate(pairs):
+            if pair is not None:
+                shift, pa, pb = pair
+                seams[i] = (shift + offsets[i] - offsets[(i + 1) % len(frames)], pa, pb)
+    return result

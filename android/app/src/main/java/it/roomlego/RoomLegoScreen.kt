@@ -111,7 +111,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                                     model.upload(draft)
                                 }
                                 Page.NEW -> formState.SaveableStateProvider("newRoom") {
-                                    RoomForm(ui.canUseTestImages, model::start)
+                                    RoomForm(ui, model)
                                 }
                                 Page.CAPTURE -> camera()
                                 Page.EDIT -> Unit
@@ -480,6 +480,14 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel, upload: (Draft) ->
             }
             when {
                 received -> Text("Puoi eliminare le foto della bozza dal telefono.")
+                complete && draft.walk -> {
+                    Text("Percorso AR · Solo Edge", style = MaterialTheme.typography.titleMedium)
+                    Text("Le foto e le posizioni saranno inviate a ${ui.servers.edge}. " +
+                        "Dopo la ricostruzione il telefono elimina gli scatti.")
+                    Button({ upload(draft) }, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !ui.busy) {
+                        Text("Invia ${draft.count} foto all’Edge")
+                    }
+                }
                 complete -> {
                     HorizontalDivider()
                     if (saved) {
@@ -725,7 +733,7 @@ internal fun CaptureScreen(
 }
 
 @Composable
-private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, Boolean, Calibration?) -> Unit) {
+private fun RoomForm(ui: Ui, model: RoomModel) {
     var name by rememberSaveable { mutableStateOf("") }
     var width by rememberSaveable { mutableStateOf("") }
     var depth by rememberSaveable { mutableStateOf("") }
@@ -752,7 +760,8 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     if ((width.isNotEmpty() && w == null) || (depth.isNotEmpty() && d == null)) {
         Text("Inserisci misure maggiori di zero e fino a 100 m.", color = MaterialTheme.colorScheme.error)
     }
-    MeasureButton { measuredWidth, measuredDepth ->
+    val target = WalkTarget(ui.scope, ui.detail!!.buildingId, name.trim())
+    MeasureButton(target, model::walkSaved, enabled = !ui.busy) { measuredWidth, measuredDepth ->
         focus.clearFocus()
         width = measuredWidth
         depth = measuredDepth
@@ -770,17 +779,17 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     Button(
         onClick = {
             focus.clearFocus()
-            start(name.trim(), room!!.width, room.depth, false, calibration)
+            model.start(name.trim(), room!!.width, room.depth, false, calibration)
         },
         enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") &&
             room != null && (!calibrate || calibration != null),
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MaterialTheme.shapes.medium
     ) { Text("Apri fotocamera") }
-    if (canUseTestImages) {
+    if (ui.canUseTestImages) {
         HorizontalDivider()
         TextButton({
             val title = name.trim().ifEmpty { "Stanza" }
-            start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
+            model.start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
         }, Modifier.fillMaxWidth(), enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)) {
             Text("Genera 8 immagini di test")
         }

@@ -26,6 +26,7 @@ internal data class TrialSession(
 internal fun trialSession(
     source: Metadata, folder: File, servers: Servers, demo: Boolean, network: TrialNetwork
 ): TrialSession {
+    require(source.mode == "assisted" && source.frames.none { it.camera != null })
     // Hash only the immutable input, once per series and outside the timings.
     val digest = MessageDigest.getInstance("SHA-256")
     val poses = source.copy(requestId = "", buildingId = "", roomName = "")
@@ -150,6 +151,7 @@ internal fun runBenchmark(
     session: TrialSession? = null,
     resize: (File, File) -> Unit
 ): Measurement {
+    require(source.mode == "assisted" && source.frames.none { it.camera != null })
     require(source.frames.size == FRAME_COUNT) { "Il benchmark richiede 8 foto." }
     val runId = UUID.randomUUID().toString()
     val original = Measurement(source.requestId, runId, repeat, target, synthetic,

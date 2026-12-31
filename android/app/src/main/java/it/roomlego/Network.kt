@@ -39,7 +39,8 @@ data class Frame(
     val azimuthDeg: Double,
     val pitchDeg: Double,
     val rollDeg: Double = 0.0,
-    val wallHint: String = "W${((azimuthDeg + 45).toInt() / 90) % 4 + 1}"
+    val wallHint: String = "W${((azimuthDeg + 45).toInt() / 90) % 4 + 1}",
+    val camera: WalkCamera? = null
 )
 data class Metadata(
     val requestId: String,
@@ -60,8 +61,9 @@ data class Metadata(
 
 fun multipart(metadata: Metadata, folder: File): MultipartBody {
     metadata.validateCalibration()
+    metadata.validateCapture()
     val video = metadata.frames.size == VIDEO_FRAME_COUNT
-    require(video || metadata.frames.size in 6..FRAME_COUNT) { "Acquisizione incompleta." }
+    require(metadata.mode == WALK_MODE || video || metadata.frames.size in 6..FRAME_COUNT) { "Acquisizione incompleta." }
     val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("metadata", json.toJson(metadata))
     for ((index, frame) in metadata.frames.withIndex()) {
@@ -147,7 +149,16 @@ class Api(private val servers: Servers, initial: Boolean = false) {
             override fun contentLength() = parts.contentLength()
             override fun writeTo(sink: okio.BufferedSink) = parts.writeTo(sink)
         }
-        val http = if (metadata.frames.size == VIDEO_FRAME_COUNT) videoClient else client
+        val walk = metadata.mode == WALK_MODE
+        if (walk) {
+            val probe = Request.Builder().url("${servers.edge}/health").build()
+            client.newCall(probe).execute().use { response ->
+                require(response.isSuccessful && response.headers("X-RoomLego-Walk") == listOf("1")) {
+                    "L’Edge non conferma il supporto per Percorso AR."
+                }
+            }
+        }
+        val http = if (walk || metadata.frames.size == VIDEO_FRAME_COUNT) videoClient else client
         val reply = send("${servers.edge}/v1/reconstruct", token, "POST", body, http)
         return json.fromJson(reply, Floorplan::class.java)
     }

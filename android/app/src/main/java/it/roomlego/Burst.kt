@@ -144,13 +144,24 @@ class Burst private constructor(
     }
 }
 
-internal val Draft.complete get() = count == FRAME_COUNT || (!synthetic && count == VIDEO_FRAME_COUNT)
+internal val Draft.mode: String? get() = runCatching {
+    JsonParser.parseString(manifest).asJsonObject["mode"].asString
+}.getOrNull()
 
-val Draft.resumable get() = !synthetic && count in 1 until FRAME_COUNT
+internal val Draft.walk get() = mode == WALK_MODE
+
+internal val Draft.complete get() = when (mode) {
+    WALK_MODE -> !synthetic && count in WALK_MIN..WALK_MAX
+    "assisted" -> count == FRAME_COUNT || (!synthetic && count == VIDEO_FRAME_COUNT)
+    else -> false
+}
+
+val Draft.resumable get() = mode == "assisted" && !synthetic && count in 1 until FRAME_COUNT
 
 internal fun Draft.readMetadata(stored: JsonObject = JsonParser.parseString(manifest).asJsonObject): Metadata {
     val metadata = json.fromJson(stored, Metadata::class.java)
     metadata.validateCalibration(synthetic)
+    if (complete) metadata.validateCapture()
     // Gson supplies primitive defaults for missing fields. Require the exact saved calibration.
     require(stored["calibration"] == metadata.calibration?.let { json.toJsonTree(it) }) {
         "Calibrazione della bozza incompleta o incoerente."
@@ -166,7 +177,7 @@ internal fun JsonObject.recordClosure(degrees: Double, resumed: Boolean) {
 }
 
 fun Draft.withClosure(degrees: Double, resumed: Boolean = false): Draft {
-    require(!synthetic && complete)
+    require(!synthetic && complete && !walk)
     val local = JsonParser.parseString(manifest).asJsonObject
     local.recordClosure(degrees, resumed)
     return copy(manifest = local.toString())
@@ -178,7 +189,7 @@ val Draft.partialClosure: Boolean
     }.getOrNull() == true
 
 val Draft.closureDegrees: Double?
-    get() = if (synthetic || !complete) null else runCatching {
+    get() = if (synthetic || !complete || walk) null else runCatching {
         JsonParser.parseString(manifest).asJsonObject.get("closure_deg")?.asDouble
             ?.takeIf { it in 0.0..180.0 }
     }.getOrNull()
@@ -197,7 +208,7 @@ internal fun validateDraft(
     val metadata = draft.readMetadata(stored)
     require(metadata.requestId == draft.requestId && metadata.buildingId == buildingId &&
         metadata.roomName == draft.name && metadata.roomName.isNotBlank() &&
-        metadata.mode == "assisted" && metadata.frames.size == draft.count &&
+        metadata.frames.size == draft.count &&
         metadata.captureFovDeg in 0.0..180.0 && metadata.captureFovDeg > 0 &&
         metadata.declaredDimensionsM.run { width > 0 && depth > 0 && width.isFinite() && depth.isFinite() })
     require(stored == json.toJsonTree(metadata))
@@ -214,7 +225,9 @@ internal fun validateDraft(
         val entry = entries[index].asJsonObject
         require(image.isFile && image.length() > 0 && entry.remove("bytes") == JsonPrimitive(image.length()))
         val source = entry.remove("pose_source").asString
-        if (video) {
+        if (draft.walk) {
+            require(source == "arcore")
+        } else if (video) {
             require(source == "video" && entry.remove("target_deg") == JsonPrimitive(videoAngle(index)))
             val time = entry.remove("elapsed_ns").asLong
             require(time > previousTime)

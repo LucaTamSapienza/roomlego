@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.Room
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
@@ -62,7 +61,7 @@ data class Ui(
 }
 
 class RoomModel(private val app: Application) : AndroidViewModel(app) {
-    private val storage = Room.databaseBuilder(app, LocalDb::class.java, "roomlego.db").build().store()
+    private val storage = LocalDb.store(app)
     private val prefs = app.getSharedPreferences("roomlego", 0)
     private val auth = FirebaseApp.getApps(app).firstOrNull()?.let { FirebaseAuth.getInstance(it) }
     val firebaseReady get() = auth != null
@@ -87,6 +86,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             File(app.filesDir, "bursts").listFiles()?.filter { it.name.startsWith(".video-") }
                 ?.forEach { it.deleteRecursively() }
+            cleanWalkFolders(app.filesDir, storage)
         }
         if (ui.uid.isNotEmpty()) runTask { loadHome() }
     }
@@ -303,6 +303,16 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             message = null, failed = false, conflict = false))
     }
 
+    fun walkSaved(id: String) = runTask {
+        val building = ui.detail?.buildingId ?: return@runTask
+        val drafts = storage.drafts(ui.scope, building)
+        require(drafts.any { it.requestId == id && it.walk }) {
+            "Riapri l’edificio in cui hai salvato il Percorso AR."
+        }
+        update(ui.copy(page = Page.BUILDING, drafts = drafts, message = "Percorso AR salvato sul telefono. " +
+            "Scegli quando inviare le foto all’Edge."))
+    }
+
     fun start(name: String, width: Double, depth: Double, synthetic: Boolean, calibration: Calibration?) = runTask {
         require(!synthetic || ui.canUseTestImages) { "Immagini di test indisponibili per questo edificio." }
         val burst = Burst(app.filesDir, ui.detail!!.buildingId, name, width, depth, synthetic, calibration)
@@ -459,7 +469,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun saveCapture(draft: Draft) = runTask {
-        require(draft in ui.drafts && draft.complete &&
+        require(draft in ui.drafts && draft.complete && !draft.walk &&
             ui.detail!!.rooms.none { it.requestId == draft.requestId }) { "Bozza non disponibile." }
         val archive = archive()
         val capture = withContext(Dispatchers.IO) {
@@ -512,7 +522,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             update(ui.copy(message = "Proposta già presente. Puoi eliminare le foto locali."))
             return@runTask
         }
-        val metadata = draft.readMetadata()
+        val metadata = if (draft.walk) withContext(Dispatchers.IO) {
+            val directory = folder(draft)
+            val local = com.google.gson.JsonParser.parseString(
+                File(directory, "metadata.json").readText()
+            ).asJsonObject
+            validateDraft(draft, ui.scope, draft.buildingId, local, directory)
+        } else draft.readMetadata()
         require(metadata.requestId == draft.requestId && metadata.buildingId == draft.buildingId &&
             metadata.frames.size == draft.count) { "Dati della bozza incoerenti." }
         val api = api()
@@ -632,7 +648,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     fun benchmark(draft: Draft?, repeats: Int, network: TrialNetwork) = runTask {
         require(ui.page == Page.LAB && repeats in setOf(1, 5)) { "Controlla il numero di prove nel laboratorio." }
         require(ui.servers.vision.isNotBlank()) { "Configura Cloud Vision in Server." }
-        require(if (draft == null) ui.demo else draft in ui.drafts && draft.count == FRAME_COUNT) {
+        require(if (draft == null) ui.demo else draft in ui.drafts && draft.mode == "assisted" && draft.count == FRAME_COUNT) {
             "Scegli una bozza completa di 8 foto."
         }
         val api = api()

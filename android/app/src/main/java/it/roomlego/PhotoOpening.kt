@@ -8,6 +8,7 @@ internal data class Jamb(val frame: Int, val u: Double, val v: Double, val wall:
 // As in Vision geometry._camera, azimuth starts at the front wall and increases clockwise.
 // Only horizontal bearing is needed. The tap may be anywhere on the vertical edge.
 internal fun Metadata.jamb(index: Int, u: Double, v: Double, aspect: Double, room: Geometry): Jamb? {
+    if (mode != "assisted") return null
     val frame = frames.getOrNull(index) ?: return null
     if (frame.index != index || u !in 0.0..1.0 || v !in 0.0..1.0 ||
         captureFovDeg !in 1.0..179.0 || !aspect.isFinite() || aspect <= 0.0) return null

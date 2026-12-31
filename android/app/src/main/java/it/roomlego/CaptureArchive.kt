@@ -39,6 +39,7 @@ internal class CaptureArchive(
         val folder = directory(id)
         val data = manifest(folder)
         require(data["request_id"].asString == id && data["building_id"].asString == building)
+        require(data["mode"].asString == "assisted")
         val frames = data["frames"].asJsonArray
         require(frames.size() in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT) && frame < frames.size())
         val entry = frames[frame].asJsonObject
@@ -70,7 +71,7 @@ internal class CaptureArchive(
     }
 
     fun save(draft: Draft, sensorLog: String? = null): SavedCapture {
-        require(draft.complete)
+        require(draft.complete && !draft.walk)
         val destination = directory(draft.requestId)
         val source = File(files, "bursts/${draft.requestId}")
         val data = File(source, "metadata.json").readBytes()
@@ -107,6 +108,7 @@ internal class CaptureArchive(
         val source = directory(capture.id)
         val local = manifest(source)
         val metadata = json.fromJson(local, Metadata::class.java)
+        require(metadata.mode == "assisted")
         val original = Draft(scope, capture.id, building, requireNotNull(capture.name),
             json.toJson(metadata), metadata.frames.size, capture.synthetic)
         val draft = if (local.has("closure_deg")) {

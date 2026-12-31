@@ -28,6 +28,12 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.google.ar.core.Anchor
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
@@ -40,24 +46,34 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
+private const val WALK_ID = "walkId"
+private const val WALK_SCOPE = "walkScope"
+private const val WALK_BUILDING = "walkBuilding"
+private const val WALK_NAME = "walkName"
 private const val WIDTH = "measuredWidth"
 private const val DEPTH = "measuredDepth"
 private fun metres(value: Double) = String.format(Locale.ITALY, "%.2f", value)
 
 @Composable
-internal fun MeasureButton(fill: (String, String) -> Unit) {
+internal fun MeasureButton(
+    target: WalkTarget, saved: (String) -> Unit, enabled: Boolean, fill: (String, String) -> Unit
+) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
     var explain by remember { mutableStateOf(false) }
     val launch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null) {
+            data.getStringExtra(WALK_ID)?.let {
+                saved(it)
+                return@rememberLauncherForActivityResult
+            }
             val width = data.getDoubleExtra(WIDTH, 0.0)
             val depth = data.getDoubleExtra(DEPTH, 0.0)
             if (width in 0.5..100.0 && depth in 0.5..100.0) fill(metres(width), metres(depth))
         }
     }
-    OutlinedButton({ explain = true }, Modifier.fillMaxWidth()) { Text("Misura con AR · sperimentale") }
+    OutlinedButton({ explain = true }, Modifier.fillMaxWidth(), enabled = enabled) { Text("Misura con AR · sperimentale") }
     if (explain) AlertDialog(
         onDismissRequest = { explain = false },
         title = { Text("Segna i quattro angoli a terra") },
@@ -67,7 +83,9 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
                     "da sinistra a destra, poi continua in senso orario. Tocca un angolo a terra oppure centralo nel mirino e premi +. " +
                     "Guarda dove cammini e fermati prima di segnare ogni punto.")
                 Spacer(Modifier.height(12.dp))
-                Text("RoomLego userà solo le due misure che confermi. La stima può avere errori. " +
+                Text("Dopo la misura puoi continuare con Percorso AR e scattare foto da più posizioni.")
+                Spacer(Modifier.height(12.dp))
+                Text("La stima può avere errori. " +
                     "Questa funzione usa Google Play Services per AR (ARCore), fornito da Google " +
                     "e soggetto alle sue norme sulla privacy.")
                 TextButton({ uri.openUri("https://policies.google.com/privacy") }) { Text("Privacy di Google") }
@@ -75,7 +93,11 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
         },
         confirmButton = { TextButton({
             explain = false
-            launch.launch(Intent(context, MeasureActivity::class.java))
+            launch.launch(Intent(context, MeasureActivity::class.java).apply {
+                putExtra(WALK_SCOPE, target.scope)
+                putExtra(WALK_BUILDING, target.building)
+                putExtra(WALK_NAME, target.name)
+            })
         }) { Text("Inizia") } },
         dismissButton = { TextButton({ explain = false }) { Text("Annulla") } }
     )
@@ -84,7 +106,7 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
 private val names = listOf("Davanti a sinistra", "Davanti a destra", "Dietro a destra", "Dietro a sinistra")
 private data class MeasureState(
     val count: Int = 0, val ready: Boolean = false, val result: Dimensions? = null,
-    val lensHeight: Double? = null,
+    val lensHeight: Double? = null, val strict: Dimensions? = null,
     val projection: FloorProjection? = null,
     val drawing: RulerDrawing = RulerDrawing(),
     val message: String = "Muovi lentamente il telefono da un lato all’altro inquadrando il pavimento."
@@ -95,12 +117,26 @@ private sealed interface Action {
     data object Undo : Action
     data object Reset : Action
     data class Height(val metres: Double?) : Action
+    data class Shoot(val id: Int, val index: Int, val room: Dimensions) : Action
 }
 
 class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
     private lateinit var preview: GLSurfaceView
     private var state by mutableStateOf(MeasureState())
     private var failure by mutableStateOf<String?>(null)
+    private val target by lazy {
+        val scope = intent.getStringExtra(WALK_SCOPE)
+        val building = intent.getStringExtra(WALK_BUILDING)
+        val name = intent.getStringExtra(WALK_NAME)
+        if (scope != null && building != null && name != null) WalkTarget(scope, building, name) else null
+    }
+    private var walkRoom by mutableStateOf<Dimensions?>(null)
+    private var walkTarget: WalkTarget? = null
+    private val photos = mutableStateListOf<WalkPhoto>()
+    private var shooting by mutableStateOf(false)
+    private var saving by mutableStateOf(false)
+    private var walkNotice by mutableStateOf<String?>(null)
+    private var shotId = 0
     private var installationRequested = false
     private var permissionRequested = false
     private val requestCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
@@ -119,6 +155,7 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
     private var height = 0
     private var last = MeasureState()
     private var renderFailed = false
+    private var lastShotTimestamp = 0L
     private var lensHeight: Double? = null
     private var notice = ""
     private var until = 0L
@@ -145,6 +182,9 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                         val error = failure
                         val haptic = LocalHapticFeedback.current
                         var editHeight by remember { mutableStateOf(false) }
+                        var startWalk by remember { mutableStateOf(false) }
+                        val walk = walkRoom
+                        if (walk != null) BackHandler { if (!saving) leaveWalk() }
                         var previousCount by remember { mutableIntStateOf(0) }
                         LaunchedEffect(s.count) {
                             if (s.count > previousCount) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -153,7 +193,10 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                         if (error == null) {
                             Column(Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (walk != null) {
+                                    Text("Percorso AR · ${photos.size}/$WALK_MAX foto", style = MaterialTheme.typography.titleLarge)
+                                    CaptureProgress(photos.size, WALK_MAX)
+                                } else Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(if (s.count < 4) "Angolo ${s.count + 1} di 4" else "Misura della stanza",
                                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -166,7 +209,7 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                                         }
                                     }
                                 }
-                                CaptureProgress(s.count, 4)
+                                if (walk == null) CaptureProgress(s.count, 4)
                             }
                             if (editHeight && s.count == 0) {
                                 LensHeightDialog(s.lensHeight ?: 1.45, true, { editHeight = false }) {
@@ -176,8 +219,10 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                             }
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-                                RulerOverlay(s.drawing, s.ready, s.projection, mark)
-                                RulerMap(s.drawing.floor, Modifier.align(Alignment.TopEnd).padding(10.dp))
+                                if (walk == null) {
+                                    RulerOverlay(s.drawing, s.ready, s.projection, mark)
+                                    RulerMap(s.drawing.floor, Modifier.align(Alignment.TopEnd).padding(10.dp))
+                                }
                                 val length = s.drawing.liveLength ?: s.drawing.floor.takeIf { it.size >= 2 }?.let {
                                     it[it.lastIndex - 1].distance(it.last())
                                 }
@@ -192,7 +237,9 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                         }
                         Column(Modifier.fillMaxWidth().heightIn(max = captureHeight() * 0.8f).verticalScroll(rememberScrollState()).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (error != null) {
+                            if (walk != null) {
+                                WalkControls(walk, error)
+                            } else if (error != null) {
                                 Text(error, style = MaterialTheme.typography.titleMedium)
                                 Text("Puoi inserire le misure a mano.")
                             } else {
@@ -204,22 +251,188 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                                         setResult(RESULT_OK, Intent().putExtra(WIDTH, result.width).putExtra(DEPTH, result.depth))
                                         finish()
                                     }, button) { Text("Usa queste misure") }
+                                    if (target != null && s.strict != null) {
+                                        OutlinedButton({ startWalk = true }, button) { Text("Continua con Percorso AR") }
+                                    } else if (target != null) {
+                                        Text("Per Percorso AR segna i quattro angoli in senso orario e verifica il rettangolo.")
+                                    }
                                 } else if (s.count < 4) {
                                     Button({
                                         s.projection?.let { mark(centreAim, it) }
                                     }, button, enabled = s.ready) { Text("Segna con il mirino") }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            if (walk == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 TextButton({ finish() }) { Text("Indietro") }
                                 if (error == null && s.count > 1) TextButton({ action.set(Action.Reset) }) { Text("Azzera") }
                                 if (error == null && s.count > 0) TextButton({ action.set(Action.Undo) }) { Text("Annulla punto") }
+                            }
+                        }
+                        val destination = target
+                        if (startWalk && destination != null) {
+                            WalkIntro(s.strict, destination, { startWalk = false }) { room, destination ->
+                                walkTarget = destination
+                                walkRoom = room
+                                startWalk = false
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun WalkIntro(
+        room: Dimensions?, destination: WalkTarget, close: () -> Unit, start: (Dimensions, WalkTarget) -> Unit
+    ) {
+        var name by remember { mutableStateOf(destination.name) }
+        val valid = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·")
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Percorso AR") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(name, { name = it }, singleLine = true,
+                        label = { Text("Nome della stanza") }, isError = !valid && name.isNotEmpty())
+                    if (!valid && name.isNotEmpty()) Text("Usa al massimo 100 caratteri, senza il prefisso TEST ·.")
+                    if (room == null) Text("Inquadra di nuovo il pavimento per riprendere il tracciamento.")
+                    else Text("Stanza di ${metres(room.width)} × ${metres(room.depth)} m. " +
+                        "Scatta 10–14 foto da almeno due posizioni. Inquadra ogni mobile intero da angoli diversi.")
+                    Text("Guarda dove cammini. Fermati prima di ogni scatto e tieni il telefono verticale.")
+                    Text("Evita persone e documenti. Le foto restano in memoria finché salvi la bozza. " +
+                        "Per inviarle all’Edge dovrai confermare nell’edificio.")
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    if (room != null) start(room, destination.copy(name = name.trim()))
+                }, enabled = room != null && valid) { Text("Inizia a scattare") }
+            },
+            dismissButton = { TextButton(close) { Text("Annulla") } }
+        )
+    }
+
+    private var discardWalk by mutableStateOf(false)
+
+    private fun leaveWalk() {
+        if (photos.isEmpty() && !shooting) endWalk() else discardWalk = true
+    }
+
+    private fun endWalk() {
+        if (failure != null) finish()
+        shotId++
+        action.set(null)
+        shooting = false
+        photos.clear()
+        walkNotice = null
+        discardWalk = false
+        walkRoom = null
+        walkTarget = null
+    }
+
+    @Composable
+    private fun WalkControls(room: Dimensions, error: String?) {
+        val haptic = LocalHapticFeedback.current
+        val count = photos.size
+        LaunchedEffect(count) {
+            if (count > 0) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        val baseline = photos.map { it.frame }.baseline()
+        val enough = count >= WALK_MIN && baseline >= WALK_BASELINE
+        val busy = shooting || saving
+        val hint = when {
+            saving -> "Salvataggio sul telefono…"
+            shooting -> "Tieni il telefono fermo."
+            error != null -> error
+            state.strict == null && state.result != null -> "Gli angoli sono cambiati. Torna a inquadrare il pavimento."
+            state.strict == null -> state.message
+            count == WALK_MAX && !enough -> "Elimina l’ultima foto e scatta da un’altra posizione."
+            count == WALK_MAX -> "Hai raggiunto il limite. Salva la bozza o elimina l’ultima foto."
+            count == 0 -> "Inquadra un mobile intero. Fermati e scatta."
+            baseline < WALK_BASELINE -> "Spostati di almeno mezzo metro. Inquadra gli stessi mobili da un altro angolo."
+            count < WALK_MIN -> "Scatta almeno altre ${WALK_MIN - count} foto, anche da altri punti."
+            else -> "Puoi salvare. Per coprire la stanza, scatta 10–14 foto da angoli diversi."
+        }
+        Text(hint, style = MaterialTheme.typography.bodyMedium, minLines = 2)
+        walkNotice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        val button = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        if (count < WALK_MAX && error == null) {
+            Button({
+                if (shooting || saving) return@Button
+                walkNotice = null
+                shooting = true
+                action.set(Action.Shoot(++shotId, count, room))
+            }, button, enabled = !busy && state.strict != null) { Text("Scatta foto") }
+        }
+        if (enough) {
+            OutlinedButton({ saveWalkDraft(room) }, button, enabled = !busy) {
+                Text("Salva $count foto in bozza")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(::leaveWalk, enabled = !busy) { Text("Esci") }
+            if (count > 0) TextButton({
+                if (shooting || saving || photos.isEmpty()) return@TextButton
+                photos.removeAt(photos.lastIndex)
+                walkNotice = null
+            }, enabled = !busy) { Text("Elimina ultima foto") }
+        }
+        if (discardWalk) AlertDialog(
+            onDismissRequest = { discardWalk = false },
+            title = { Text("Abbandonare Percorso AR?") },
+            text = { Text("Le foto in memoria saranno eliminate.") },
+            confirmButton = { TextButton(::endWalk) { Text("Abbandona") } },
+            dismissButton = { TextButton({ discardWalk = false }) { Text("Continua") } }
+        )
+    }
+
+    private fun saveWalkDraft(room: Dimensions) {
+        if (saving || shooting) return
+        val destination = walkTarget ?: return
+        val batch = photos.toList()
+        saving = true
+        walkNotice = null
+        lifecycleScope.launch {
+            try {
+                val id = withContext(Dispatchers.IO + NonCancellable) {
+                    saveWalk(filesDir, LocalDb.store(application), destination, room, batch)
+                }
+                setResult(RESULT_OK, Intent().putExtra(WALK_ID, id))
+                finish()
+            } catch (_: Exception) {
+                saving = false
+                walkNotice = "Salvataggio non riuscito. Controlla lo spazio libero e riprova."
+            }
+        }
+    }
+
+    private fun captureWalk(input: Action.Shoot, frame: com.google.ar.core.Frame, next: MeasureState) {
+        val image = try {
+            if (next.strict == null || frame.timestamp <= lastShotTimestamp) null
+            else frame.walkImage(input.index, input.room, next.drawing.floor)
+        } catch (_: Exception) {
+            runOnUiThread { finishShot(input.id, null, "Foto non disponibile. Resta fermo e riprova.") }
+            return
+        }
+        if (image == null) {
+            runOnUiThread {
+                finishShot(input.id, null, if (next.strict == null) next.message
+                    else "Resta nella stanza, tieni il telefono verticale e riprova.")
+            }
+            return
+        }
+        lastShotTimestamp = frame.timestamp
+        lifecycleScope.launch {
+            val photo = withContext(Dispatchers.Default) { runCatching { image.encode() }.getOrNull() }
+            finishShot(input.id, photo, "Foto non salvata. Riprova.")
+        }
+    }
+
+    private fun finishShot(id: Int, photo: WalkPhoto?, error: String) {
+        if (id != shotId || !shooting || isFinishing) return
+        if (photo != null) photos.add(photo) else walkNotice = error
+        shooting = false
     }
 
     override fun onResume() {
@@ -249,6 +462,7 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                 })
             }
             session!!.resume()
+            lastShotTimestamp = 0L
             rebind = true
             running = true
         } catch (_: Exception) {
@@ -261,6 +475,11 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
         running = false
         preview.onPause()
         action.set(null)
+        if (shooting) {
+            shotId++
+            shooting = false
+            walkNotice = "Scatto interrotto. Riprova."
+        }
         if (active) session?.pause()
         super.onPause()
     }
@@ -296,19 +515,24 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             val frame = ar.update()
             if (frame.timestamp == 0L) return
             previewCamera.draw(frame)
-            val next = measure(ar, frame)
+            val input = action.getAndSet(null)
+            val next = measure(ar, frame, input)
+            if (input is Action.Shoot) captureWalk(input, frame, next)
             if (next != last) {
                 last = next
                 runOnUiThread { state = next }
             }
         } catch (_: Exception) {
             renderFailed = true
-            runOnUiThread { failure = "La misura si è interrotta. Riapri la fotocamera per riprovare." }
+            runOnUiThread {
+                shotId++
+                shooting = false
+                failure = "La misura si è interrotta. Riapri la fotocamera per riprovare."
+            }
         }
     }
 
-    private fun measure(ar: Session, frame: com.google.ar.core.Frame): MeasureState {
-        val input = action.getAndSet(null)
+    private fun measure(ar: Session, frame: com.google.ar.core.Frame, input: Action?): MeasureState {
         if (input == Action.Reset) {
             anchors.forEach { it.detach() }
             anchors.clear()
@@ -379,7 +603,8 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                 val intro = if (strict == null || lensHeight != null) "Stima indicativa" else "Media dei lati opposti"
                 "$intro\n${metres(room.width)} m di larghezza · ${metres(room.depth)} m di profondità"
             }
-            return MeasureState(4, result = room, drawing = rulerDrawing(points, null, combined), message = message)
+            return MeasureState(4, result = room, strict = walkDimensions(points),
+                drawing = rulerDrawing(points, null, combined), message = message)
         }
         val cursor = floorPointAt(inverse, centreAim, y)
         val ready = cursor != null && points.none { it.distance(cursor) < .5 }

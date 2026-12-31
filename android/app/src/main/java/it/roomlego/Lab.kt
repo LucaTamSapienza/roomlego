@@ -58,12 +58,12 @@ fun Lab(ui: Ui, model: RoomModel) {
         Text("Configura Cloud Vision in Server prima di iniziare.")
         return
     }
-    val complete = ui.drafts.filter { it.count == FRAME_COUNT }
+    val complete = ui.drafts.filter { it.mode == "assisted" && it.count == FRAME_COUNT }
     var selected by remember { mutableStateOf<Draft?>(null) }
     var repeats by remember { mutableIntStateOf(1) }
     var network by remember { mutableStateOf(TrialNetwork.UNSPECIFIED) }
     var authorize by remember { mutableStateOf(false) }
-    SectionHeading("1   Scegli le foto", "Solo bozze da 8 scatti. I video da 16 fotogrammi sono esclusi.")
+    SectionHeading("1   Scegli le foto", "Solo scansioni manuali da 8 scatti e immagini di test.")
     if (ui.demo) {
         FilterChip(selected == null, { selected = null }, { Text("8 immagini sintetiche") }, enabled = !ui.busy)
     }

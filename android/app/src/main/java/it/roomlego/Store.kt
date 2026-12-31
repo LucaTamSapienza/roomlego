@@ -42,6 +42,9 @@ interface Store {
     @Query("SELECT * FROM Draft WHERE scope = :scope AND buildingId = :building")
     suspend fun drafts(scope: String, building: String): List<Draft>
 
+    @Query("SELECT requestId FROM Draft")
+    suspend fun draftIds(): List<String>
+
     @Upsert
     suspend fun retain(draft: Draft)
 
@@ -58,6 +61,18 @@ interface Store {
 @Database(entities = [Snapshot::class, Draft::class], version = 1, exportSchema = false)
 abstract class LocalDb : RoomDatabase() {
     abstract fun store(): Store
+
+    companion object {
+        private var instance: LocalDb? = null
+
+        @Synchronized
+        fun store(app: android.app.Application): Store {
+            val database = instance ?: androidx.room.Room.databaseBuilder(
+                app, LocalDb::class.java, "roomlego.db"
+            ).build().also { instance = it }
+            return database.store()
+        }
+    }
 }
 
 const val DEMO_NAME = "Appartamento Demo"

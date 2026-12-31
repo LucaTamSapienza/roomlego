@@ -50,12 +50,20 @@ class Geometry(Model):
 class Opening(Model):
     id: Id
     type: Literal["door", "window"]
+    # A connection still references a door ID on clients predating open passages.
+    profile: Literal["passage", "arch"] | None = None
     wall_id: WallId
     offset_m: Length
     width_m: Length
     confidence: float = Field(ge=0, le=1)
     confirmed: bool
     needs_review: bool = False
+
+    @model_validator(mode="after")
+    def check_profile(self):
+        if self.profile is not None and self.type != "door":
+            raise ValueError("Solo un accesso può essere un varco o un arco")
+        return self
 
 
 class Furniture(Model):

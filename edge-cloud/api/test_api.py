@@ -326,3 +326,26 @@ def test_production_identities(monkeypatch):
     with pytest.raises(main.HTTPException) as error:
         main.edge("mock")
     assert error.value.status_code == 401
+
+
+@pytest.mark.parametrize("profile", ["passage", "arch"])
+def test_open_access_preserves_identity_and_joins_rooms(client, profile):
+    room = propose(client, floorplan()).raise_for_status().json()
+    assert "profile" not in room["openings"][0]
+    opening = room["openings"][0]
+    opening.update(confirmed=True, profile=profile)
+    assert confirm(client, room).raise_for_status().json()["openings"] == [opening]
+    publish(client, floorplan("b", "giovanni", "W1"))
+    assert client.put(URL + "/layout", json=layout()).status_code == 200
+    main.storage.cache_clear()
+    rooms = client.get(URL, headers=headers("giovanni")).json()["rooms"]
+    saved = next(r for r in rooms if r["room_id"] == "a")
+    assert saved["openings"] == [opening]
+
+
+def test_aperture_profile_validation(client):
+    room = propose(client, floorplan()).raise_for_status().json()
+    for kind, profile in [("window", "passage"), ("window", "arch"), ("door", "other")]:
+        room["openings"][0].update(type=kind, profile=profile, confirmed=True)
+        assert confirm(client, room).status_code == 422
+    assert "profile" not in client.get(URL).json()["rooms"][0]["openings"][0]

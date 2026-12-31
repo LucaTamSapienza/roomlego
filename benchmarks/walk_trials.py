@@ -1,4 +1,4 @@
-"""Paired, synthetic 16-frame room trials. See WALK.md for the protocol."""
+"""Paired, synthetic 16-frame room trials. See results/walk/protocol.md for the protocol."""
 
 import argparse
 import csv
@@ -16,7 +16,7 @@ import geometry
 
 SEEDS = {"validation": range(19000, 19024), "test": range(19100, 19164)}
 FAMILIES = ("living", "classroom_office", "bedroom", "corridor")
-METHODS = ("center", "walk", "static")
+METHODS = ("center", "walk", "static", "paired", "halves", "inward", "short", "extra")
 SHAPE = (1200, 900, 3)
 FOV = 54.0
 STEP = 5
@@ -465,6 +465,14 @@ def capture(room, method):
     for index in range(16):
         rng = np.random.default_rng([room.seed, index, 4])
         yaw = 22.5 * index
+        if method in {"paired", "short"}:
+            yaw = 45 * (index % 8) + (22.5 if index >= 8 else 0)
+        elif method == "extra":
+            yaw = 30 * index if index < 12 else 45 + 90 * (index - 12)
+        elif method == "halves":
+            yaw = (90 if width >= depth else 180) + (index % 8 - 3.5) * 22.5
+            if index >= 8:
+                yaw += 180
         angles = (
             yaw + rng.normal(0, 1.4),
             pitch + rng.normal(0, 2),
@@ -472,8 +480,19 @@ def capture(room, method):
         )
         measured = angles + bias + rng.normal(0, 0.45 + difficulty, 3)
         x, y = width / 2 + shift_x, depth / 2 + shift_y
-        if method == "walk":
-            phase = radians(yaw + 110)
+        if method == "extra" and index >= 12:
+            x -= 0.20 * width * sin(radians(yaw))
+            y += 0.08 * depth * cos(radians(yaw))
+        if method in {"paired", "halves", "short"}:
+            # Two stops in the central aisle. At each stop look around, or
+            # sweep the far half of the room before moving to the other stop.
+            sign = -1 if index < 8 else 1
+            if width >= depth:
+                x += sign * (0.40 if method == "short" else width * 0.16)
+            else:
+                y += sign * (0.40 if method == "short" else depth * 0.16)
+        if method in {"walk", "inward"}:
+            phase = radians(yaw + (110 if method == "walk" else 180))
             if width >= depth:
                 x += 0.21 * width * sin(phase)
                 y -= 0.08 * depth * cos(phase)

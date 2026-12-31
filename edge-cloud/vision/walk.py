@@ -16,6 +16,7 @@ from geometry import (
     WALL_ITEMS,
     WIDTHS,
     _fit_openings,
+    _intersection_area,
     room_geometry,
 )
 
@@ -170,16 +171,19 @@ def openings(spans):
         leader = group[0]
         left = [s.left for s in group if not s.obs.clipped[0]]
         right = [s.right for s in group if not s.obs.clipped[2]]
-        if not left or not right or (len(group) == 1 and leader.obs.confidence < 0.35):
+        # A cropped side is only a bound. The opposite jamb may be visible
+        # in a different image, including a non-consecutive one.
+        if len(group) == 1 and (leader.obs.confidence < 0.55 or not left or not right):
             continue
-        lo, hi = round(median(left), 4), round(median(right), 4)
-        if hi - lo < 0.20:
+        lo = median(left) if left else min(s.left for s in group)
+        hi = median(right) if right else max(s.right for s in group)
+        if hi - lo < 0.25:
             continue
         item = {
             "type": leader.obs.label,
             "wall_id": "W" + str(leader.wall + 1),
             "offset_m": (lo + hi) / 2,
-            "width_m": round(hi - lo, 4),
+            "width_m": np.floor((hi - lo) * 1e5) / 1e5,
             "confidence": round(leader.obs.confidence, 4),
             "confirmed": False,
             "needs_review": len(group) == 1,
@@ -360,6 +364,40 @@ def furniture(objs, size):
     return tracks
 
 
+def distinct(tracks):
+    """Use corroborated objects first. Never conflate neighbours visible together."""
+    kept = []
+    for track in sorted(
+        tracks, key=lambda a: (len(a.group) > 1, a.confidence - a.error), reverse=True
+    ):
+        obs = track.group[0]
+        if len(track.group) == 1:
+            if track.confidence < 0.5 or track.error > 0.14:
+                continue
+            if (obs.clipped[0] or obs.clipped[2]) and obs.label not in WALL_ITEMS:
+                continue
+        if obs.label not in WALL_ITEMS | SURFACE_ITEMS:
+            conflict = False
+            for other in kept:
+                if other.group[0].label in WALL_ITEMS | SURFACE_ITEMS:
+                    continue
+                area = _intersection_area(track.rect, other.rect)
+                minimum = min(
+                    track.rect[2] * track.rect[3], other.rect[2] * other.rect[3]
+                )
+                if (
+                    area > 0.5 * minimum
+                    and len(track.group) == 1
+                    and not any(v.frame == obs.frame for v in other.group)
+                ):
+                    conflict = True
+                    break
+            if conflict:
+                continue
+        kept.append(track)
+    return kept
+
+
 def reconstruct(meta, frames, review=None):
     dims = meta.declared_dimensions_m
     size = dims.width, dims.depth
@@ -372,11 +410,9 @@ def reconstruct(meta, frames, review=None):
         else:
             items.append(obs)
     result = []
-    for track in furniture(items, size):
+    for track in distinct(furniture(items, size)):
         if len(result) >= 512:
             break
-        if len(track.group) == 1 and track.confidence < 0.35:
-            continue
         x, y, dx, dy = track.rect
         span, depth = (dx, dy) if track.wall % 2 == 0 else (dy, dx)
         source = max(track.group, key=lambda obs: obs.confidence)

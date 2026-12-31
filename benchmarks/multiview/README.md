@@ -70,3 +70,13 @@ done
 ```
 
 Il file di `compare.py` è pubblicato come `variants.jsonl`. Il profilo controllo in questo script congela la fusione precedente per isolare il contributo di rotazioni e profondità. La prova in `pairs.py` comprende il nuovo risolutore. Le due serie non sono intercambiabili.
+
+## Varchi aperti
+
+La [prova della RC2](../results/rc2/README.md) confronta il percorso ordinario e il recupero dei varchi. Ogni cartella locale deve contenere il file `metadata.json` e i 16 JPEG di una scansione guidata effettuata senza Aula. Usare le variabili indicate all’inizio della pagina. Se il profilo Edge usa `ROOMLEGO_OMEGA`, mantenerlo identico per i due percorsi.
+
+```bash
+"$qa" "$scripts/passages.py" "$prima_acquisizione" "$seconda_acquisizione"
+```
+
+Il comando esegue entrambe le versioni sugli stessi byte senza passare dalla coda di invio. Alterna l’ordine fra le stanze. Per ogni acquisizione stampa i tempi in secondi, il numero di riquadri proposti, selezionati, validati con la profondità e recuperati con più viste, i totali della pianta e il confronto esatto tra geometria, aperture e arredi. I conteggi prima della fusione riguardano singole viste. Una stessa apertura può essere contata più volte.

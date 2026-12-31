@@ -1,5 +1,6 @@
 """Optional local inference. No internet, room identifiers or learned scene templates."""
 
+import os
 from dataclasses import replace
 from math import cos, radians, sin, tan
 
@@ -172,8 +173,7 @@ def _wall_ratio(z, det, lens, frame, fov, w, d):
     return float(np.quantile(ratio[valid], 0.2))
 
 
-def add_depth(detections, z, frame, meta, *, passages=()):
-    detections = _nested(detections)
+def _depth_context(z, detections, frame, meta):
     dims = meta.declared_dimensions_m
     w, d = dims.width, dims.depth
     lens = (
@@ -183,6 +183,12 @@ def add_depth(detections, z, frame, meta, *, passages=()):
     )
     fov = meta.capture_fov_deg
     scale = _scale(z, detections, lens, frame, fov, w, d)
+    return lens, fov, w, d, scale
+
+
+def add_depth(detections, z, frame, meta, *, passages=()):
+    detections = _nested(detections)
+    lens, fov, w, d, scale = _depth_context(z, detections, frame, meta)
     result = []
     for det in detections:
         if det.label in SIZES:
@@ -227,6 +233,14 @@ class Assisted:
             self.aperture_tensor = torch.nn.functional.normalize(
                 encoded, dim=-1
             ).unsqueeze(0)
+            self.passage_tensor = None
+            if os.getenv("ROOMLEGO_RECOVER_PASSAGES") == "1":
+                from passage_recovery import PROMPTS
+
+                encoded = self.encoder.encode_text(clip.tokenize(PROMPTS))
+                self.passage_tensor = torch.nn.functional.normalize(
+                    encoded, dim=-1
+                ).unsqueeze(0)
 
     def _recognize(self, image, detections):
         import torch
@@ -276,16 +290,32 @@ class Assisted:
             openings = apertures.refine(detections, extra, image.shape)
         # Keep the original boxes as masks for depth calibration.
         objects = detections
-        if any(d.label in SIZES for d in detections) and not (
-            meta.calibration and meta.calibration.classroom
-        ):
+        ordinary = not (meta.calibration and meta.calibration.classroom)
+        candidates = []
+        if guided and ordinary and getattr(self, "passage_tensor", None) is not None:
+            import passage_recovery
+
+            proposals = self.detector.aperture_pass(
+                image, self.passage_tensor, passage_recovery.PROMPTS
+            )
+            candidates = passage_recovery.select(
+                proposals, extra, detections, image.shape
+            )
+        has_furniture = ordinary and any(d.label in SIZES for d in detections)
+        if has_furniture or candidates:
+            depth = self.depth.unmasked(image)
+        if has_furniture:
             scored = self._recognize(image, detections)
             objects = add_depth(
                 scored,
-                self.depth.unmasked(image),
+                depth,
                 frame,
                 meta,
                 passages=[o for o in openings if o.open_passage],
+            )
+        if candidates:
+            openings.extend(
+                passage_recovery.validate(candidates, detections, depth, frame, meta)
             )
         if not guided:
             return objects

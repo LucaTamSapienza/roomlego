@@ -22,6 +22,7 @@ Per Compose con API sullo stesso network aggiungere `CLOUD_API_URL=http://api:80
 | `DEPLOY_MODE` | `edge` predefinito, `cloud` solo benchmark. |
 | `VISION_BACKEND` | `opencv` predefinito, `yolo` con ambiente dedicato e pesi preparati. |
 | `ROOMLEGO_QUALITY` | `1` attiva CLIP sui ritagli e Depth Anything V2 Metric Indoor Base sull’Edge nativo con YOLO. |
+| `ROOMLEGO_RECOVER_PASSAGES` | `1` attiva il recupero sperimentale dei varchi aperti nel profilo qualità a 16 viste fuori da Aula. Disattivato di default. |
 | `OUTBOX_PATH` | File SQLite, default `outbox.db`. La directory deve esistere. |
 | `CLOUD_API_URL` | URL base di roomlego-api. Obbligatorio e HTTPS in produzione. |
 | `FIREBASE_PROJECT_ID` | Progetto Firebase richiesto in produzione. |
@@ -97,6 +98,8 @@ Con il profilo locale di qualità e 16 viste, [quality.py](quality.py) esegue un
 La fusione confronta i bordi angolari delle aperture fra viste anche oltre lo zero del giro. Una traccia non può contenere due rilevamenti della stessa vista. Il voto di una vista tagliata pesa la metà. Si prendono le mediane dei bordi visibili, si proietta il centro sul rettangolo e si riduce la larghezza entro gli estremi della parete dopo l’arrotondamento. La soglia minima per questa modalità è 20 cm. Le ipotesi partono tutte da confermare. Si richiede una verifica anche quando più viste concordano sulla direzione ma nessuna contiene l’intera altezza dell’apertura.
 
 Le otto foto, il profilo base e il benchmark cloud conservano il percorso precedente. In Aula calibrata questa ricerca di aperture resta attiva, mentre gli arredi continuano a usare le misure campione senza classificazione dei ritagli o stima della profondità. Le maschere di profondità nel profilo ordinario usano i riquadri originali.
+
+Con `ROOMLEGO_RECOVER_PASSAGES=1`, [passage_recovery.py](passage_recovery.py) usa un passaggio YOLO-World aggiuntivo e verifica la profondità ai lati e all’interno dei varchi. Richiede almeno due viste compatibili e una misura per ciascuno stipite, anche da ritagli complementari. Scarta i conflitti con aperture già stimate. Le proposte usano `type=door`, `profile=passage` e richiedono verifica. Prima di attivare la prova aggiornare l’API con il supporto ai profili delle aperture. Il costo può includere una stima di profondità anche nelle viste senza arredi.
 
 ## Video guidato 0.13.1
 

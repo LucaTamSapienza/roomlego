@@ -42,6 +42,8 @@ class Detection:
     normal_hint: float | None = None
     hint: VisualHint | None = None
     open_passage: bool = False
+    # Experimental candidate only. True entries mark measured jambs.
+    passage_edges: tuple[bool, bool] | None = None
 
 
 def opencv(image):
@@ -302,6 +304,7 @@ class _View:
     solid_fit: bool = False
     guided: bool = False
     open_passage: bool = False
+    passage_edges: tuple[bool, bool] | None = None
 
 
 def _placement(label, wall, offset, span, sides, levels, base, plane, w, d, lens=None):
@@ -646,6 +649,7 @@ def _views(observations, fov, w, d, *, margin=0.0, calibration=None):
                     front,
                     lens,
                     open_passage=getattr(det, "open_passage", False),
+                    passage_edges=getattr(det, "passage_edges", None),
                     evidence=(
                         Evidence(
                             getattr(frame, "index", index),
@@ -1452,6 +1456,11 @@ def fuse(
     classroom = getattr(meta, "calibration", None) and meta.calibration.classroom
     check_furniture = use_tracks and not classroom
     passages = []
+    candidates = [v for v in observations_by_view if v.passage_edges is not None]
+    if candidates:
+        observations_by_view = [
+            v for v in observations_by_view if v.passage_edges is None
+        ]
     if use_tracks:
         from apertures import tracks
 
@@ -1461,6 +1470,10 @@ def fuse(
             d,
             passages=passages if check_furniture else None,
         )
+        if check_furniture and candidates:
+            from passage_recovery import recover
+
+            structural.extend(recover(candidates, structural))
         observations_by_view = [
             v for v in observations_by_view if v.placement != "opening"
         ]

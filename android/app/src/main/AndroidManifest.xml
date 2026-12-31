@@ -10,6 +10,9 @@
         android:label="RoomLego"
         android:icon="@drawable/roomlego"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity android:name=".MeasureActivity" android:exported="false"
+            android:screenOrientation="portrait" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,10 +1,18 @@
-# RoomLego · Android 0.13.3 (build 17)
+# RoomLego · Android 0.14 (build 18)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
 Il Cloud riceve proposte, modifiche e layout in JSON. La demo sintetica funziona anche senza fotocamera.
 
 L’aspetto predefinito è chiaro. **Impostazioni → Tema scuro** salva la preferenza sul dispositivo. La scena 3D mantiene il fondo scuro per il contrasto.
+
+## Misurazione opzionale
+
+Apri **Nuova stanza → Misura con AR**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna. Inquadra il pavimento con piccoli spostamenti laterali fino al riconoscimento del piano. Centra l’angolo a terra e premi **Segna angolo** da fermo. Procedi in senso orario, davanti a sinistra, davanti a destra, dietro a destra e dietro a sinistra. Puoi avvicinarti ai punti. Se gli angoli sono nascosti dai mobili usa misure manuali.
+
+La modalità sperimentale usa [ARCore](https://developers.google.com/ar/develop/fundamentals) solo in questa fase. Sessione locale senza Cloud Anchors, nessun salvataggio di immagini da parte di RoomLego durante la misura. Si ricalcolano i quattro punti nello stesso sistema di riferimento. Lo scarto in altezza ammesso è 12 cm. Angoli, lati opposti e diagonali devono essere compatibili con un rettangolo. Questi controlli scartano incongruenze, senza certificare la scala. Un tavolo può sembrare un piano orizzontale. Verifica visivamente che sia il pavimento.
+
+**Usa queste misure** riempie i due campi modificabili e azzera la calibrazione precedente. **Torna indietro** lascia i valori invariati. In caso di tracciamento instabile o servizi AR assenti usa l’inserimento manuale. Per la ripresa successiva torna al centro e ruota sul posto. L’app non usa la traiettoria della misura come posa della fotocamera nel video.
 
 ## Build e test
 
@@ -28,7 +36,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.13.2 --to-version 0.13.3 --timeout 3600
+  --model ANE-LX1 --from-version 0.13.3 --to-version 0.14 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,

@@ -120,8 +120,8 @@ android {
         applicationId = "it.roomlego"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.13.3"
+        versionCode = 18
+        versionName = "0.14"
         buildConfigField("String", "FIREBASE_EDGE", "\"\"")
         buildConfigField("String", "FIREBASE_API", "\"\"")
         buildConfigField("String", "FIREBASE_VISION", "\"\"")
@@ -170,6 +170,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.google.ar:core:1.58.0")
     implementation("androidx.fragment:fragment:1.8.6")
     implementation("androidx.exifinterface:exifinterface:1.4.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")

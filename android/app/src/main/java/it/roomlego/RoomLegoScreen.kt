@@ -698,7 +698,7 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     val w = meters(width)
     val d = meters(depth)
     Text("Nuova stanza", style = MaterialTheme.typography.headlineMedium)
-    Text("Misura la stanza e inserisci le dimensioni in metri.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Inserisci le dimensioni in metri oppure misurale con il telefono.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     OutlinedTextField(
         value = name, onValueChange = { name = it }, label = { Text("Nome della stanza") },
         singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -714,6 +714,12 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     }
     if ((width.isNotEmpty() && w == null) || (depth.isNotEmpty() && d == null)) {
         Text("Inserisci misure maggiori di zero e fino a 100 m.", color = MaterialTheme.colorScheme.error)
+    }
+    MeasureButton { measuredWidth, measuredDepth ->
+        focus.clearFocus()
+        width = measuredWidth
+        depth = measuredDepth
+        calibrate = false
     }
     HorizontalDivider()
     Text("Prima di scattare", style = MaterialTheme.typography.titleMedium)

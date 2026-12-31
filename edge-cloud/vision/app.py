@@ -29,12 +29,29 @@ Identifier = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,100}$")]
 Dimension = Annotated[float, Field(gt=0, le=100, strict=True)]
 
 
+class WalkCamera(BaseModel):
+    # Centre of the optical system in the same floor frame as the four corners.
+    # Divide horizontal intrinsics by JPEG width and vertical ones by height.
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    x_m: float = Field(ge=0, le=100)
+    y_m: float = Field(ge=0, le=100)
+    height_m: float = Field(ge=0.4, le=3)
+    fx: float = Field(ge=0.1, le=10)
+    fy: float = Field(ge=0.1, le=10)
+    cx: float = Field(gt=0, lt=1)
+    cy: float = Field(gt=0, lt=1)
+
+
 class Frame(BaseModel):
     index: int = Field(strict=True, ge=0, lt=VIDEO_FRAMES)
     filename: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,100}\.[jJ][pP][eE]?[gG]$")
     azimuth_deg: float = Field(ge=0, le=360, strict=True)
     pitch_deg: float = Field(gt=-90, lt=90, strict=True)
     roll_deg: float = Field(default=0, ge=-180, le=180, strict=True)
+
+    camera: WalkCamera | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class Dimensions(BaseModel):
@@ -68,7 +85,7 @@ class Metadata(BaseModel):
     request_id: Identifier
     building_id: Identifier
     room_name: str = Field(min_length=1, max_length=100)
-    mode: Literal["assisted"]
+    mode: Literal["assisted", "walk"]
     declared_dimensions_m: Dimensions
     capture_fov_deg: float = Field(gt=0, lt=180, strict=True)
     frames: list[Frame] = Field(min_length=6, max_length=VIDEO_FRAMES)
@@ -76,6 +93,25 @@ class Metadata(BaseModel):
 
     @model_validator(mode="after")
     def check_calibration(self):
+        cameras = [f.camera for f in self.frames if f.camera is not None]
+        if self.mode == "walk":
+            dims = self.declared_dimensions_m
+            if len(cameras) != len(self.frames) or self.calibration is not None:
+                raise ValueError("Each image requires its own calibrated camera")
+            if any(c.x_m > dims.width or c.y_m > dims.depth for c in cameras):
+                raise ValueError("Camera outside the measured floor")
+            if (
+                max(
+                    (a.x_m - b.x_m) ** 2 + (a.y_m - b.y_m) ** 2
+                    for a in cameras
+                    for b in cameras
+                )
+                < 0.45**2 - 1e-9
+            ):
+                raise ValueError("Insufficient movement")
+            return self
+        if cameras:
+            raise ValueError("Per-frame cameras require walk mode")
         if PHOTO_LIMIT < len(self.frames) < VIDEO_FRAMES:
             raise ValueError("Incomplete guided capture")
         c = self.calibration
@@ -144,7 +180,8 @@ async def parse(request, *, video=False):
         meta.frames.sort(key=lambda f: f.index)
         names = [f.filename for f in meta.frames]
         if (
-            len(files) != len(names)
+            (meta.mode == "walk" and not video)
+            or len(files) != len(names)
             or len(set(names)) != len(names)
             or [f.index for f in meta.frames] != list(range(len(names)))
             or any(
@@ -190,7 +227,7 @@ def process(meta, files, size, uid, mode, detect, review=None):
     decode_time = inference_time = 0
     frames = meta.frames
     seams = {}
-    if mode == "edge" and len(frames) == VIDEO_FRAMES:
+    if mode == "edge" and meta.mode == "assisted" and len(frames) == VIDEO_FRAMES:
         from sweep import guided
 
         started = time.monotonic()
@@ -217,13 +254,18 @@ def process(meta, files, size, uid, mode, detect, review=None):
         inference_time += time.monotonic() - decoded
         del image, data
     start = time.monotonic()
-    geometry, openings, furniture = fuse(
-        meta,
-        observations,
-        review=review,
-        seams=seams,
-        guided_openings=getattr(detect, "guided_openings", False) is True,
-    )
+    if meta.mode == "walk":
+        from walk import reconstruct as fuse_walk
+
+        geometry, openings, furniture = fuse_walk(meta, observations, review=review)
+    else:
+        geometry, openings, furniture = fuse(
+            meta,
+            observations,
+            review=review,
+            seams=seams,
+            guided_openings=getattr(detect, "guided_openings", False) is True,
+        )
     telemetry = {
         "input_bytes": size,
         "cloud_json_bytes": 0,
@@ -301,6 +343,7 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/health")
 def health(response: Response):
     if app.state.cloud.mode == "edge":
+        response.headers["X-RoomLego-Walk"] = "1"
         response.headers["X-RoomLego-Max-Frames"] = str(VIDEO_FRAMES)
         response.headers["X-RoomLego-Alignment"] = (
             "sift+omega" if os.getenv("ROOMLEGO_OMEGA") else "sift"

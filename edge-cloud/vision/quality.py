@@ -22,8 +22,13 @@ from vocabulary import CLASSES
 def _rays(u, v, frame, shape, fov):
     """World displacement per metre of optical Z, matching geometry._camera."""
     h, w = shape[:2]
-    focal = w / (2 * tan(radians(fov / 2)))
-    x, y = (u - w / 2) / focal, (h / 2 - v) / focal
+    camera = getattr(frame, "camera", None)
+    if camera is None:
+        focal = w / (2 * tan(radians(fov / 2)))
+        x, y = (u - w / 2) / focal, (h / 2 - v) / focal
+    else:
+        x = (u / w - camera.cx) / camera.fx
+        y = (camera.cy - v / h) / camera.fy
     yaw, pitch, roll = map(
         radians, (frame.azimuth_deg, frame.pitch_deg, frame.roll_deg)
     )
@@ -181,6 +186,9 @@ def _depth_context(z, detections, frame, meta):
         if meta.calibration
         else Lens(w / 2, d / 2, CAMERA_HEIGHT_M)
     )
+    camera = getattr(frame, "camera", None)
+    if camera is not None:
+        lens = Lens(camera.x_m, camera.y_m, camera.height_m)
     fov = meta.capture_fov_deg
     scale = _scale(z, detections, lens, frame, fov, w, d)
     return lens, fov, w, d, scale
@@ -281,7 +289,10 @@ class Assisted:
         import apertures
 
         detections = self.detector(image)
-        guided = len(getattr(meta, "frames", ())) == 16
+        guided = (
+            getattr(meta, "mode", None) == "walk"
+            or len(getattr(meta, "frames", ())) == 16
+        )
         openings = []
         if guided:
             extra = self.detector.aperture_pass(

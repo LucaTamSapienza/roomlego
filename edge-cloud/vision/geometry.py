@@ -1428,19 +1428,8 @@ def fuse(
     guided_openings=False,
 ):
     w, d = meta.declared_dimensions_m.width, meta.declared_dimensions_m.depth
-    corners = [(0, 0), (w, 0), (w, d), (0, d)]
-    walls = [
-        {"id": f"W{i + 1}", "from": point, "to": corners[(i + 1) % 4]}
-        for i, point in enumerate(corners)
-    ]
-    geometry = {
-        "estimation_mode": "assisted",
-        "width_m": w,
-        "depth_m": d,
-        "ceiling_height_m": 2.8,
-        "area_m2": round(w * d, 6) or w * d,
-        "walls": walls,
-    }
+    geometry = room_geometry(w, d)
+    walls = geometry["walls"]
     observations_by_view = list(
         _views(
             observations,
@@ -1592,3 +1581,19 @@ def fuse(
         prefix = "D" if label == "door" else "WIN"
         item["id"] = f"{prefix}{counts[label]}"
     return geometry, openings, furniture
+
+
+def room_geometry(w, d):
+    corners = [(0, 0), (w, 0), (w, d), (0, d)]
+    walls = [
+        {"id": f"W{i + 1}", "from": point, "to": corners[(i + 1) % 4]}
+        for i, point in enumerate(corners)
+    ]
+    return {
+        "estimation_mode": "assisted",
+        "width_m": w,
+        "depth_m": d,
+        "ceiling_height_m": 2.8,
+        "area_m2": round(w * d, 6) or w * d,
+        "walls": walls,
+    }

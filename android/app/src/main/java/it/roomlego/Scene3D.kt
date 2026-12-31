@@ -30,7 +30,7 @@ internal data class Volume3D(
 )
 
 internal enum class ViewMode3D(val label: String) {
-    PERSPECTIVE("3D"), TOP("Dall’alto"), OPENINGS("Varchi")
+    PERSPECTIVE("3D"), TOP("Dall’alto")
 }
 
 internal data class View3D(
@@ -76,7 +76,6 @@ internal data class Scene3D(val volumes: List<Volume3D>) {
         val camera = when (view.mode) {
             ViewMode3D.PERSPECTIVE -> Orbit3D(yaw = turn + 0.36, elevation = 0.96)
             ViewMode3D.TOP -> Orbit3D(yaw = 0.0, elevation = PI / 2)
-            ViewMode3D.OPENINGS -> Orbit3D(yaw = turn + 0.18, elevation = 1.18)
         }
         return view.copy(camera = camera)
     }

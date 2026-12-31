@@ -109,8 +109,8 @@ data class Opening(
 
 internal enum class OpeningKind(val label: String, val wireType: String, val profile: String? = null) {
     DOOR("Porta", "door"),
-    PASSAGE("Varco", "door", "passage"),
-    ARCH("Arco", "door", "arch"),
+    PASSAGE("Porta senza anta", "door", "passage"),
+    ARCH("Porta ad arco", "door", "arch"),
     WINDOW("Finestra", "window")
 }
 

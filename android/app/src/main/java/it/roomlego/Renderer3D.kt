@@ -8,24 +8,39 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 private const val STRIDE = 3 * Float.SIZE_BYTES + 4
+private const val VERTICES_PER_BLOCK = 30
 
 internal class Mesh3D(
     val layer: Layer3D, val outward: Point?, val vertices: ByteBuffer,
-    val spans: Map<Int, IntRange>
-)
+    val spans: Map<Int, IntRange>, private val targets: List<PlanElement?>
+) {
+    val vertexCount = vertices.limit() / STRIDE
+
+    fun writeSelection(mask: ByteBuffer, selection: Set<PlanElement>) {
+        for (target in targets) {
+            val selected: Byte = if (target != null && target in selection) 255.toByte() else 0
+            repeat(VERTICES_PER_BLOCK) { mask.put(selected) }
+        }
+    }
+}
 
 // Un solo buffer per tipo di superficie e orientamento, con intervalli per isolare una stanza.
 private fun Scene3D.meshes(): List<Mesh3D> = groups.groupBy { it.layer to it.outward }.map { (key, frames) ->
-    val vertices = ByteBuffer.allocateDirect(frames.sumOf { it.blocks.size } * 30 * STRIDE)
+    val blocks = frames.sumOf { it.blocks.size }
+    val vertices = ByteBuffer.allocateDirect(blocks * VERTICES_PER_BLOCK * STRIDE)
         .order(ByteOrder.nativeOrder())
+    val targets = ArrayList<PlanElement?>(blocks)
     val spans = mutableMapOf<Int, IntRange>()
     for (frame in frames) {
         val first = vertices.position() / STRIDE
-        for (block in frame.blocks) writeBlock(vertices, block)
+        for (block in frame.blocks) {
+            writeBlock(vertices, block)
+            targets.add(block.target)
+        }
         spans[frame.room] = first until vertices.position() / STRIDE
     }
     vertices.flip()
-    Mesh3D(key.first, key.second, vertices, spans)
+    Mesh3D(key.first, key.second, vertices, spans, targets)
 }
 
 private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
@@ -44,7 +59,7 @@ private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
         vertices.put((red * light).toInt().toByte())
         vertices.put((green * light).toInt().toByte())
         vertices.put((blue * light).toInt().toByte())
-        vertices.put(0)
+        vertices.put((light * 255).toInt().toByte())
     }
 
     // Luce diffusa dall'alto a sinistra e ombra di contatto alla base dei volumi.
@@ -73,14 +88,19 @@ private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
 
 internal class PreparedScene(val scene: Scene3D) {
     val meshes = scene.meshes()
+    val vertexCount = meshes.sumOf { it.vertexCount }
 }
 
 internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Renderer {
     @Volatile var view = View3D()
     @Volatile var background = 0xE9EDF5
     @Volatile var frame: PreparedScene? = null
+    @Volatile var selection: Set<PlanElement> = emptySet()
     private var active: PreparedScene? = null
     private var buffers = IntArray(0)
+    private val selectionBuffer = IntArray(1)
+    private var mask: ByteBuffer? = null
+    private var uploadedSelection: Set<PlanElement>? = null
     private var matrix = -1
     private var aspect = 1f
 
@@ -91,10 +111,14 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         val vertex = shader(GL_VERTEX_SHADER, """
             uniform mat4 projection;
             attribute vec3 position;
-            attribute vec3 color;
+            attribute vec4 color;
+            attribute float selected;
             varying lowp vec3 shade;
             void main() {
-                shade = color;
+                // Cobalto #2049D9, con ombre leggibili anche sul fondo scuro.
+                vec3 cobalt = vec3(32.0, 73.0, 217.0) / 255.0;
+                vec3 highlight = mix(cobalt, vec3(0.38, 0.52, 1.0), color.a);
+                shade = mix(color.rgb, highlight, selected);
                 gl_Position = projection * vec4(position, 1.0);
             }
         """.trimIndent())
@@ -108,6 +132,7 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         glAttachShader(program, fragment)
         glBindAttribLocation(program, 0, "position")
         glBindAttribLocation(program, 1, "color")
+        glBindAttribLocation(program, 2, "selected")
         glLinkProgram(program)
         glDeleteShader(vertex)
         glDeleteShader(fragment)
@@ -115,6 +140,8 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         matrix = glGetUniformLocation(program, "projection")
         glEnableVertexAttribArray(0)
         glEnableVertexAttribArray(1)
+        glGenBuffers(1, selectionBuffer, 0)
+        uploadedSelection = null
         active = null
         buffers = IntArray(0)
         checkGl()
@@ -130,6 +157,27 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
             glBufferData(GL_ARRAY_BUFFER, mesh.vertices.remaining(), mesh.vertices, GL_STATIC_DRAW)
         }
         active = next
+        uploadedSelection = null
+        checkGl()
+    }
+
+    // Un byte per vertice, nello stesso ordine dei buffer statici. La camera non richiede aggiornamenti.
+    private fun updateSelection(scene: PreparedScene, selected: Set<PlanElement>) {
+        if (selected == uploadedSelection) return
+        if (selected.isEmpty()) {
+            glDisableVertexAttribArray(2)
+            glVertexAttrib1f(2, 0f)
+        } else {
+            val bytes = mask?.takeIf { it.capacity() >= scene.vertexCount }
+                ?: ByteBuffer.allocateDirect(scene.vertexCount).also { mask = it }
+            bytes.clear()
+            for (mesh in scene.meshes) mesh.writeSelection(bytes, selected)
+            bytes.flip()
+            glBindBuffer(GL_ARRAY_BUFFER, selectionBuffer[0])
+            glBufferData(GL_ARRAY_BUFFER, bytes.remaining(), bytes, GL_DYNAMIC_DRAW)
+            glEnableVertexAttribArray(2)
+        }
+        uploadedSelection = selected
         checkGl()
     }
 
@@ -160,17 +208,27 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         val next = frame ?: return
         if (active !== next) upload(next)
         if (matrix < 0) return
+        val selected = selection
+        updateSelection(next, selected)
+        if (matrix < 0) return
         val scene = next.scene
         val meshes = next.meshes
         val current = view
         glUniformMatrix4fv(matrix, 1, false, scene.projection(current, aspect), 0)
+        var offset = 0
         for ((i, mesh) in meshes.withIndex()) {
+            val first = offset
+            offset += mesh.vertexCount
             if (!current.shows(mesh.layer, mesh.outward)) continue
             val span = if (current.room == null) null else mesh.spans[current.room] ?: continue
+            if (selected.isNotEmpty()) {
+                glBindBuffer(GL_ARRAY_BUFFER, selectionBuffer[0])
+                glVertexAttribPointer(2, 1, GL_UNSIGNED_BYTE, true, 0, first)
+            }
             glBindBuffer(GL_ARRAY_BUFFER, buffers[i])
             glVertexAttribPointer(0, 3, GL_FLOAT, false, STRIDE, 0)
-            glVertexAttribPointer(1, 3, GL_UNSIGNED_BYTE, true, STRIDE, 3 * Float.SIZE_BYTES)
-            glDrawArrays(GL_TRIANGLES, span?.first ?: 0, span?.count() ?: mesh.vertices.limit() / STRIDE)
+            glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, true, STRIDE, 3 * Float.SIZE_BYTES)
+            glDrawArrays(GL_TRIANGLES, span?.first ?: 0, span?.count() ?: mesh.vertexCount)
         }
     }
 }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.Canvas
@@ -36,18 +38,21 @@ internal fun Floorplan.description(target: PlanElement): String = when (target) 
 internal fun ElementList(
     plan: Floorplan, selected: PlanElement?, invalid: Set<PlanElement>, editable: Boolean, duplicates: Int,
     close: () -> Unit, select: (PlanElement) -> Unit, review: () -> Unit, clear: () -> Unit,
-    clearFurniture: () -> Unit
+    clearFurniture: () -> Unit, batch: BatchActions
 ) {
-    val targets = remember(plan) { plan.targets() }
+    val chosen = batch.items
+    val targets = remember(plan, chosen != null) {
+        if (chosen == null) plan.targets() else plan.targets().filterNot { it is PlanElement.Wall }
+    }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Elementi della stanza") },
+        title = { Text(if (chosen == null) "Elementi della stanza" else "Selezione · ${chosen.size}") },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                if (duplicates > 0) item {
+                if (chosen == null && duplicates > 0) item {
                     FilledTonalButton(review, Modifier.fillMaxWidth()) { Text("Doppioni · $duplicates") }
                 }
-                if (editable && plan.furniture.isNotEmpty()) item {
+                if (chosen == null && editable && plan.furniture.isNotEmpty()) item {
                     OutlinedButton(clearFurniture, Modifier.fillMaxWidth()) { Text("Rimuovi tutti gli arredi") }
                 }
                 items(targets) { target ->
@@ -58,8 +63,15 @@ internal fun ElementList(
                         else -> null
                     }
                     val label = if (selected == target) "${plan.label(target)} · Selezionato" else plan.label(target)
-                    TextButton({ select(target) }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
-                        Column(Modifier.fillMaxWidth()) {
+                    TextButton({ if (chosen == null) select(target) else batch.toggle(target) },
+                        Modifier.fillMaxWidth().semantics {
+                            if (chosen != null) this.selected = target in chosen
+                        }, contentPadding = PaddingValues(vertical = 8.dp)) {
+                        if (chosen != null) {
+                            Checkbox(target in chosen, onCheckedChange = null)
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
                             Text(label, style = MaterialTheme.typography.titleSmall)
                             Text(plan.description(target), style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -68,12 +80,17 @@ internal fun ElementList(
                     }
                     HorizontalDivider()
                 }
-                if (editable && plan.roomName.startsWith("TEST ·") && plan.openings.isNotEmpty()) item {
+                if (chosen == null && editable && plan.roomName.startsWith("TEST ·") && plan.openings.isNotEmpty()) item {
                     TextButton(clear) { Text("Rimuovi tutte le aperture") }
                 }
             }
         },
-        confirmButton = { TextButton(close) { Text("Chiudi") } }
+        confirmButton = { TextButton(close) { Text(if (chosen == null) "Chiudi" else "Torna alla vista") } },
+        dismissButton = {
+            if (chosen == null && editable && targets.any { it !is PlanElement.Wall }) {
+                TextButton(batch.begin) { Text("Seleziona più") }
+            }
+        }
     )
 }
 
@@ -174,9 +191,24 @@ internal fun RoomDimensions(plan: Floorplan, close: () -> Unit, save: (Floorplan
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KindChoices(kind: OpeningKind, choose: (OpeningKind) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (option in OpeningKind.entries) {
-            FilterChip(kind == option, { choose(option) }, { Text(option.label) })
+    val doors = kind != OpeningKind.WINDOW
+    var styles by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(doors, { if (!doors) choose(OpeningKind.DOOR) }, { Text("Porte") })
+        FilterChip(!doors, { choose(OpeningKind.WINDOW) }, { Text("Finestre") })
+    }
+    if (doors) Box {
+        OutlinedButton({ styles = true }, Modifier.fillMaxWidth()) {
+            Text(if (kind == OpeningKind.DOOR) "Porta con anta" else kind.label, Modifier.weight(1f))
+            Text("Cambia")
+        }
+        DropdownMenu(styles, { styles = false }) {
+            for (option in OpeningKind.entries.filter { it.wireType == "door" }) {
+                DropdownMenuItem(
+                    text = { Text(if (option == OpeningKind.DOOR) "Porta con anta" else option.label) },
+                    onClick = { choose(option); styles = false }
+                )
+            }
         }
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -28,8 +27,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,10 +43,9 @@ internal fun View3DButton(placements: List<Placement>, plans: List<Floorplan>, t
         }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) { Text("Vista 3D") }
     }
     snapshot?.let { selected ->
-        Dialog(
-            onDismissRequest = { snapshot = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        EditorWindow(close = {
+            if (edit?.batch?.items != null) edit.batch.finish() else snapshot = null
+        }) {
             Viewer3D(if (edit == null) selected else rooms, title, edit) { snapshot = null }
         }
     }
@@ -63,7 +59,7 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
         value = withContext(Dispatchers.Default) { PreparedScene(buildScene3D(rooms)) }
     }
     val ready = prepared
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.safeDrawingPadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
@@ -77,7 +73,7 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                if (edit != null) {
+                if (edit != null && edit.batch.items == null) {
                     TextButton(edit.undo, enabled = edit.enabled && edit.canUndo,
                         contentPadding = PaddingValues(4.dp)) { Text("Annulla") }
                     FilledTonalButton(edit.save, enabled = edit.enabled && edit.dirty,
@@ -100,16 +96,14 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
 
 @Composable
 private fun ViewerBoard(renderer: Renderer3D, ready: PreparedScene, rooms: List<Room3D>, edit: Edit3D?) {
-    var showFurniture by remember { mutableStateOf(edit?.initialFurniture ?: true) }
-    var view by remember { mutableStateOf(View3D(furniture = showFurniture)) }
+    var view by remember { mutableStateOf(View3D(furniture = edit?.initialFurniture ?: true)) }
     val touch = remember(edit?.plan) { Touch3D() }
-    LaunchedEffect(edit?.selected) {
-        touch.moving = false
+    val multiple = edit?.batch?.items != null
+    LaunchedEffect(edit?.selected, multiple) {
         touch.error = null
         if (edit?.selected !is PlanElement.Wall) touch.offset = null
-        if (edit?.selected is PlanElement.Item && !view.furniture) {
+        if ((edit?.selected is PlanElement.Item || multiple) && !view.furniture) {
             view = view.copy(furniture = true)
-            showFurniture = true
         }
     }
     var aspect by remember(renderer) { mutableFloatStateOf(0f) }
@@ -117,13 +111,7 @@ private fun ViewerBoard(renderer: Renderer3D, ready: PreparedScene, rooms: List<
     val hasFurniture = selected.any { it.plan.furniture.isNotEmpty() }
 
     fun frame(next: View3D) {
-        val furniture = when {
-            next.mode == view.mode -> view.furniture
-            next.mode == ViewMode3D.OPENINGS -> false
-            else -> showFurniture
-        }
-        if (!furniture && edit?.selected is PlanElement.Item) edit.select(null)
-        view = ready.scene.preset(next.copy(furniture = furniture), aspect)
+        view = ready.scene.preset(next, aspect)
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -138,23 +126,33 @@ private fun ViewerBoard(renderer: Renderer3D, ready: PreparedScene, rooms: List<
             }
         }
         val controls: @Composable () -> Unit = {
-            ViewerControls(view, rooms, hasFurniture, compact || edit != null, onFrame = ::frame) {
-                if (view.mode != ViewMode3D.OPENINGS) showFurniture = it
-                if (!it && edit?.selected is PlanElement.Item) edit.select(null)
-                view = view.copy(furniture = it)
+            val colors = MaterialTheme.colorScheme
+            Column(Modifier.fillMaxWidth().background(colors.surface).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                ViewerControls(view, rooms, hasFurniture && !multiple, compact || edit != null, onFrame = ::frame) {
+                    if (!it && edit?.selected is PlanElement.Item) edit.select(null)
+                    view = view.copy(furniture = it)
+                }
+                if (edit != null) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    EditControls(edit, touch)
+                }
             }
-            if (edit != null) EditControls(edit, touch)
         }
         if (compact) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 canvas(Modifier.weight(1f).fillMaxHeight())
-                Column(Modifier.width(if (edit != null) 314.dp else 270.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) { controls() }
+                Surface(Modifier.width(if (edit != null) 328.dp else 270.dp).fillMaxHeight(),
+                    color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { controls() }
+                }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 canvas(Modifier.weight(1f).fillMaxWidth())
-                Column(Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .55f).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp)) { controls() }
+                Surface(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * .56f),
+                    color = MaterialTheme.colorScheme.surface) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) { controls() }
+                }
             }
         }
     }
@@ -180,6 +178,8 @@ private fun ViewerControls(
                     activeContainerColor = colors.primary,
                     activeContentColor = colors.onPrimary,
                     activeBorderColor = colors.primary,
+                    inactiveContainerColor = colors.surfaceContainerHigh,
+                    inactiveContentColor = colors.onSurface,
                     inactiveBorderColor = colors.outlineVariant
                 )
             ) {
@@ -196,13 +196,15 @@ private fun ViewerControls(
                     onValueChange = onFurniture),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Switch(checked = view.furniture, onCheckedChange = null)
+                Switch(checked = view.furniture, onCheckedChange = null, colors = SwitchDefaults.colors(
+                    uncheckedTrackColor = colors.surfaceVariant, uncheckedThumbColor = colors.onSurfaceVariant))
                 Spacer(Modifier.width(8.dp))
                 Text("Arredi", style = MaterialTheme.typography.labelLarge)
             }
         }
         Spacer(Modifier.weight(1f))
-        TextButton({ onFrame(view) }) { Text("Ripristina vista") }
+        TextButton({ onFrame(view) }, colors = ButtonDefaults.textButtonColors(
+            containerColor = colors.surface, contentColor = colors.primary)) { Text("Ripristina vista") }
     }
     if (!compact) {
         Row(
@@ -284,6 +286,7 @@ private fun SceneCanvas(
             update = { gl ->
                 renderer.frame = ready
                 renderer.view = view
+                renderer.selection = edit?.batch?.items ?: setOfNotNull(edit?.selected)
                 renderer.background = background
                 gl.requestRender()
             },
@@ -297,16 +300,6 @@ private fun SceneCanvas(
                 }
             }
         )
-        edit?.selected?.let { target ->
-            val accent = MaterialTheme.colorScheme.primary
-            Canvas(Modifier.fillMaxSize()) {
-                val point = ready.scene.anchor(view, size.width, size.height, target) ?: return@Canvas
-                val at = Offset(point.x.toFloat(), point.y.toFloat())
-                val radius = if (target is PlanElement.Item) 13.dp.toPx() else 9.dp.toPx()
-                drawCircle(Color.White, radius, at, style = Stroke(4.dp.toPx()))
-                drawCircle(accent, radius, at, style = Stroke(2.5.dp.toPx()))
-            }
-        }
         if (view.mode != ViewMode3D.PERSPECTIVE && view.room == null && rooms.size > 1 && !view.furniture) {
             RoomLabels(ready.scene, view, rooms)
         }

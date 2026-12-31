@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 
-private enum class Panel { ADD, PHOTO, LIST, REVIEW, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, CLEAR, CLEAR_FURNITURE, PUBLISH, EXIT, ARCHIVE, DETAILS }
+private enum class Panel { ADD, PHOTO, LIST, REVIEW, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, DELETE_BATCH, MOVE, CLEAR, CLEAR_FURNITURE, PUBLISH, EXIT, ARCHIVE, DETAILS }
 
 internal data class EditStep(val plan: Floorplan, val selected: PlanElement?, val removed: List<Furniture>)
 internal fun MutableList<EditStep>.record(step: EditStep) {
@@ -43,6 +43,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val inspectorHeight = with(LocalDensity.current) { windowHeight.toDp() * .40f }
     val dirty = plan != room
     var selected by remember { mutableStateOf<PlanElement?>(null) }
+    var batch by remember(room.requestId, editable) { mutableStateOf<Set<PlanElement>?>(null) }
     var locate by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var issue by remember { mutableStateOf<String?>(null) }
@@ -54,6 +55,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val duplicates = remember(plan.furniture) { if (editable) furnitureDuplicates(plan.furniture) else emptyList() }
     val colors = MaterialTheme.colorScheme
     fun select(target: PlanElement?) {
+        batch = null
         if (target is PlanElement.Item) openingsOnly = false
         selected = target
         if (ui.message != null) model.dismissEditorMessage()
@@ -81,7 +83,26 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         removed = last.removed
         select(last.selected)
     }
+    val group = BatchActions(
+        items = batch,
+        begin = {
+            if (enabled) {
+                val first = selected
+                select(null)
+                openingsOnly = false
+                batch = emptySet<PlanElement>().toggleElement(first)
+            }
+        },
+        toggle = { target -> if (enabled) batch = batch?.toggleElement(target) },
+        finish = { batch = null },
+        list = { panel = Panel.LIST },
+        delete = { if (enabled && !batch.isNullOrEmpty()) panel = Panel.DELETE_BATCH }
+    )
     fun leave() {
+        if (batch != null) {
+            group.finish()
+            return
+        }
         if (!ui.busy) {
             if (dirty) panel = Panel.EXIT else back()
         }
@@ -106,16 +127,15 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 Text(status, style = MaterialTheme.typography.labelMedium,
                     color = if (ui.conflict) colors.error else colors.primary)
             }
-            if (editable) Button({ model.saveRoom(plan) }, enabled = enabled, shape = MaterialTheme.shapes.small) {
+            if (editable && batch == null) Button({ model.saveRoom(plan) }, enabled = enabled, shape = MaterialTheme.shapes.small) {
                 Text("Salva")
-            } else TextButton({ panel = Panel.DETAILS }) { Text("Dettagli") }
+            } else if (!editable) TextButton({ panel = Panel.DETAILS }) { Text("Dettagli") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton({ panel = Panel.LIST }, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
+            if (batch == null) OutlinedButton({ panel = Panel.LIST }, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
                 Text("Elenco")
             }
-
-            if (plan.furniture.isNotEmpty()) {
+            if (batch == null && plan.furniture.isNotEmpty()) {
                 OutlinedButton({
                     select(null)
                     openingsOnly = !openingsOnly
@@ -131,19 +151,23 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     add = { select(null); panel = Panel.ADD },
                     list = { panel = Panel.LIST },
                     modify = { panel = if (selected is PlanElement.Item) Panel.ITEM else Panel.OPENING },
-                    delete = { panel = Panel.DELETE }
+                    delete = { panel = Panel.DELETE }, move = { panel = Panel.MOVE }, batch = group
                 )
                 View3DButton(listOf(Placement(plan.roomId)), listOf(edit?.plan ?: visible), room.roomName, edit)
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            EditorCanvas(plan, selected, enabled, invalid, ::select, { next, target -> change(next, target) },
-                { issue = it }, locate, openingsOnly)
+            EditorCanvas(plan, selected, enabled, invalid, if (batch != null) group.toggle else ::select,
+                { next, target -> change(next, target) }, { issue = it }, locate, openingsOnly, batch)
         }
         Surface(Modifier.fillMaxWidth().heightIn(max = inspectorHeight),
             color = colors.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                verticalArrangement = Arrangement.spacedBy(4.dp)) inspector@{
+                if (batch != null) {
+                    BatchControls(group, enabled)
+                    return@inspector
+                }
                 val target = selected
                 val hint = when {
                     ui.failed -> ui.message
@@ -155,7 +179,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     currentCheck?.overlap != null -> "Forte sovrapposizione con ${currentCheck.overlap.name} · Apri Verifica."
                     currentCheck?.item?.needsReview == true -> "Controlla la proposta in Verifica."
                     target is PlanElement.Aperture && plan.opening(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
-                    target is PlanElement.Item && editable -> "Trascina per spostare · Il punto blu indica il retro"
+                    target is PlanElement.Item && editable -> "Trascina per spostare · La linea bianca indica il retro"
                     target is PlanElement.Aperture && editable -> "Trascina per spostare · Misure per la precisione"
                     editable && room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud. Aggiorna stato per verificare."
                     ui.remoteUpdate != null -> ui.remoteUpdate
@@ -216,8 +240,8 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                             }
                             is PlanElement.Item -> {
                                 val item = plan.item(target)
-                                FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(4.dp)) { Text("Misure") }
+                                Button({ panel = Panel.MOVE }, Modifier.weight(1f), enabled = enabled,
+                                    contentPadding = PaddingValues(4.dp)) { Text("Sposta") }
                                 OutlinedButton({
                                     val rotated = item.turn(plan.geometry)
                                     if (rotated == null) issue = "Spazio insufficiente per ruotare."
@@ -232,18 +256,25 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                                 }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
                                     Text("Duplica")
                                 }
-                                TextButton({ panel = Panel.DELETE }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(4.dp)) { Text("Elimina", color = colors.error) }
+                                FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f), enabled = enabled,
+                                    contentPadding = PaddingValues(4.dp)) { Text("Misure") }
                             }
                             is PlanElement.Aperture -> {
                                 FilledTonalButton({ panel = Panel.OPENING },
                                     Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) { Text("Misure") }
                                 if (canMarkPhoto) FilledTonalButton({ panel = Panel.PHOTO }, Modifier.weight(1f), enabled = enabled,
                                     contentPadding = PaddingValues(4.dp)) { Text("Da foto") }
-                                TextButton({ panel = Panel.DELETE }, Modifier.weight(1f), enabled = enabled) {
-                                    Text("Elimina", color = colors.error)
-                                }
+                                Button({ panel = Panel.MOVE }, Modifier.weight(1f), enabled = enabled,
+                                    contentPadding = PaddingValues(4.dp)) { Text("Sposta") }
                             }
+                        }
+                    }
+                    if (target !is PlanElement.Wall && (plan.furniture.isNotEmpty() || plan.openings.isNotEmpty())) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(group.begin, Modifier.weight(1f), enabled = enabled,
+                                contentPadding = PaddingValues(4.dp)) { Text("Seleziona più") }
+                            if (target != null) TextButton({ panel = Panel.DELETE }, Modifier.weight(1f),
+                                enabled = enabled) { Text("Elimina", color = colors.error) }
                         }
                     }
                     if (target is PlanElement.Wall) {
@@ -291,7 +322,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     if (canMarkPhoto) FilledTonalButton({ panel = Panel.PHOTO }, Modifier.fillMaxWidth()) {
                         Text("Apertura da foto")
                     }
-                    Text("Per aggiungere una porta, un varco, un arco o una finestra scegli la parete.")
+                    Text("Scegli una parete per aggiungere una porta o una finestra.")
                     for ((wall, name) in directions) {
                         OutlinedButton({ select(PlanElement.Wall(wall)) }, Modifier.fillMaxWidth()) {
                             Text("$name · ${number(plan.geometry.length(wall))} m")
@@ -307,7 +338,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         }
         Panel.LIST -> ElementList(plan, selected, invalid, editable, duplicates.size, close,
             { if (it is PlanElement.Item) locateItem(it) else select(it) },
-            { panel = Panel.DUPLICATES }, { panel = Panel.CLEAR }, { panel = Panel.CLEAR_FURNITURE })
+            { panel = Panel.DUPLICATES }, { panel = Panel.CLEAR }, { panel = Panel.CLEAR_FURNITURE }, group)
         Panel.REVIEW -> FurnitureReviewDialog(
             ui, checks, currentCheck, close,
             inspect = { target ->
@@ -351,14 +382,26 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             val batch = plan.furniture.filter { it.id in ids }
             change(plan.copy(furniture = plan.furniture - batch.toSet()), null, removed + batch)
         }
+        Panel.MOVE -> selected?.let { target ->
+            MoveDialog(plan, target, enabled, close) { next -> change(next, target) }
+        }
+        Panel.DELETE_BATCH -> batch?.let { targets ->
+            val count = targets.size
+            val summary = targets.groupingBy { target ->
+                when (target) {
+                    is PlanElement.Item -> plan.item(target).name
+                    is PlanElement.Aperture -> plan.opening(target).kind.label
+                    is PlanElement.Wall -> error("Parete esclusa dalla selezione")
+                }
+            }.eachCount().entries.joinToString(" · ") { (name, n) -> "$name × $n" }
+            Confirm(if (count == 1) "Eliminare un elemento?" else "Eliminare $count elementi?",
+                "$summary\n\nPuoi ripristinare l’intera selezione con Annulla.", "Elimina", close) {
+                change(plan.deleteSelection(targets), null)
+            }
+        }
         Panel.DELETE -> Confirm("Eliminare ${plan.label(selected!!).lowercase()}?",
             "Puoi annullare la rimozione finché resti nell’editor.", "Elimina", close) {
-            val next = when (val item = selected) {
-                is PlanElement.Aperture -> plan.copy(openings = plan.openings.filterNot { it.id == item.id })
-                is PlanElement.Item -> plan.discardFurniture(item.id)
-                else -> plan
-            }
-            change(next, null)
+            change(plan.deleteSelection(setOfNotNull(selected)), null)
         }
         Panel.CLEAR_FURNITURE -> Confirm("Conservare solo la struttura?",
             "Rimuovi tutti gli arredi della pianta (${plan.furniture.size}), anche quelli inseriti a mano. Porte, finestre e misure rimangono.",
@@ -412,6 +455,6 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
 
 @Composable
 private fun Confirm(title: String, description: String, action: String, close: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = { Text(description) },
+    AlertDialog(onDismissRequest = close, title = { Text(title) }, text = { Text(description, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { Button(confirm) { Text(action) } }, dismissButton = { TextButton(close) { Text("Annulla") } })
 }

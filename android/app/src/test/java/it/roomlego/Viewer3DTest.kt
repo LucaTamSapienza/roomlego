@@ -17,15 +17,13 @@ class Viewer3DTest {
 
     @Test
     fun cutsKeepDoorAndWindowMarkersWhenFurnitureIsHidden() {
-        for (mode in listOf(ViewMode3D.TOP, ViewMode3D.OPENINGS)) {
-            val view = scene.preset(View3D(mode, furniture = false), 0.6f)
-            val shown = scene.volumes.filter { view.shows(it.layer, it.outward) }
-            assertTrue(shown.none { it.layer == Layer3D.WALL || it.layer == Layer3D.FURNITURE })
-            for (index in 0..1) {
-                val bases = shown.filter { it.room == index && it.layer == Layer3D.BASE }
-                assertTrue(bases.any { it.color == DOOR_3D })
-                assertTrue(bases.any { it.color == WINDOW_3D })
-            }
+        val view = scene.preset(View3D(ViewMode3D.TOP, furniture = false), 0.6f)
+        val shown = scene.volumes.filter { view.shows(it.layer, it.outward) }
+        assertTrue(shown.none { it.layer == Layer3D.WALL || it.layer == Layer3D.FURNITURE })
+        for (index in 0..1) {
+            val bases = shown.filter { it.room == index && it.layer == Layer3D.BASE }
+            assertTrue(bases.any { it.color == DOOR_3D })
+            assertTrue(bases.any { it.color == WINDOW_3D })
         }
     }
 

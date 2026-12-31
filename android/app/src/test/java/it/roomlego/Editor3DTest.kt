@@ -81,25 +81,55 @@ class Editor3DTest {
         assertNull(moved.overlap3D(target))
     }
 
-    @Test fun moveRequiresValidTargetAndCanChangeWallWithSameProfile() {
+    @Test fun draggingAnArchInPlanCanChangeWallWithSameProfile() {
         val opening = draft.insertOpening("W4", OpeningKind.ARCH)!!
         val plan = draft.replace(opening)
-        val scene = scene(plan)
-        val board = Touch3D()
-        var updated: Floorplan? = null
-        val edit = Edit3D(plan, PlanElement.Aperture(opening.id), true, false, false, true, null,
-            {}, { next, _ -> updated = next }, {}, {}, {}, {}, {}, {})
-        val view = scene.preset(View3D(ViewMode3D.TOP), 1f)
-        board.moving = true
-        board.tap(edit, scene, view, 800f, 800f, 400f, 400f, 0f)
-        assertNull(updated)
-        assertTrue(board.moving)
-        val wall = scene.anchor(view, 800f, 800f, PlanElement.Wall("W1"))!!
-        board.tap(edit, scene, view, 800f, 800f, wall.x.toFloat(), wall.y.toFloat(), 0f)
-        assertFalse(board.moving)
-        val next = updated!!.openings.single()
+        val next = plan.move(PlanElement.Aperture(opening.id), Point(2.0, -2.0))!!.openings.single()
         assertEquals("W1", next.wallId)
         assertEquals(OpeningKind.ARCH, next.kind)
         assertEquals(opening.id, next.id)
+    }
+
+    @Test fun tapsIn3DToggleGroupMembersWithoutMovingFurnitureOrSelectingWalls() {
+        val chair = Furniture("chair", "chair", "W1", 2.0, 1.5, 0.6, 0.6, 1.0, 1.0)
+        val plan = draft.replace(chair)
+        val scene = scene(plan)
+        val board = Touch3D()
+        var items = emptySet<PlanElement>()
+        val batch = BatchActions(items, {}, { items = items.toggleElement(it) }, {}, {}, {})
+        val edit = Edit3D(plan, null, true, false, false, true, null,
+            { fail() }, { _, _ -> fail() }, {}, {}, {}, {}, {}, {}, {}, batch)
+        val view = scene.preset(View3D(ViewMode3D.TOP), 1f)
+        fun tap(target: PlanElement) {
+            val p = scene.anchor(view, 800f, 800f, target)!!
+            board.tap(edit, scene, view, 800f, 800f, p.x.toFloat(), p.y.toFloat(), 0f)
+        }
+        val target = PlanElement.Item(chair.id)
+        tap(target)
+        tap(PlanElement.Wall("W1"))
+        board.tap(edit, scene, view, 800f, 800f, 400f, 400f, 0f)
+        assertEquals(setOf(target), items)
+        tap(target)
+        assertTrue(items.isEmpty())
+    }
+
+    @Test fun mixedDeletionIsOneUndoAndKeepsUnrelatedReviewEvidence() {
+        val door = Opening("A", "W1", 1.0, 0.8)
+        val window = Opening("B", "W1", 3.0, 1.1, "window")
+        val evidence = FurnitureReview(0, listOf(0.1, 0.2, 0.3, 0.4), "floor")
+        val plan = draft.copy(openings = listOf(door, window),
+            furniture = listOf(shape.defaultFurniture("A", "chair", "W2"), shape.defaultFurniture("B", "desk", "W4")),
+            review = mapOf("A" to evidence, "B" to evidence))
+        val targets = setOf(PlanElement.Aperture("B"), PlanElement.Item("A"), PlanElement.Wall("W1"))
+        val history = mutableListOf<EditStep>()
+        history.record(EditStep(plan, null, emptyList()))
+        val next = plan.deleteSelection(targets)
+        assertEquals(listOf(door), next.openings)
+        assertEquals(listOf("B"), next.furniture.map { it.id })
+        assertEquals(mapOf("B" to evidence), next.review)
+        assertEquals(plan.geometry, next.geometry)
+        assertEquals(plan, history.removeAt(0).plan)
+        assertEquals(plan.copy(confirmed = true), plan.copy(confirmed = true).deleteSelection(targets))
+        assertNull(next.deleteSelection(setOf(PlanElement.Item("B"))).review)
     }
 }

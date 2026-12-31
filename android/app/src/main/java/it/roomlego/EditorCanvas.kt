@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -52,21 +54,41 @@ private fun projection(shape: Geometry, size: Size, pad: Float, zoom: Float, pan
 internal fun EditorCanvas(
     plan: Floorplan, selected: PlanElement?, editable: Boolean, invalid: Set<PlanElement>,
     onSelect: (PlanElement?) -> Unit, onMove: (Floorplan, PlanElement) -> Unit, onError: (String) -> Unit,
-    locate: Int, openingsOnly: Boolean = false
+    locate: Int, openingsOnly: Boolean = false,
+    batch: Set<PlanElement>? = null, moveMode: Boolean = false
 ) {
     val shown = plan.visiblePlan(openingsOnly)
     val shape = plan.geometry
+    val multiple = batch != null
+    val dragTarget = if (moveMode && !multiple && !openingsOnly) selected else null
+    val highlights = batch ?: setOfNotNull(selected)
     var zoom by remember(shape) { mutableFloatStateOf(1f) }
     var pan by remember(shape) { mutableStateOf(Offset.Zero) }
-    var moving by remember(plan, editable, openingsOnly) { mutableStateOf<Floorplan?>(null) }
+    var moving by remember(plan, editable, openingsOnly, multiple, moveMode, dragTarget) {
+        mutableStateOf<Floorplan?>(null)
+    }
     val selection by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onSelect)
     val commit by rememberUpdatedState(onMove)
     val error by rememberUpdatedState(onError)
-    val description = selected?.let { plan.label(it) } ?: "Pianta della stanza"
+    val description = when {
+        multiple -> "Pianta della stanza. Elementi selezionati ${highlights.size}"
+        moveMode -> "${selected?.let { plan.label(it) }.orEmpty()}. Trascina da qualsiasi punto della pianta."
+        else -> selected?.let { plan.label(it) } ?: "Pianta della stanza"
+    }
     var viewport by remember { mutableStateOf(Size.Zero) }
-    val pad = with(LocalDensity.current) { 38.dp.toPx() }
+    val pad = with(LocalDensity.current) {
+        val margin = 38.dp.toPx()
+        if (viewport == Size.Zero) margin else min(margin, viewport.minDimension / 5f)
+    }
+    LaunchedEffect(moveMode) {
+        if (moveMode) {
+            zoom = 1f
+            pan = Offset.Zero
+        }
+    }
     LaunchedEffect(locate) {
+        if (moveMode || multiple) return@LaunchedEffect
         val target = selected as? PlanElement.Item ?: return@LaunchedEffect
         if (locate == 0 || viewport == Size.Zero) return@LaunchedEffect
         val item = plan.item(target)
@@ -82,15 +104,17 @@ internal fun EditorCanvas(
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
         .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
         .background(Color(0xFFE6ECF7))
-        .semantics { contentDescription = "$description. Per selezionare un elemento usa Elenco." }
-        .pointerInput(plan, editable, openingsOnly) {
+        .semantics {
+            contentDescription = if (moveMode) description else "$description. Per selezionare un elemento usa Elenco."
+        }
+        .pointerInput(plan, editable, openingsOnly, multiple, moveMode, dragTarget, pad) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val map = projection(shape, Size(size.width.toFloat(), size.height.toFloat()), pad, zoom, pan)
                 val point = map.meters(down.position)
                 val radius = 15.dp.toPx() / map.scale
-                val target = shown.hit(point, radius, selection)
-                val movable = target.canDrag(selection, editable)
+                val target = if (moveMode) dragTarget else shown.hit(point, radius, if (multiple) null else selection)
+                val movable = !multiple && target.canDrag(selection, editable)
                 fun panTo(next: Offset) {
                     val limit = Offset(size.width * (zoom - 1) / 2, size.height * (zoom - 1) / 2)
                     pan = Offset(next.x.coerceIn(-limit.x, limit.x), next.y.coerceIn(-limit.y, limit.y))
@@ -101,12 +125,19 @@ internal fun EditorCanvas(
                 try {
                     do {
                         val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) return@awaitEachGesture
                         val finger = event.changes.firstOrNull { it.id == down.id }
-                        if (event.changes.count { it.pressed } > 1) {
+                        if (event.changes.count { it.pressed || it.previousPressed } > 1) {
                             multi = true
                             moving = null
+                            val oldZoom = zoom
                             zoom = (zoom * event.calculateZoom()).coerceIn(1f, 5f)
-                            panTo(pan + event.calculatePan())
+                            val center = event.calculateCentroid(useCurrent = false)
+                            val scaledPan = if (moveMode && center != Offset.Unspecified) {
+                                val anchor = center - Offset(size.width / 2f, size.height / 2f)
+                                anchor + (pan - anchor) * (zoom / oldZoom)
+                            } else pan
+                            panTo(scaledPan + event.calculatePan())
                         } else if (!multi && finger != null) {
                             val delta = finger.position - down.position
                             if (!dragged && delta.getDistance() > viewConfiguration.touchSlop) {
@@ -118,9 +149,16 @@ internal fun EditorCanvas(
                                 panTo(initialPan + delta)
                             }
                         }
-                        if (dragged || multi) event.changes.forEach { it.consume() }
+                        if (dragged || multi) {
+                            event.changes.forEach { it.consume() }
+                        } else if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) {
+                            return@awaitEachGesture
+                        }
                     } while (event.changes.any { it.pressed })
-                    if (!multi && !dragged) select(shown.tap(point, radius, selection))
+                    if (!multi && !dragged && !moveMode) {
+                        if (multiple) target?.let(select)
+                        else select(shown.tap(point, radius, selection))
+                    }
                     if (!multi && dragged && movable && target != null) {
                         val result = moving
                         if (result != null) commit(result, target)
@@ -134,12 +172,12 @@ internal fun EditorCanvas(
         val map = projection(shape, size, pad, zoom, pan)
         val active = moving
         val errors = if (active == null || selected == null) invalid else invalid - selected
-        drawEditorPlan(active?.visiblePlan(openingsOnly) ?: shown, map, selected, errors, zoom == 1f)
+        drawEditorPlan(active?.visiblePlan(openingsOnly) ?: shown, map, highlights, errors, zoom == 1f)
     }
 }
 
 private fun DrawScope.drawEditorPlan(
-    plan: Floorplan, map: Projection, selected: PlanElement?, invalid: Set<PlanElement>, labels: Boolean
+    plan: Floorplan, map: Projection, selected: Set<PlanElement>, invalid: Set<PlanElement>, labels: Boolean
 ) {
     val g = plan.geometry
     val corner = map.point(Point(g.widthM, g.depthM))
@@ -154,7 +192,7 @@ private fun DrawScope.drawEditorPlan(
     for ((wall, name) in directions) {
         val from = map.point(g.onWall(wall, 0.0))
         val to = map.point(g.onWall(wall, g.length(wall)))
-        val active = selected == PlanElement.Wall(wall)
+        val active = PlanElement.Wall(wall) in selected
         drawLine(if (active) focus else ink, from, to, if (active) 8.dp.toPx() else 4.dp.toPx())
         if (labels) {
             val mid = (from + to) / 2f
@@ -172,9 +210,9 @@ private fun DrawScope.drawEditorPlan(
         }
     }
     val placement = Placement(plan.roomId)
-    for (item in plan.furniture.sortedBy { selected == PlanElement.Item(it.id) }) {
+    for (item in plan.furniture.sortedBy { PlanElement.Item(it.id) in selected }) {
         val target = PlanElement.Item(item.id)
-        val active = selected == target
+        val active = target in selected
         val b = item.footprint(placement)
         val start = map.point(Point(b.left, b.top))
         val end = map.point(Point(b.right, b.bottom))
@@ -187,27 +225,35 @@ private fun DrawScope.drawEditorPlan(
         }
         val mid = (start + end) / 2f
         native.drawFurniture(item, placement, mid.x, mid.y, map.scale.toFloat(), 1.dp.toPx())
+        if (active) {
+            drawRect(focus.copy(alpha = .48f), start, box)
+            drawRect(Color.White, start, box, style = Stroke(5.dp.toPx()))
+        }
         if (active || target in invalid || item.needsReview) {
             drawRect(outline, start, box, style = Stroke(if (active) 3.dp.toPx() else 1.5.dp.toPx()))
-        }
-        if (active) {
-            val edge = Point(0.0, -item.dM / 2).rotate(item.angle)
-            val back = map.point(Point(item.xM, item.yM) + edge)
-            drawCircle(focus, 4.dp.toPx(), back)
         }
         if (target in invalid) {
             val anchor = map.point(g.onWall(item.wallId, item.offset(g).coerceIn(0.0, g.length(item.wallId))))
             drawCircle(danger, 6.dp.toPx(), anchor)
         }
     }
-    for (opening in plan.openings.sortedBy { selected == PlanElement.Aperture(it.id) }) {
+    for (opening in plan.openings.sortedBy { PlanElement.Aperture(it.id) in selected }) {
         val target = PlanElement.Aperture(opening.id)
         val wall = opening.wallId
         val length = g.length(wall)
         val from = map.point(g.onWall(wall, (opening.offsetM - opening.widthM / 2).coerceIn(0.0, length)))
         val to = map.point(g.onWall(wall, (opening.offsetM + opening.widthM / 2).coerceIn(0.0, length)))
-        val color = if (target in invalid) danger else if (opening.type == "door") door else window
-        if (selected == target) drawLine(ink, from, to, 14.dp.toPx())
+        val active = target in selected
+        val color = when {
+            target in invalid -> danger
+            active -> focus
+            opening.type == "door" -> door
+            else -> window
+        }
+        if (active) {
+            drawLine(Color.White, from, to, 16.dp.toPx())
+            drawLine(color, from, to, 12.dp.toPx())
+        }
         drawLine(color, from, to, 7.dp.toPx())
         if (opening.kind == OpeningKind.WINDOW) {
             drawLine(Color.White, from, to, 2.dp.toPx())
@@ -237,6 +283,17 @@ private fun DrawScope.drawEditorPlan(
         }
         val tick = if (from.x == to.x) Offset(6.dp.toPx(), 0f) else Offset(0f, 6.dp.toPx())
         for (point in listOf(from, to)) drawLine(color, point - tick, point + tick, 3.dp.toPx())
-        if (target in invalid || selected == target) drawCircle(color, 6.dp.toPx(), (from + to) / 2f)
+        if (target in invalid) drawCircle(color, 6.dp.toPx(), (from + to) / 2f)
+    }
+    // Keep the orientation visible when an opening crosses the back of a selected item.
+    for (item in plan.furniture) {
+        val target = PlanElement.Item(item.id)
+        if (target !in selected) continue
+        val edge = Point(0.0, -item.dM / 2).rotate(item.angle)
+        val back = map.point(Point(item.xM, item.yM) + edge)
+        val halfWidth = min(9.dp.toPx(), (item.wM * map.scale * .32).toFloat())
+        val half = if (item.angle % 180 == 0) Offset(halfWidth, 0f) else Offset(0f, halfWidth)
+        drawLine(if (target in invalid) danger else focus, back - half, back + half, 5.dp.toPx())
+        drawLine(Color.White, back - half, back + half, 2.dp.toPx())
     }
 }

@@ -6,13 +6,13 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc2 · 31 December 2026
+## RoomLego 1.0-rc3 · 31 December 2026
 
-[RC2 screens and checks](benchmarks/results/rc2/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
+[RC3 screens and checks](benchmarks/results/rc3/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
 
 During video capture, follow the live clock dial inside the camera preview. It shows the next direction, the accepted angular range, tilt and progress through the 16 views. The four-point ruler remains available before capture.
 
-In a draft you own, open **Vista 3D**. Tap a chair to turn it by 90°, or choose **Sposta** and tap the destination on the floor. Tap a wall to add **Porta**, **Varco**, **Arco** or **Finestra**. Select an existing opening to move, convert or delete it. With a saved copy of the same capture, **+ Aggiungi → Apertura da foto** also accepts jambs marked in separate frames. **Annulla** and **Salva** act on the same draft in 2D and 3D. Published rooms and the assembled building are read-only in 3D.
+In a draft you own, open **Vista 3D**. Tap a chair to highlight the whole model. Turn it by 90° or choose **Sposta** and drag anywhere in the 2D plan. **Fine** returns to the same view. Use **Seleziona più** to remove several objects in one reversible step. Tap a wall to add a door or window. **Modifica → Porte → Cambia** includes open and arched doorways. With a saved copy of the same capture, **+ Aggiungi → Apertura da foto** also accepts jambs marked in separate frames. **Annulla** and **Salva** act on the same draft in 2D and 3D. Published rooms and the assembled building are read-only in 3D.
 
 The latest living-room replay still misses two open passages. An additional YOLO-World and depth check remains opt-in. The [paired replay](benchmarks/multiview/passages.py) reports aggregate counts without exporting images.
 
@@ -107,7 +107,7 @@ Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs 
 
 ## Tests
 
-The [RC2 checks](benchmarks/results/rc2/README.md) cover 154 JVM tests per variant, 31 selected tests on Android 9, 353 Vision tests, 19 API tests with Firebase emulators and 36 benchmark tests. See [RC1](benchmarks/results/rc1/README.md) for previous measurements.
+The [RC3 checks](benchmarks/results/rc3/README.md) cover the updated Android editor, including a GPU test on the Huawei. The [RC2 checks](benchmarks/results/rc2/README.md) cover 154 JVM tests per variant, 31 selected tests on Android 9, 353 Vision tests, 19 API tests with Firebase emulators and 36 benchmark tests. See [RC1](benchmarks/results/rc1/README.md) for previous measurements.
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
 

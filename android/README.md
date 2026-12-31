@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc2 (build 21)
+# RoomLego · Android 1.0-rc3 (build 22)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -34,17 +34,18 @@ Dopo **Avvia video senza audio** il punto sul quadrante segue la direzione del t
 
 ### Correggere la stanza in 3D
 
-Apri la tua proposta v0 e scegli **Vista 3D**. Le [schermate di esempio](../benchmarks/results/rc2/README.md) mostrano una prova in aula.
+Apri la tua proposta v0 e scegli **Vista 3D**. Le [schermate di esempio](../benchmarks/results/rc3/README.md) mostrano una prova in aula.
 
-- Tocca il punto della parete dove manca l’accesso. **+ Varco** crea un passaggio rettangolare senza anta, **+ Arco** un passaggio con la sommità curva. **+ Porta** e **+ Finestra** completano le scelte. Se la parete è nascosta, ruota la vista o scegli **Varchi**.
-- Tocca un’apertura e scegli **Modifica** per cambiare tipo, parete, centro o larghezza. **Sposta** attende un tocco sulla parete di destinazione. L’app evita le aperture già occupate. **Elimina** richiede conferma.
-- Tocca una sedia, poi **↻ 90°** per ruotarla. Per spostarla scegli **Sposta** e tocca il pavimento. Se due arredi sono difficili da selezionare, usa **Deseleziona → Elenco**. L’avviso di sovrapposizione segnala una coincidenza in pianta di almeno l’80% dell’ingombro minore. Verifica gli oggetti sovrapposti in altezza prima di eliminarli.
+- Tocca un arredo. Tutti i pezzi diventano blu. **↻ 90°** lo ruota. Se è coperto, usa **×** per deselezionare e apri **Elenco**. L’avviso di sovrapposizione segnala una coincidenza in pianta di almeno l’80% dell’ingombro minore.
+- **Sposta** apre la pianta a tutto schermo. Trascina da un punto libero con un dito per lasciare visibile l’oggetto. Due dita spostano e ingrandiscono la vista. Le aperture seguono la parete libera più vicina. **Fine** conferma tutti i trascinamenti in una sola modifica e torna alla vista di partenza. **Annulla** scarta l’anteprima.
+- Con **Seleziona più** il primo elemento resta selezionato. Tocca altri arredi o aperture nella scena o in **Elenco**. Un secondo tocco li deseleziona. Le pareti sono protette. Verifica il conteggio in **Elimina (N)** e il riepilogo prima di confermare. **Esci** abbandona la selezione.
+- Tocca la parete e scegli **+ Porta** o **+ Finestra**. In **Modifica → Porte → Cambia** trovi anche **Porta senza anta** e **Porta ad arco**. Le bozze esistenti conservano la forma originale. Se una parete è nascosta puoi ruotare la vista o scegliere **Dall’alto**.
 - **Annulla** recupera gli ultimi interventi anche passando da una vista all’altra. **Chiudi** torna alla pianta mantenendo le modifiche in memoria. **Salva** conserva la bozza sul dispositivo. **Pubblica v1** dalla pianta rende definitiva la stanza. La vista dell’intero edificio resta in sola lettura.
 
 ### Correggere un’apertura da foto
 
 1. Prima di inviare la bozza usa **Conserva una copia per le prove → Salva copia**. Se riparti da una vecchia copia con **Nuova bozza**, conserva anche la nuova acquisizione perché ha un altro identificativo.
-2. Nella tua proposta v0 scegli **+ Aggiungi → Apertura da foto**. Per correggere una proposta esistente seleziona il varco e scegli **Da foto**.
+2. Nella tua proposta v0 scegli **+ Aggiungi → Apertura da foto**. Per correggere una proposta esistente seleziona l’apertura e scegli **Da foto**.
 3. Tocca i due bordi verticali in qualunque ordine. Puoi passare a un altro fotogramma tra i tocchi. Scegli il tipo, verifica la parete e la larghezza e conferma. **Annulla punto** ripete un tocco.
 4. La stima proietta i raggi sul rettangolo usando le pose, il campo visivo e il punto di rotazione. Due pareti diverse, bordi distanti meno di 20 cm o un’apertura sovrapposta richiedono una nuova selezione. Verifica le dimensioni in **Misure** prima della pubblicazione.
 
@@ -72,7 +73,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc1 --to-version 1.0-rc2 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc2 --to-version 1.0-rc3 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -305,17 +306,17 @@ e i comandi sotto la pianta cambiano in base all’elemento. **Elenco** permette
 raggiungere gli stessi elementi anche quando si sovrappongono. Pizzica per
 ingrandire. Per spostare la vista trascina lo sfondo o un elemento non selezionato
 con un dito, oppure usa due dita. **Vista 3D** mostra la stanza
-con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta o **Varchi** per isolare le soglie verdi e i davanzali azzurri. **Arredi** regola la visibilità. Nella planimetria di più stanze, **Cambia** permette di isolarne una. **Ripristina vista** reimposta l’inquadratura.
+con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta e disattiva **Arredi** per isolare le soglie verdi e i davanzali azzurri. Nella planimetria di più stanze, **Cambia** permette di isolarne una. **Ripristina vista** reimposta l’inquadratura.
 
 - **Misure** modifica larghezza e profondità. Gli arredi conservano la distanza
   dalle pareti di riferimento. Se un elemento esce dal perimetro o due aperture
   si sovrappongono, l’app li segnala in rosso sulla pianta e in **Elenco**.
   Puoi salvare la bozza e correggerli prima di pubblicare.
-- Seleziona una parete per usare **+ Porta**, **+ Varco**, **+ Arco**, **+ Finestra** o **+ Arredo**.
+- Seleziona una parete per usare **+ Porta**, **+ Finestra** o **+ Arredo**.
   Le pareti in senso orario sono Alto (W1), Destra (W2), Basso (W3) e Sinistra (W4).
   Le porte sono verdi e le finestre azzurre. La porta parte da 90 cm e la finestra
   da 120 cm, ridotti alla lunghezza della parete per le finestre più strette.
-  Per un varco o un arco l’app prova da 120 fino a 60 cm. Sceglie lo spazio libero
+  L’app sceglie lo spazio libero
   più vicino al centro in pianta, oppure al tocco in 3D. Verifica sempre le misure.
 - **+ Arredo** apre un catalogo di 40 tipi. Parte dal gruppo **Aula**. La ricerca
   trova anche oggetti nelle categorie **Ufficio**, **Casa** e **Servizi**.
@@ -328,7 +329,7 @@ con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta
   Controlla gli ingombri vicino alle pareti. **Annulla** ripristina il gruppo in un solo passo.
 - Tocca prima un elemento e poi trascinalo. Le aperture scorrono sulle pareti.
   Gli arredi possono stare anche al centro. Il trascinamento aggancia il bordo
-  entro 8 cm e gli assi degli arredi simili entro 5 cm. Il punto verde indica il retro.
+  entro 8 cm e gli assi degli arredi simili entro 5 cm. La linea bianca indica il retro.
   **Misure** permette di impostare il centro X e Y dall'angolo in alto a sinistra,
   oltre a tipo, larghezza, profondità e altezza.
 - **↻ 90°** ruota intorno al centro, spostandolo se necessario per rientrare

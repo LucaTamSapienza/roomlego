@@ -1,6 +1,6 @@
 # RoomLego
 
-> **design-editor** · [Explore the 2D and 3D editor, screenshots and checks](docs/editor-design.md). This branch changes the Android editing experience only. It uses the RC3 service contract.
+> **Android 1.0-rc4** · [Explore the redesigned 2D and 3D editor, screenshots and checks](docs/editor-design.md). The editor uses the RC3 service contract.
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,7 +8,7 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc3 · 31 December 2026
+## RoomLego 1.0-rc4 · 31 December 2026
 
 [RC3 screens and checks](benchmarks/results/rc3/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
 
@@ -109,7 +109,7 @@ Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs 
 
 ## Tests
 
-The [RC3 checks](benchmarks/results/rc3/README.md) cover the updated Android editor, including a GPU test on the Huawei. The [RC2 checks](benchmarks/results/rc2/README.md) cover 154 JVM tests per variant, 31 selected tests on Android 9, 353 Vision tests, 19 API tests with Firebase emulators and 36 benchmark tests. See [RC1](benchmarks/results/rc1/README.md) for previous measurements.
+The [RC3 checks](benchmarks/results/rc3/README.md) cover the previous Android editor, including a GPU test on the Huawei. The [RC2 checks](benchmarks/results/rc2/README.md) cover 154 JVM tests per variant, 31 selected tests on Android 9, 353 Vision tests, 19 API tests with Firebase emulators and 36 benchmark tests. See [RC1](benchmarks/results/rc1/README.md) for previous measurements.
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
 

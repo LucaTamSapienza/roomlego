@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc3 (build 22)
+# RoomLego · Android 1.0-rc4 (build 23)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -73,7 +73,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc2 --to-version 1.0-rc3 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc3 --to-version 1.0-rc4 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,

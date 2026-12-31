@@ -166,3 +166,51 @@ def test_reject_even_short_benchmark_walk(demo, monkeypatch):  # noqa: F811
             ).status_code
             == 422
         )
+
+
+def test_sill_resolves_conflicting_opening_classes_without_duplicate():
+    meta = Metadata.model_validate(manifest(6)[0])
+    frames = []
+    for frame, label in zip(meta.frames, ("door", "window"), strict=False):
+        camera = Camera.from_frame(frame)
+        l, t, r, _ = project(camera, 2, 0, 1.3, 0, 2.1)
+        bottom = project(camera, 2, 0, 1.3, 0, 0.94)[1]
+        frames.append((frame, (640, 640), [Detection(label, 0.8, (l, t, r, bottom))]))
+    _, doors, _ = reconstruct(meta, frames)
+    assert len(doors) == 1 and doors[0]["type"] == "window" and doors[0]["needs_review"]
+
+
+def test_reject_small_low_wall_patch_and_outward_ray_at_wall():
+    meta = Metadata.model_validate(manifest(6)[0])
+    frame = meta.frames[0]
+    camera = Camera.from_frame(frame)
+    low = Detection("door", 0.7, project(camera, 2, 0, 1.0, 0, 0.47))
+    assert not reconstruct(meta, [(frame, (640, 640), [low])])[1]
+    frame.camera.y_m = 0.0
+    assert not reconstruct(
+        meta, [(frame, (640, 640), [Detection("window", 0.9, (321, 12, 510, 400))])]
+    )[1]
+
+
+def test_aperture_rounding_preserves_clearance():
+    meta = Metadata.model_validate(manifest(6)[0])
+    frames = []
+    for frame in meta.frames:
+        camera = Camera.from_frame(frame)
+        frames.append(
+            (
+                frame,
+                (640, 640),
+                [
+                    Detection("door", 0.8, project(camera, x, 0, 1.1, 0, 2.1))
+                    for x in (1.45, 2.51236)
+                ],
+            )
+        )
+    _, doors, _ = reconstruct(meta, frames)
+    assert len(doors) == 2
+    left, right = doors
+    assert (
+        right["offset_m"] - left["offset_m"] + 1e-9
+        >= (right["width_m"] + left["width_m"]) / 2
+    )

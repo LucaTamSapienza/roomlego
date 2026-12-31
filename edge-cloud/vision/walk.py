@@ -86,7 +86,7 @@ class Observation:
             for i, (dist, step) in enumerate(
                 ((y, -ray[1]), (w - x, ray[0]), (d - y, ray[1]), (x, -ray[0]))
             )
-            if step > 1e-6 and dist > 0
+            if step > 1e-6 and dist >= 0
         ]
         if not options:
             return None
@@ -94,6 +94,14 @@ class Observation:
         axis = wall % 2
         length = (w, d)[axis]
         distance = (y, w - x, d - y, x)[wall]
+
+        if distance < 1e-5:
+            return None
+
+        def elevation(v):
+            side = self.camera.ray((l + r) / 2, v)
+            step = (-side[1], side[0], side[1], -side[0])[wall]
+            return self.camera.origin[2] + distance * side[2] / max(1e-5, step)
 
         def offset(u):
             side = self.camera.ray(u, (t + b) / 2)
@@ -108,7 +116,7 @@ class Observation:
         left, right = offset(l), offset(r)
         if right - left < 0.06:
             return None
-        return WallSpan(self, wall, left, right)
+        return WallSpan(self, wall, left, right, elevation(b), elevation(t))
 
 
 def observations(frames):
@@ -146,13 +154,33 @@ class WallSpan:
     wall: int
     left: float
     right: float
+    sill: float
+    lintel: float
+
+    def plausible(self):
+        # A cropped top is a lower bound. Furniture in front of an opening
+        # can hide the sill, so only reject strong contradictions.
+        if self.lintel < 0.8 and not self.obs.clipped[1]:
+            return False
+        if self.sill < -0.65 or self.sill > 2.5:
+            return False
+        return not (
+            self.obs.label == "door"
+            and self.sill > 0.8
+            and self.lintel - self.sill < 1.2
+        )
+
+    def vote(self):
+        door = self.obs.label == "door"
+        if not self.obs.clipped[3]:
+            if self.sill > 0.60 and not self.obs.passage:
+                door = False
+            elif self.sill < 0.24 and self.lintel > 1.65:
+                door = True
+        return "door" if door else "window"
 
     def affinity(self, other):
-        if (
-            self.wall != other.wall
-            or self.obs.label != other.obs.label
-            or self.obs.frame == other.obs.frame
-        ):
+        if self.wall != other.wall or self.obs.frame == other.obs.frame:
             return 0
         shared = min(self.right, other.right) - max(self.left, other.left)
         return shared / min(self.right - self.left, other.right - other.left)
@@ -161,6 +189,8 @@ class WallSpan:
 def openings(spans):
     groups = []
     for span in sorted(spans, key=lambda s: -s.obs.confidence):
+        if not span.plausible():
+            continue
         best = max(groups, key=lambda g: min(span.affinity(s) for s in g), default=None)
         if best and min(span.affinity(s) for s in best) > 0.44:
             best.append(span)
@@ -173,20 +203,29 @@ def openings(spans):
         right = [s.right for s in group if not s.obs.clipped[2]]
         # A cropped side is only a bound. The opposite jamb may be visible
         # in a different image, including a non-consecutive one.
-        if len(group) == 1 and (leader.obs.confidence < 0.55 or not left or not right):
+        if len(group) == 1 and (leader.obs.confidence < 0.30 or not left or not right):
             continue
         lo = median(left) if left else min(s.left for s in group)
         hi = median(right) if right else max(s.right for s in group)
         if hi - lo < 0.25:
             continue
+        # Multiple views outweigh a single mistaken class. Leave conflicting
+        # and single-view labels for explicit human inspection.
+        votes = {
+            kind: sum(s.obs.confidence for s in group if s.vote() == kind)
+            for kind in ("door", "window")
+        }
+        label = max(votes, key=lambda k: (votes[k], k == leader.obs.label))
+        mid = round(float((lo + hi) / 2), 4)
+        width = min(mid - lo, hi - mid) * 2
         item = {
-            "type": leader.obs.label,
+            "type": label,
             "wall_id": "W" + str(leader.wall + 1),
-            "offset_m": (lo + hi) / 2,
-            "width_m": np.floor((hi - lo) * 1e5) / 1e5,
+            "offset_m": mid,
+            "width_m": float(np.floor(width * 1e5) / 1e5),
             "confidence": round(leader.obs.confidence, 4),
             "confirmed": False,
-            "needs_review": len(group) == 1,
+            "needs_review": len(group) == 1 or any(s.obs.label != label for s in group),
         }
         if item["type"] == "door" and sum(s.obs.passage for s in group) >= 2:
             item["profile"] = "passage"
@@ -264,11 +303,24 @@ def fit(group, size):
             prior[[0, 1]] = prior[[1, 0]]
             weights[[0, 1]] = weights[[1, 0]]
         reg = np.column_stack((np.zeros((3, 2)), np.diag(weights)))
+        # Samples from the depth network lie on visible surfaces, not at
+        # the centre. Apply a weak constraint only outside the footprint.
+        hints = [v.hint.point for v in group if v.hint and v.hint.point]
         active = np.where(clipped, 0.0, 1.0)
+        params = None
         for _ in range(3):
             lhs = np.vstack((matrix * active[:, None], reg))
             rhs = np.concatenate((target * active, prior * weights))
-            params = np.linalg.lstsq(lhs, rhs, rcond=None)[0]
+            if hints and params is not None:
+                points = np.asarray(hints)
+                delta = points - params[:2]
+                bound = points - np.clip(delta, -params[2:4] / 2, params[2:4] / 2)
+                weight = 0.38 / np.sqrt(len(hints))
+                lhs = np.vstack((lhs, np.eye(2, 5) * weight))
+                rhs = np.concatenate((rhs, bound.mean(axis=0) * weight))
+            params, _residuals, rank, _sv = np.linalg.lstsq(lhs, rhs, rcond=None)
+            if rank < 5:
+                return None
             x, y, dx, dy, h = params
             params[2 + axis] = np.clip(params[2 + axis], low, high)
             params[3 - axis] = np.clip(params[3 - axis], 0.63 * depth, 1.42 * depth)

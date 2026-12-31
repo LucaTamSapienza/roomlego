@@ -17,8 +17,7 @@ data class WalkCamera(
 
     internal fun valid(room: Dimensions) =
         xM in 0.0..room.width && yM in 0.0..room.depth && heightM in .4..3.0 &&
-            fx.isFinite() && fy.isFinite() && fx > 0 && fy > 0 &&
-            cx in 0.0..1.0 && cy in 0.0..1.0
+            fx in .1..10.0 && fy in .1..10.0 && cx > 0 && cx < 1 && cy > 0 && cy < 1
 }
 
 internal fun List<Frame>.baseline(): Double {
@@ -74,14 +73,14 @@ internal fun walkDimensions(corners: List<FloorPoint>): Dimensions? {
     return dimensions.takeIf { winding > 0 }
 }
 
-// ARCore pose is column-major, +X right, +Y up, -Z forward, in raw image axes.
-// The same clockwise rotation is applied to the JPEG and to its camera basis.
-internal fun walkFrame(
-    index: Int, room: Dimensions, corners: List<FloorPoint>, pose: FloatArray,
-    raw: RawIntrinsics, rotation: Int
-): Frame? {
-    if (walkDimensions(corners) == null || pose.size != 16 || pose.any { !it.isFinite() } ||
-        raw.width <= 0 || raw.height <= 0) return null
+internal data class WalkLook(val x: Double, val y: Double, val height: Double, val yaw: Double, val pitch: Double) {
+    fun distance(camera: WalkCamera) = hypot(x - camera.xM, y - camera.yM)
+}
+
+// The optical axis is unchanged by the JPEG rotation. Use the same physical
+// pose and room axes for the live compass and the saved shot.
+internal fun walkLook(room: Dimensions, corners: List<FloorPoint>, pose: FloatArray): WalkLook? {
+    if (walkDimensions(corners) == null || pose.size != 16 || pose.any { !it.isFinite() }) return null
     // Fit a horizontal rectangle to all four anchors in the current world frame.
     // The rotation averages the two width vectors and the two depth vectors
     // turned back by 90 degrees. Keep the confirmed dimensions fixed.
@@ -98,6 +97,23 @@ internal fun walkFrame(
     val y = room.depth / 2 - dx * rightZ + dz * rightX
     val height = pose[13] - corners.map { it.y }.average()
 
+    val forwardX = -pose[8] * rightX - pose[10] * rightZ
+    val forwardY = pose[8] * rightZ - pose[10] * rightX
+    val horizontal = hypot(forwardX, forwardY)
+    if (horizontal < 1e-6) return null
+    val yaw = (Math.toDegrees(atan2(forwardX, -forwardY)) + 360) % 360
+    val pitch = Math.toDegrees(atan2(-pose[9].toDouble(), horizontal))
+    return WalkLook(x, y, height, yaw, pitch)
+}
+
+// ARCore pose is column-major, +X right, +Y up, -Z forward, in raw image axes.
+// The same clockwise rotation is applied to the JPEG and to its camera basis.
+internal fun walkFrame(
+    index: Int, room: Dimensions, corners: List<FloorPoint>, pose: FloatArray,
+    raw: RawIntrinsics, rotation: Int
+): Frame? {
+    if (raw.width <= 0 || raw.height <= 0) return null
+    val (x, y, height, yaw, pitch) = walkLook(room, corners, pose) ?: return null
     val fx = raw.fx / raw.width
     val fy = raw.fy / raw.height
     val cx = raw.cx / raw.width
@@ -111,12 +127,6 @@ internal fun walkFrame(
     }
     if (!lens.valid(room)) return null
 
-    val forwardX = -pose[8] * rightX - pose[10] * rightZ
-    val forwardY = pose[8] * rightZ - pose[10] * rightX
-    val horizontal = hypot(forwardX, forwardY)
-    if (horizontal < 1e-6) return null
-    val yaw = (Math.toDegrees(atan2(forwardX, -forwardY)) + 360) % 360
-    val pitch = Math.toDegrees(atan2(-pose[9].toDouble(), horizontal))
     val rawRight = pose[1].toDouble()
     val rawUp = pose[5].toDouble()
     val roll = when (rotation) {

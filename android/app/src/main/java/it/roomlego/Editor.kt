@@ -38,7 +38,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val plan = draft.copy(syncStatus = room.syncStatus)
     var openingsOnly by rememberSaveable(room.requestId) { mutableStateOf(false) }
     val visible = plan.visiblePlan(openingsOnly)
-    val canMarkPhoto = editable && room.geometry.estimationMode != WALK_MODE && ui.captures.any { it.id == room.requestId && it.name != null }
+    val canMarkPhoto = editable && ui.captures.any { it.id == room.requestId && it.name != null }
     val windowHeight = LocalWindowInfo.current.containerSize.height
     val inspectorHeight = with(LocalDensity.current) { windowHeight.toDp() * .40f }
     val dirty = plan != room

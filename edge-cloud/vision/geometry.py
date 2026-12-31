@@ -41,6 +41,7 @@ class Detection:
     box: tuple[float, float, float, float]
     normal_hint: float | None = None
     hint: VisualHint | None = None
+    open_passage: bool = False
 
 
 def opencv(image):
@@ -300,6 +301,7 @@ class _View:
     evidence: tuple[Evidence, ...] = ()
     solid_fit: bool = False
     guided: bool = False
+    open_passage: bool = False
 
 
 def _placement(label, wall, offset, span, sides, levels, base, plane, w, d, lens=None):
@@ -643,6 +645,7 @@ def _views(observations, fov, w, d, *, margin=0.0, calibration=None):
                     cut,
                     front,
                     lens,
+                    open_passage=getattr(det, "open_passage", False),
                     evidence=(
                         Evidence(
                             getattr(frame, "index", index),
@@ -1231,17 +1234,24 @@ def _related(a, b):
     )
 
 
-def _background(views):
-    # An uncalibrated frame can see through a doorway. Use scale from
-    # other directions for a warning only, never for a metric position.
+def _reference_scale(views):
     scales = {}
     for v in views:
         if v.evidence and (h := v.evidence[0].hint) and h.scale is not None:
             scales[v.frame] = h.scale
     if len(scales) < 3:
-        return views
+        return None, scales
     scale = median(scales.values())
     if median(abs(x / scale - 1) for x in scales.values()) > 0.2:
+        return None, scales
+    return scale, scales
+
+
+def _background(views):
+    # An uncalibrated frame can see through a doorway. Use scale from
+    # other directions for a warning only, never for a metric position.
+    scale, scales = _reference_scale(views)
+    if scale is None:
         return views
     distant = {}
     for i, v in enumerate(views):
@@ -1439,18 +1449,27 @@ def fuse(
     )
     structural = []
     use_tracks = guided_openings and len(observations) == 16
+    classroom = getattr(meta, "calibration", None) and meta.calibration.classroom
+    check_furniture = use_tracks and not classroom
+    passages = []
     if use_tracks:
         from apertures import tracks
 
         structural = tracks(
-            [v for v in observations_by_view if v.placement == "opening"], w, d
+            [v for v in observations_by_view if v.placement == "opening"],
+            w,
+            d,
+            passages=passages if check_furniture else None,
         )
         observations_by_view = [
             v for v in observations_by_view if v.placement != "opening"
         ]
+    if check_furniture:
+        from guided_furniture import passage_evidence, reconcile
+
+        distant = passage_evidence(observations_by_view, passages)
     if reproject is None:
         reproject = len(observations) == 16
-    classroom = getattr(meta, "calibration", None) and meta.calibration.classroom
     if reproject and classroom:
         from reprojection import associate
 
@@ -1546,6 +1565,8 @@ def fuse(
             )
             proposals.append((item, (item["x_m"], item["y_m"], dx, dy)))
             sources.append(group)
+    if check_furniture:
+        proposals, sources = reconcile(proposals, sources, distant, seams)
     furniture = _suppress_furniture(proposals, sources, review)
     openings = _fit_openings(
         sorted(openings, key=lambda x: -x["confidence"])[:256],

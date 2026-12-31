@@ -5,6 +5,7 @@ from math import cos, radians, sin, tan
 
 import numpy as np
 
+from apertures import inside_passage
 from geometry import (
     CAMERA_HEIGHT_M,
     SIZES,
@@ -78,7 +79,7 @@ def _scale(z, boxes, lens, frame, fov, w, d):
     return factor
 
 
-def _surface(z, det, boxes, lens, frame, fov, w, d, scale):
+def _surface(z, det, boxes, lens, frame, fov, w, d, scale, *, passages=()):
     # Estimate a point ON the visible surface, not the physical centre.
     # A consistently distant object beyond an opening should not be
     # pulled into the room by clipping its coordinates to the wall.
@@ -95,6 +96,14 @@ def _surface(z, det, boxes, lens, frame, fov, w, d, scale):
     valid = np.isfinite(depth) & (depth > 0.15)
     for other in boxes:
         if other is det or other.label in WALL_ITEMS:
+            continue
+        # A doorway is a hole in the wall. Keep its original box as a
+        # scale mask but allow depth samples of objects inside the opening.
+        if (
+            other.label == "door"
+            and inside_passage(det.box, other.box)
+            and any(inside_passage(det.box, passage.box) for passage in passages)
+        ):
             continue
         if other.box[3] >= e or other.label == "person":
             valid &= ~_inside(u, v, other.box)
@@ -163,7 +172,7 @@ def _wall_ratio(z, det, lens, frame, fov, w, d):
     return float(np.quantile(ratio[valid], 0.2))
 
 
-def add_depth(detections, z, frame, meta):
+def add_depth(detections, z, frame, meta, *, passages=()):
     detections = _nested(detections)
     dims = meta.declared_dimensions_m
     w, d = dims.width, dims.depth
@@ -177,7 +186,9 @@ def add_depth(detections, z, frame, meta):
     result = []
     for det in detections:
         if det.label in SIZES:
-            p, far = _surface(z, det, detections, lens, frame, fov, w, d, scale)
+            p, far = _surface(
+                z, det, detections, lens, frame, fov, w, d, scale, passages=passages
+            )
             ratio = (
                 _wall_ratio(z, det, lens, frame, fov, w, d) if scale is None else None
             )
@@ -256,18 +267,26 @@ class Assisted:
         import apertures
 
         detections = self.detector(image)
-        # Keep the original boxes as masks for depth calibration. Only the
-        # opening head changes, including in an empty or calibrated classroom.
+        guided = len(getattr(meta, "frames", ())) == 16
+        openings = []
+        if guided:
+            extra = self.detector.aperture_pass(
+                image, self.aperture_tensor, apertures.PROMPTS
+            )
+            openings = apertures.refine(detections, extra, image.shape)
+        # Keep the original boxes as masks for depth calibration.
         objects = detections
         if any(d.label in SIZES for d in detections) and not (
             meta.calibration and meta.calibration.classroom
         ):
             scored = self._recognize(image, detections)
-            objects = add_depth(scored, self.depth.unmasked(image), frame, meta)
-        if len(getattr(meta, "frames", ())) != 16:
+            objects = add_depth(
+                scored,
+                self.depth.unmasked(image),
+                frame,
+                meta,
+                passages=[o for o in openings if o.open_passage],
+            )
+        if not guided:
             return objects
-        extra = self.detector.aperture_pass(
-            image, self.aperture_tensor, apertures.PROMPTS
-        )
-        openings = apertures.refine(detections, extra, image.shape)
         return [o for o in objects if o.label not in apertures.OPENINGS] + openings

@@ -20,6 +20,7 @@ PROMPTS = (
     "door frame",
 )
 PORTALS = {"open doorway", "closed door", "open passage to another room"}
+PASSAGES = PORTALS - {"closed door"}
 DECOR = {"mirror", "picture frame", "painting"}
 OPENINGS = {"door", "window"}
 
@@ -31,6 +32,12 @@ def area(box):
 def intersection(a, b):
     return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(
         0, min(a[3], b[3]) - max(a[1], b[1])
+    )
+
+
+def inside_passage(box, passage):
+    return intersection(box, passage) >= 0.9 * area(box) and area(box) < 0.65 * area(
+        passage
     )
 
 
@@ -55,6 +62,16 @@ def refine(detections, extra, shape):
             # Broad passage prompts also activate on the entire image.
             if (r - x) > 0.9 * w or b - y < 0.30 * h or b < 0.34 * h:
                 continue
+            # The generic detector often wins the confidence comparison.
+            # Keep the open/closed distinction only as local evidence.
+            votes = {
+                e.label
+                for e in extra
+                if e.label in PORTALS
+                and intersection(o.box, e.box) >= 0.75 * max(area(o.box), area(e.box))
+                and e.confidence >= 0.25
+            }
+            o = replace(o, open_passage=bool(votes) and votes <= PASSAGES)
         elif (y < 0.02 * h and b < 0.18 * h) or b - y < 0.06 * h:
             continue
         if any(
@@ -129,7 +146,7 @@ def compatible(a, b):
     return True
 
 
-def tracks(views, width, depth):
+def tracks(views, width, depth, *, passages=None):
     groups = []
     for v in sorted(
         views, key=lambda a: (cut(a, 0) or cut(a, 1), -_extent(a.sides), -a.confidence)
@@ -186,6 +203,14 @@ def tracks(views, width, depth):
         span = min(round(span, 4), floor(limit * 10000 + 1e-8) / 10000)
         if span < 0.20:
             continue
+        if (
+            passages is not None
+            and label == "door"
+            and len(votes) == 1
+            and not corner
+            and any(v.open_passage and not v.clipped for v in group)
+        ):
+            passages.extend(v for v in group if v.open_passage)
         # Several partial views can agree on the bearing while every
         # image cuts off the lintel or the sill. Keep these for review.
         vertically_complete = any(

@@ -58,6 +58,8 @@ internal class WalkGuide(private val frames: List<Frame>) {
         val delta = correction(goal, look.yaw)
         val degrees = abs(delta).roundToInt()
         return when {
+            degrees <= 6 && look.pitch < -23 -> "Alza un po’ la lente. Inquadra anche la parte alta delle porte."
+            degrees <= 6 && look.pitch > 7 -> "Abbassa un po’ la lente. Includi il pavimento sotto i mobili."
             degrees <= 6 -> "Inquadra il mobile intero. Fermati e scatta."
             delta > 0 -> "Ruota a destra di circa $degrees°."
             else -> "Ruota a sinistra di circa $degrees°."

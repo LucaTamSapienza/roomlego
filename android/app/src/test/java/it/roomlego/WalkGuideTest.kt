@@ -10,6 +10,15 @@ class WalkGuideTest {
     private fun look(yaw: Double, x: Double = 1.0) = WalkLook(x, 1.0, 1.4, yaw, 0.0)
 
     @Test
+    fun tiltedCameraGetsAdviceWithoutChangingTheTarget() {
+        val guide = WalkGuide(emptyList())
+        assertTrue(guide.hint(look(0.0).copy(pitch = -30.0)).contains("Alza"))
+        assertTrue(guide.hint(look(0.0).copy(pitch = 12.0)).contains("Abbassa"))
+        assertTrue(guide.hint(look(0.0).copy(pitch = -12.0)).contains("scatta"))
+        assertEquals(0.0, requireNotNull(guide.target), 1e-8)
+    }
+
+    @Test
     fun twoTurnsUseAbsoluteDirectionsAndHalfSectorOffset() {
         val frames = mutableListOf<Frame>()
         for (i in 0 until 16) {

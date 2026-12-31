@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.media.Image
+import androidx.core.graphics.scale
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame as ArFrame
 import java.io.ByteArrayOutputStream
@@ -32,7 +33,7 @@ internal data class WalkImage(
         }
         val original = Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888)
         val factor = minOf(1.0, 960.0 / maxOf(width, height))
-        val reduced = Bitmap.createScaledBitmap(original, (width * factor).roundToInt(),
+        val reduced = original.scale((width * factor).roundToInt(),
             (height * factor).roundToInt(), true)
         if (reduced !== original) original.recycle()
         val portrait = Bitmap.createBitmap(reduced, 0, 0, reduced.width, reduced.height,

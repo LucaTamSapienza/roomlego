@@ -196,9 +196,13 @@ def add_depth(detections, z, frame, meta):
 class Assisted:
     """Combine the frozen detector with independent crop and depth estimates."""
 
+    guided_openings = True
+
     def __init__(self, detector):
         import clip
+        import torch
 
+        import apertures
         from models import WEIGHTS, Depth
 
         self.detector = detector
@@ -207,6 +211,11 @@ class Assisted:
             str(WEIGHTS / "ViT-B-32.pt"), device="cpu"
         )
         self.catalog = self.detector.catalog[0].float()
+        with torch.inference_mode():
+            encoded = self.encoder.encode_text(clip.tokenize(apertures.PROMPTS))
+            self.aperture_tensor = torch.nn.functional.normalize(
+                encoded, dim=-1
+            ).unsqueeze(0)
 
     def _recognize(self, image, detections):
         import torch
@@ -244,10 +253,21 @@ class Assisted:
         return out
 
     def analyze(self, image, frame, meta):
+        import apertures
+
         detections = self.detector(image)
-        if not any(d.label in SIZES for d in detections) or (
+        # Keep the original boxes as masks for depth calibration. Only the
+        # opening head changes, including in an empty or calibrated classroom.
+        objects = detections
+        if any(d.label in SIZES for d in detections) and not (
             meta.calibration and meta.calibration.classroom
         ):
-            return detections
-        scored = self._recognize(image, detections)
-        return add_depth(scored, self.depth.unmasked(image), frame, meta)
+            scored = self._recognize(image, detections)
+            objects = add_depth(scored, self.depth.unmasked(image), frame, meta)
+        if len(getattr(meta, "frames", ())) != 16:
+            return objects
+        extra = self.detector.aperture_pass(
+            image, self.aperture_tensor, apertures.PROMPTS
+        )
+        openings = apertures.refine(detections, extra, image.shape)
+        return [o for o in objects if o.label not in apertures.OPENINGS] + openings

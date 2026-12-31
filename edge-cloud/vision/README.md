@@ -90,6 +90,14 @@ Dalla radice del progetto segui l’[avvio HTTPS del Mac](../../android/README.m
 
 Il profilo **Aula** calibrato e le richieste benchmark usano la geometria precedente. Il [confronto locale](../../benchmarks/results/vision-12/README.md) isola il beneficio sulla stessa acquisizione. Il campo facoltativo `review` accompagna solo la risposta diretta quando gli arredi coincidono con quelli restituiti dall’outbox. Le coordinate del riquadro sono normalizzate. Il server scarta gli embedding e le mappe di profondità dopo l’elaborazione.
 
+## Aperture nel video guidato 0.15
+
+Con il profilo locale di qualità e 16 viste, [quality.py](quality.py) esegue un terzo passaggio YOLO-World a 832 px anche in assenza di mobili. Usa CLIP locale per codificare una volta i dieci termini di [apertures.py](apertures.py). Porte aperte e chiuse, passaggi e finestre competono con specchi, cornici, quadri e sfondo. Un riquadro di finestra piccolo e quasi del tutto interno a una porta può appartenere alla stanza successiva. Le parti di finestre tagliate dal bordo alto e i riquadri grandi quanto l’intera inquadratura rimangono casi ambigui.
+
+La fusione confronta i bordi angolari delle aperture fra viste anche oltre lo zero del giro. Una traccia non può contenere due rilevamenti della stessa vista. Il voto di una vista tagliata pesa la metà. Si prendono le mediane dei bordi visibili, si proietta il centro sul rettangolo e si riduce la larghezza entro gli estremi della parete dopo l’arrotondamento. La soglia minima per questa modalità è 20 cm. Le ipotesi partono tutte da confermare. Si richiede una verifica anche quando più viste concordano sulla direzione ma nessuna contiene l’intera altezza dell’apertura.
+
+Le otto foto, il profilo base e il benchmark cloud conservano il percorso precedente. In Aula calibrata questa ricerca di aperture resta attiva, mentre gli arredi continuano a usare le misure campione senza classificazione dei ritagli o stima della profondità. Le maschere di profondità nel profilo ordinario usano i riquadri originali.
+
 ## Video guidato 0.13.1
 
 Il percorso ordinario a 16 viste confronta le immagini adiacenti con SIFT. Il [worker VGGT-Omega facoltativo](../../benchmarks/multiview/README.md) su Apple Silicon si abilita impostando `ROOMLEGO_OMEGA` sulla cartella preparata prima di avviare il server. L’header di salute `X-RoomLego-Alignment` riporta la configurazione. Il log indica la sorgente usata per il singolo giro. Il worker usa solo le camere, un processo separato con timeout di 65 secondi e nessun accesso alla rete richiesto. Se i controlli falliscono si mantengono le pose del telefono.
@@ -114,7 +122,7 @@ La [geometria](geometry.py) usa larghezza e profondità dichiarate, fotocamera f
 
 Vedi [prove e limiti](../../benchmarks/results/vision-09/README.md) e [test geometrici](test_geometry.py).
 
-Gli arredi hanno profondità e altezza convenzionali. Vision limita la profondità alla dimensione trasversale della stanza e la larghezza allo spazio disponibile intorno al centro arrotondato. Per aperture sovrapposte sulla stessa parete, conserva i centri e limita ciascuna larghezza alla distanza tra i centri. Se questa distanza è inferiore al minimo di 5 cm già usato per le proposte, conserva l'apertura più sicura. Le aperture coinvolte rimaste richiedono verifica e tutte partono con `confirmed=false`. Nel profilo di base la classe proviene dalla rilevazione.
+Gli arredi hanno profondità e altezza convenzionali. Vision limita la profondità alla dimensione trasversale della stanza e la larghezza allo spazio disponibile intorno al centro arrotondato. Per aperture sovrapposte sulla stessa parete, conserva i centri e limita ciascuna larghezza alla distanza tra i centri. Se questa distanza è inferiore al minimo del profilo (20 cm per il video 0.15 con qualità locale, 5 cm negli altri casi), conserva l'apertura più sicura. Le aperture coinvolte rimaste richiedono verifica e tutte partono con `confirmed=false`. Nel profilo di base la classe proviene dalla rilevazione.
 
 La risposta diretta include `room_name`, `author_uid`, `confirmed=false`, `version=0`, `room_id=room_<request_id>`. L'Edge registra il JSON prima del PUT a `/v1/buildings/{b}/proposals/{request_id}`. ACK positivo produce `SYNCED`, altrimenti `PENDING_SYNC`. Lo stesso ID con contenuto o autore diverso riceve 409. Il JSON inviato contiene lo stato previsto dopo il salvataggio e il tempo di sync ancora a zero. Il tempo misurato del tentativo è nella risposta locale.
 

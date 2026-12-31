@@ -69,6 +69,16 @@ class Yolo:
             boxes.append(Detection(label, float(score), tuple(coords)))
         return boxes
 
+    def aperture_pass(self, image, tensor, prompts):
+        # The request lock also serializes this vocabulary switch. Restore
+        # the shared detector even on failure, including cached image state.
+        try:
+            self._use(prompts, tensor)
+            return self._predict(image, 832, prompts)
+        finally:
+            self.world.predictor = None
+            self._use(CLASSES, self.catalog)
+
     def __call__(self, image):
         # The service serializes calls. The predictor caches the vocabulary,
         # tensor inputs and original images, so discard it between views too.

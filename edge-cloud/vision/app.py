@@ -217,7 +217,13 @@ def process(meta, files, size, uid, mode, detect, review=None):
         inference_time += time.monotonic() - decoded
         del image, data
     start = time.monotonic()
-    geometry, openings, furniture = fuse(meta, observations, review=review, seams=seams)
+    geometry, openings, furniture = fuse(
+        meta,
+        observations,
+        review=review,
+        seams=seams,
+        guided_openings=getattr(detect, "guided_openings", False) is True,
+    )
     telemetry = {
         "input_bytes": size,
         "cloud_json_bytes": 0,

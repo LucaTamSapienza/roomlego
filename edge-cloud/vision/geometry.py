@@ -1079,14 +1079,14 @@ def _groups(views):
             yield [views[j] for j in sorted(group)], not group.isdisjoint(review)
 
 
-def _fit_openings(openings):
+def _fit_openings(openings, min_span=MIN_SPAN_M):
     # Keep the stronger proposal if both cannot retain the minimum span.
     accepted = []
     for item in sorted(openings, key=lambda it: -it["confidence"]):
         for other in accepted:
             if other["wall_id"] != item["wall_id"]:
                 continue
-            if round(abs(other["offset_m"] - item["offset_m"]), 4) < MIN_SPAN_M:
+            if round(abs(other["offset_m"] - item["offset_m"]), 4) < min_span:
                 other["needs_review"] = True
                 break
         else:
@@ -1411,6 +1411,7 @@ def fuse(
     review=None,
     reproject=None,
     seams=None,
+    guided_openings=False,
 ):
     w, d = meta.declared_dimensions_m.width, meta.declared_dimensions_m.depth
     corners = [(0, 0), (w, 0), (w, d), (0, d)]
@@ -1436,6 +1437,17 @@ def fuse(
             calibration=getattr(meta, "calibration", None),
         )
     )
+    structural = []
+    use_tracks = guided_openings and len(observations) == 16
+    if use_tracks:
+        from apertures import tracks
+
+        structural = tracks(
+            [v for v in observations_by_view if v.placement == "opening"], w, d
+        )
+        observations_by_view = [
+            v for v in observations_by_view if v.placement != "opening"
+        ]
     if reproject is None:
         reproject = len(observations) == 16
     classroom = getattr(meta, "calibration", None) and meta.calibration.classroom
@@ -1489,7 +1501,7 @@ def fuse(
         from long_tracks import shared_features
 
         views = shared_features(views, len(observations), seams)
-    openings, proposals, sources = [], [], []
+    openings, proposals, sources = structural, [], []
     for group, ambiguous in _groups(views):
         anchor = group[0]
         wall, label = anchor.wall, anchor.label
@@ -1535,7 +1547,10 @@ def fuse(
             proposals.append((item, (item["x_m"], item["y_m"], dx, dy)))
             sources.append(group)
     furniture = _suppress_furniture(proposals, sources, review)
-    openings = _fit_openings(sorted(openings, key=lambda x: -x["confidence"])[:256])
+    openings = _fit_openings(
+        sorted(openings, key=lambda x: -x["confidence"])[:256],
+        0.20 if use_tracks else MIN_SPAN_M,
+    )
     counts = {"door": 0, "window": 0}
     for item in openings:
         label = item["type"]

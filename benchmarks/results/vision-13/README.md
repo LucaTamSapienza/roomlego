@@ -1,8 +1,10 @@
-# RoomLego 0.13.1 · 30 e 31 dicembre 2026
+# RoomLego 0.13.2 · 30 e 31 dicembre 2026
 
 Il video guidato acquisisce sedici fotogrammi a passo nominale di 22,5°. Le otto foto manuali e i benchmark di rete mantengono il comportamento precedente. La scena 3D usa le stesse geometrie modificabili della pianta 2D. In questa versione il perimetro rettangolare e la scala dipendono ancora dalle misure dichiarate.
 
 **[Confronto interattivo delle piante simulate](report.html)**. Scaricare il file e aprirlo nel browser, anche senza rete. Si può cambiare ambiente, attivare le occlusioni e confrontare otto o sedici viste con la riproiezione. Sono 18 ricostruzioni esemplificative con seme distinto dalle serie statistiche. I contorni grigi sono i riferimenti. Il confronto non usa acquisizioni private.
+
+**[Prove della 0.13.2 sul telefono e in emulazione](phone-132.md)**. Tempi di fotocamera e rotazione, recupero con pause e sovrapposizioni su tre acquisizioni manuali.
 
 ## Aule simulate
 

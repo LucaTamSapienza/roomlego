@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android [1.0-rc1](../android/README.md) include misura AR facoltativa, correzione dei varchi da foto, editor su pianta, visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo legge l’API all’apertura di un edificio vuoto, usa aggiornamenti manuali per le stanze in cache e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
+Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android [1.0-rc2](../android/README.md) include misura AR facoltativa, correzione dei varchi da foto, editor 2D e 3D e, con Firebase, listener e notifiche locali. Il profilo demo legge l’API all’apertura di un edificio vuoto, usa aggiornamenti manuali per le stanze in cache e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 
@@ -47,7 +47,7 @@ RoomLego implementa un'architettura **Type A (3-Tier)** dove ciascun livello ha 
     - Validazione automatica: rifiuto di sovrapposizioni fra rettangoli di stanze diverse.
     - Output derivati: area totale dell'edificio e grafo di connettività tra stanze attraverso le porte confermate (non certificazione normativa di sicurezza antincendio).
 - **Vista 3D di stanza e casa**
-  - OpenGL ES 2.0 nativo con camera ortografica. Il renderer costruisce pareti con aperture e arredi dal JSON della planimetria. Per leggere gli interni nasconde le pareti davanti alla camera. Le quote convenzionali includono pareti di 2,8 m, porte di 2,1 m e davanzali a 0,9 m. La vista usa le dimensioni in pianta confermate o in modifica. Non genera una mesh dalle foto.
+  - OpenGL ES 2.0 nativo con camera ortografica. Nella bozza dell’autore il tocco interseca i volumi visibili con la proiezione corrente. Un secondo tocco proietta la destinazione sul pavimento o sulla parete. I buffer vengono aggiornati conservando la camera. Selezione, salvataggio e cronologia di 24 modifiche sono condivisi con il 2D. Il renderer costruisce pareti con aperture e arredi dal JSON della planimetria. Per leggere gli interni nasconde le pareti davanti alla camera. Le quote convenzionali includono pareti di 2,8 m, porte di 2,1 m e davanzali a 0,9 m. La vista usa le dimensioni in pianta confermate o in modifica. Non genera una mesh dalle foto.
 - **Storage offline, Auth e Notifiche**:
   - **Room** conserva i riferimenti alle bozze fotografiche, la cache degli edifici e le modifiche locali. Il salvataggio esplicito di [copie per le prove](../android/README.md#copie-private-per-le-prove) usa file privati esclusi dal backup. La coda SQLite con retry idempotente appartiene al PC Edge.
   - **Firebase Auth**: autenticazione dei due account del team (con controllo permessi per edificio).
@@ -173,6 +173,8 @@ Dalla 0.12 la risposta diretta dell’Edge può contenere `review`, una mappa da
   }
 }
 ```
+
+Per gli accessi, `type=door` conserva la compatibilità con gli identificativi dei collegamenti. Senza `profile` indica una porta. Con `profile=passage` indica un varco aperto e con `profile=arch` un arco. Una finestra usa `type=window` senza profilo. I tipi sono modificabili in v0 e le aperture comunicanti devono ancora rispettare le regole geometriche di aggancio. La curva dell’arco è una convenzione grafica. La scansione non misura l’altezza dell’arco.
 
 L'offset indica il centro dell'apertura misurato dall'inizio della parete in senso orario. Vision imposta `needs_review` su tutti gli arredi stimati e sulle aperture ambigue. La confidenza del detector si riferisce alla presenza dell’oggetto. La posizione e l’orientamento vanno verificati separatamente. Nel JSON manca una distinzione tra stima da pavimento, stima da fila e proiezione sulla parete. OpenCV propone aperture da contorni rettangolari. Gli arredi richiedono YOLO.
 

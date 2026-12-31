@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc1 (build 20)
+# RoomLego · Android 1.0-rc2 (build 21)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -26,12 +26,25 @@ Un punto deve cadere davanti alla fotocamera, entro 8 m in pianta e ad almeno 50
 
 Durante il video cerca di tenere visibili soglia e parte alta delle porte. Fuori dalla modalità Aula calibrata, cerca di restare nella fascia verde da −10° a 0°. L’angolo è un suggerimento. In Aula la guida tiene conto della distanza e dell’altezza. **Altezza per la guida** cambia il suggerimento locale. Per inviare la calibrazione al modello usa **Regola posizione e altezza** prima della ripresa.
 
-Per ricalcolare un video salvato, scegli **Copie private per le prove → Nuova bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **Solo aperture** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere una porta o finestra mancante su una proposta modificabile.
+Per ricalcolare un video salvato, scegli **Copie private per le prove → Nuova bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **Solo aperture** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere un’apertura mancante su una proposta modificabile.
 
-### Correggere una porta o finestra da foto
+### Leggere il quadrante durante il video
+
+Dopo **Avvia video senza audio** il punto sul quadrante segue la direzione del telefono rispetto alla prima foto. Avvicinalo al settore verde seguendo la freccia. Ogni tacca corrisponde a 22,5°. Il margine mostrato accanto all’obiettivo usa la stessa tolleranza della selezione dei fotogrammi, ±5° oppure ±3° quando la posa è mantenuta. L’inclinazione è indicata separatamente. Se compare il simbolo di pausa, mantieni l’inquadratura fino allo scatto. Quando la parete ha pochi dettagli, il cerchio centrale indica il tempo di attesa.
+
+### Correggere la stanza in 3D
+
+Apri la tua proposta v0 e scegli **Vista 3D**. Le [schermate di esempio](../benchmarks/results/rc2/README.md) mostrano una prova in aula.
+
+- Tocca il punto della parete dove manca l’accesso. **+ Varco** crea un passaggio rettangolare senza anta, **+ Arco** un passaggio con la sommità curva. **+ Porta** e **+ Finestra** completano le scelte. Se la parete è nascosta, ruota la vista o scegli **Varchi**.
+- Tocca un’apertura e scegli **Modifica** per cambiare tipo, parete, centro o larghezza. **Sposta** attende un tocco sulla parete di destinazione. L’app evita le aperture già occupate. **Elimina** richiede conferma.
+- Tocca una sedia, poi **↻ 90°** per ruotarla. Per spostarla scegli **Sposta** e tocca il pavimento. Se due arredi sono difficili da selezionare, usa **Deseleziona → Elenco**. L’avviso di sovrapposizione segnala una coincidenza in pianta di almeno l’80% dell’ingombro minore. Verifica gli oggetti sovrapposti in altezza prima di eliminarli.
+- **Annulla** recupera gli ultimi interventi anche passando da una vista all’altra. **Chiudi** torna alla pianta mantenendo le modifiche in memoria. **Salva** conserva la bozza sul dispositivo. **Pubblica v1** dalla pianta rende definitiva la stanza. La vista dell’intero edificio resta in sola lettura.
+
+### Correggere un’apertura da foto
 
 1. Prima di inviare la bozza usa **Conserva una copia per le prove → Salva copia**. Se riparti da una vecchia copia con **Nuova bozza**, conserva anche la nuova acquisizione perché ha un altro identificativo.
-2. Nella tua proposta v0 scegli **+ Aggiungi → Porta o finestra da foto**. Per correggere una proposta esistente seleziona il varco e scegli **Da foto**.
+2. Nella tua proposta v0 scegli **+ Aggiungi → Apertura da foto**. Per correggere una proposta esistente seleziona il varco e scegli **Da foto**.
 3. Tocca i due bordi verticali in qualunque ordine. Puoi passare a un altro fotogramma tra i tocchi. Scegli il tipo, verifica la parete e la larghezza e conferma. **Annulla punto** ripete un tocco.
 4. La stima proietta i raggi sul rettangolo usando le pose, il campo visivo e il punto di rotazione. Due pareti diverse, bordi distanti meno di 20 cm o un’apertura sovrapposta richiedono una nuova selezione. Verifica le dimensioni in **Misure** prima della pubblicazione.
 
@@ -59,7 +72,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.15 --to-version 1.0-rc1 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc1 --to-version 1.0-rc2 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -298,11 +311,12 @@ con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta
   dalle pareti di riferimento. Se un elemento esce dal perimetro o due aperture
   si sovrappongono, l’app li segnala in rosso sulla pianta e in **Elenco**.
   Puoi salvare la bozza e correggerli prima di pubblicare.
-- Seleziona una parete per usare **+ Porta**, **+ Finestra** o **+ Arredo**.
+- Seleziona una parete per usare **+ Porta**, **+ Varco**, **+ Arco**, **+ Finestra** o **+ Arredo**.
   Le pareti in senso orario sono Alto (W1), Destra (W2), Basso (W3) e Sinistra (W4).
   Le porte sono verdi e le finestre azzurre. La porta parte da 90 cm e la finestra
   da 120 cm, ridotti alla lunghezza della parete per le finestre più strette.
-  L’app cerca lo spazio disponibile più vicino al centro.
+  Per un varco o un arco l’app prova da 120 fino a 60 cm. Sceglie lo spazio libero
+  più vicino al centro in pianta, oppure al tocco in 3D. Verifica sempre le misure.
 - **+ Arredo** apre un catalogo di 40 tipi. Parte dal gruppo **Aula**. La ricerca
   trova anche oggetti nelle categorie **Ufficio**, **Casa** e **Servizi**.
   Senza parete selezionata l'arredo parte dal centro, tranne i pannelli sospesi.

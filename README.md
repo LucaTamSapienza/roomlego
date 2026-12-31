@@ -6,11 +6,15 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc1 · 31 December 2026
+## RoomLego 1.0-rc2 · 31 December 2026
 
-Open the [offline walkthrough](benchmarks/results/rc1/demo.html) from the checkout. Ten Android screens illustrate a synthetic two-classroom demo. The [release log](benchmarks/results/rc1/README.md) separates UI checks, model replays and outstanding field measurements. The [field checklist](docs/field-demo.md) starts with a short test on the phone.
+[RC2 screens and checks](benchmarks/results/rc2/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
 
-The Android app shows live inclination during capture, a four-point ruler, room previews, a 2D editor and a 3D view with room selection and an openings view. With a saved copy of the same capture, **+ Aggiungi → Porta o finestra da foto** lets the author mark two jambs, even in different frames. Check the estimated wall and width before publishing. Without a local copy, tap a wall to add an opening manually.
+During video capture, follow the live clock dial inside the camera preview. It shows the next direction, the accepted angular range, tilt and progress through the 16 views. The four-point ruler remains available before capture.
+
+In a draft you own, open **Vista 3D**. Tap a chair to turn it by 90°, or choose **Sposta** and tap the destination on the floor. Tap a wall to add **Porta**, **Varco**, **Arco** or **Finestra**. Select an existing opening to move, convert or delete it. With a saved copy of the same capture, **+ Aggiungi → Apertura da foto** also accepts jambs marked in separate frames. **Annulla** and **Salva** act on the same draft in 2D and 3D. Published rooms and the assembled building are read-only in 3D.
+
+The latest living-room replay still misses two open passages. An additional YOLO-World and depth check remains opt-in. The [paired replay](benchmarks/multiview/passages.py) reports aggregate counts without exporting images.
 
 The Mac quality profile now checks furniture against open passages and matching crops in other frames. On a private corridor replay, strong overlaps fell from 24 to 20 pairs. The living room still had 21 pairs. These counts include legitimate arrangements such as chairs under desks. Every proposed item in both rooms still needed review.
 
@@ -103,7 +107,7 @@ Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs 
 
 ## Tests
 
-The [RC results](benchmarks/results/rc1/README.md) cover 141 JVM tests per variant, 29 selected tests on Android 9, 338 Vision tests, 16 API tests with Firebase emulators, one isolated Docker integration and 36 benchmark tests.
+The [RC2 checks](benchmarks/results/rc2/README.md) cover 154 JVM tests per variant, 31 selected tests on Android 9, 353 Vision tests, 19 API tests with Firebase emulators and 36 benchmark tests. See [RC1](benchmarks/results/rc1/README.md) for previous measurements.
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
 

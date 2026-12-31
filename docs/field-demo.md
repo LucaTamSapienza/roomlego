@@ -1,14 +1,14 @@
-# RoomLego 1.0-rc1 sul campo
+# RoomLego 1.0-rc2 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
 
-La [visita guidata offline](../benchmarks/results/rc1/demo.html) usa esempi sintetici. Per esercitarsi aprite il file dal checkout con la cartella delle schermate accanto. I [risultati della RC](../benchmarks/results/rc1/README.md) separano le prove di interfaccia e di riconoscimento.
+La [visita guidata offline](../benchmarks/results/rc1/demo.html) usa esempi sintetici. Per esercitarsi aprite il file dal checkout con la cartella delle schermate accanto. I [risultati della RC2](../benchmarks/results/rc2/README.md) separano le prove di interfaccia e di riconoscimento.
 
 ## Prova breve sul telefono
 
 1. Misurate i lati con un metro e contate porte, passaggi e finestre. Ripetete la stima AR due volte partendo dall’angolo anteriore sinistro. Annotate punti rifiutati, modalità di rilevamento, misura dei due lati ed errore assoluto in cm. Quando la lente ha un’altezza nota provate anche **Altezza lente**.
-2. Tornate al centro, usate le quote verificate e fate un giro senza Aula, tenendo l’inclinazione fra −10° e 0°. Conservate la copia privata prima dell’invio. Verificate i varchi prima di correggere i mobili. Se possibile ripetete la prova in aula con **Aula** e un banco campione.
-3. Contate separatamente le aperture mancanti, duplicate o attribuite a un’altra stanza. Correggete la prima mancanza con **+ Aggiungi → Porta o finestra da foto**. Confrontate la larghezza suggerita con il metro e annotate il tempo di correzione. Controllate il passaggio in **Vista 3D → Varchi**.
+2. Tornate al centro, usate le quote verificate e fate un giro senza Aula, tenendo l’inclinazione fra −10° e 0°. Seguite il punto sul quadrante fino al settore verde e fermatevi quando compare la pausa. Conservate la copia privata prima dell’invio. Verificate i varchi prima di correggere i mobili. Se possibile ripetete la prova in aula con **Aula** e un banco campione.
+3. Contate separatamente le aperture mancanti, duplicate o attribuite a un’altra stanza. Correggete la prima mancanza con **+ Aggiungi → Apertura da foto**. Confrontate la larghezza suggerita con il metro e annotate il tempo di correzione. Controllate il passaggio in **Vista 3D → Varchi**.
 
 ## 1. Preparare la prova
 
@@ -55,7 +55,7 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Prove
 1. **Invia 16 foto** o **Invia 8 foto** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
 2. Verificate le quote in **Misure**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
 3. Selezionate prima l'arredo, poi trascinatelo anche al centro oppure usate **Misure**. In aula, **+ Arredo → Aula** apre banchi e sedute. **Duplica** continua una fila e **↻ 90°** orienta la copia. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
-4. Provate **Vista 3D**. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
+4. Provate **Vista 3D**. In una bozza toccate la parete e scegliete **+ Varco** per un passaggio aperto o **+ Arco** per una sommità curva. Toccate una sedia e scegliete **↻ 90°**, poi **Sposta** e il punto di destinazione sul pavimento. Provate **Annulla** e verificate le stesse modifiche nella pianta. Salvate la bozza. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
 5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Planimetria 2D** selezionate la prima stanza e le due porte comuni. Controllate area, collegamenti e orientamento. Salvate il layout. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
 
 ## 5. Provare le interruzioni su una rete dedicata

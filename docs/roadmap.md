@@ -2,15 +2,15 @@
 
 Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a benchmark difendibili all'orale, dividendo il lavoro in modo pulito fra 2 persone.
 
-## Stato al 31/12/2026, Android 1.0-rc1
+## Stato al 31/12/2026, Android 1.0-rc2
 
-La build 20 riunisce il controllo degli arredi sul Mac, l’acquisizione guidata e le nuove viste Android. È installata sul Huawei. La [scheda della RC](../benchmarks/results/rc1/README.md) riporta i replay, i test sul dispositivo e le prove sintetiche. La [visita guidata](../benchmarks/results/rc1/demo.html) funziona offline.
+La build 21 aggiunge il quadrante nella fotocamera e la correzione di aperture e arredi in 3D. È installata sul Huawei. La [scheda della RC2](../benchmarks/results/rc2/README.md) riporta i replay, i test sul dispositivo e le prove sintetiche. La [visita guidata](../benchmarks/results/rc1/demo.html) funziona offline.
 
 | Ambito | Riscontro | Da completare |
 |---|---|---|
 | Acquisizione | Quattro punti con anteprima e altezza della lente facoltativa. Una ripresa virtuale da 16 fotogrammi ha raggiunto l’editor. | Confrontare le misure AR con il metro e contare i tocchi rifiutati sul Huawei. |
-| Vision | Nel corridoio le coppie di arredi sovrapposte per almeno metà dell’area minore passano da 24 a 20. Nel soggiorno rimangono 21. | Rilevare porte, finestre e mobili in aula e su due altre scene prima di correggere la proposta. Il varco più ampio nel corridoio manca ancora. |
-| Android | Editor 2D con correzione da foto e 3D con filtro dei varchi e selezione della stanza. La rimozione in blocco degli arredi è annullabile. | Verificare su telefono il tempo necessario a correggere i varchi e le file di banchi. |
+| Vision | Nel corridoio le coppie di arredi sovrapposte per almeno metà dell’area minore passano da 24 a 20. Nel soggiorno rimangono 21. | Rilevare porte, finestre e mobili in aula e su due altre scene prima di correggere la proposta. Il varco ampio del corridoio e due passaggi del soggiorno mancano ancora. |
+| Android | Editor 2D e 3D sulla stessa bozza con correzione da foto, porte, varchi, archi e finestre. La rimozione in blocco degli arredi è annullabile. | Verificare su telefono il tempo necessario a correggere i varchi e le file di banchi. |
 | Collaborazione | Due utenti di prova, layout di 144 m² su Docker. [Verifica Firebase e Cloud Run](../benchmarks/results/vision-14/cloud.md) su 24 m². | Ripetere con gli account del gruppo e due ambienti reali comunicanti. |
 | Resilienza | Prova di recupero con API isolata. Verifiche di accesso dei membri e conflitto 409. | Interrompere fisicamente la WAN su una rete di prova con LAN attiva. Provare hotspot e notifiche sul dispositivo. |
 | Benchmark | Laboratorio con mediane per percorso. [Sessioni Android su Cloud Run](../benchmarks/results/android-cloud/README.md) e prove sintetiche distinte. | Applicare il protocollo di 90 prove controllate con tre stanze misurate e due reti. |

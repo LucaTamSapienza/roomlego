@@ -6,9 +6,9 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.13.2 · 31 December 2026
+## RoomLego 0.13.3 · 31 December 2026
 
-New scans start with a silent CameraX stream. Turn right in place over about 35 seconds. The phone samples a frame every 22.5° and rejects fast motion. The phone matches frames to sensor poses and selects one sharp image per direction. If frame timestamps cannot be matched, **Con pause** asks you to stop briefly at each target. The manual path is still available. A private sensor log requires a separate choice before starting. The app defaults to light mode and remembers the appearance setting.
+New scans start with a silent CameraX stream. Keep still until **1/16**, then turn right in place over about 35 seconds. The phone samples a frame every 22.5° and rejects fast motion. The phone matches each image to a sensor pose. On a plain wall, hold still for about one second while the second progress bar fills. The [capture tests](benchmarks/results/vision-13/walls-133.md) cover this case. If frame timestamps cannot be matched, **Con pause** asks you to stop briefly at each target. The manual path is still available. A private sensor log requires a separate choice before starting. The app defaults to light mode and remembers the appearance setting.
 
 The [optional Mac profile](edge-cloud/vision/README.md#profilo-locale-012) combines image embeddings, estimated indoor depth and geometric checks. In **Arredi**, inspect a proposal, check its source in a voluntarily saved photo and correct or discard it. Review evidence stays on the client. A per-photo checklist highlights overlapping objects estimated beyond a wall. Select any that belong to a different room. Undo restores the whole selection. See the [device tests and replay](benchmarks/results/vision-13/phone-132.md). The eight-photo benchmark keeps the original estimator. The [paired comparison](benchmarks/results/vision-12/README.md) reports overlaps and limits on two local captures.
 

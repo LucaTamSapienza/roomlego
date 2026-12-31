@@ -102,9 +102,9 @@ class SweepTest {
     @Test
     fun lumaUsesRowStrideAndIgnoresPadding() {
         val samples = IntArray(9 * 7) { if (it % 9 < 7) 127 else 255 }
-        assertEquals(0.0, lumaVariance(7, 7, 9) { samples[it] }, 0.0)
+        assertEquals(0.0, frameQuality(7, 7, 9) { samples[it] }.variance, 0.0)
         samples[10] = 177
-        assertTrue(isSharp(lumaVariance(7, 7, 9) { samples[it] }))
+        assertTrue(isSharp(frameQuality(7, 7, 9) { samples[it] }.variance))
     }
 
     @Test

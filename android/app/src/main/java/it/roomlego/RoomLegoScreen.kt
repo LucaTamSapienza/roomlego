@@ -639,7 +639,7 @@ internal fun CaptureScreen(
     if (videoMode) {
         var archive by remember(burst) { mutableStateOf(false) }
         if (guide == null) {
-            Text("Inquadra la prima parete. Fai un giro verso destra in circa 35 secondi. Mantieni la lente sopra lo stesso punto, alla stessa altezza e inclinazione.")
+            Text("Inquadra la prima parete. Resta fermo fino a 1/16, poi ruota lentamente a destra sul posto. Mantieni altezza e inclinazione.")
             Row(Modifier.fillMaxWidth().toggleable(archive, enabled = !busy, role = Role.Checkbox) {
                 archive = it
             }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -662,18 +662,19 @@ internal fun CaptureScreen(
 @Composable
 private fun VideoGuide(guide: SweepGuide) {
     val degrees = abs(guide.delta).roundToInt()
-    val instruction = when {
-        abs(guide.roll) > 8 -> "Raddrizza il telefono e mantienilo in verticale."
-        guide.pitchError > 8 -> "Riporta il telefono all’inclinazione iniziale. Punta più in basso."
-        guide.pitchError < -8 -> "Riporta il telefono all’inclinazione iniziale. Punta più in alto."
-        guide.holding && abs(guide.delta) <= 3 -> "Fermati un istante su un dettaglio illuminato."
-        guide.holding && guide.delta < 0 -> "Torna a sinistra di $degrees° e fermati."
-        guide.holding -> "Ruota a destra di $degrees° e fermati."
-        guide.delta < -5 && !guide.candidate -> "Torna a sinistra di $degrees° e rallenta."
-        guide.tooFast -> "Rallenta. Mantieni l’obiettivo sullo stesso punto."
-        guide.candidate -> "Continua lentamente a destra."
-        degrees <= 5 -> "Rallenta e inquadra dettagli ben illuminati."
-        else -> "Ruota lentamente a destra di $degrees°."
+    val instruction = when (guide.cue()) {
+        SweepCue.LEVEL -> "Raddrizza il telefono e mantienilo in verticale."
+        SweepCue.DOWN -> "Riporta il telefono all’inclinazione iniziale. Punta più in basso."
+        SweepCue.UP -> "Riporta il telefono all’inclinazione iniziale. Punta più in alto."
+        SweepCue.LEFT -> "Torna a sinistra di $degrees° e fermati."
+        SweepCue.RIGHT -> if (guide.holding) "Ruota a destra di $degrees° e fermati."
+            else "Ruota lentamente a destra di $degrees°."
+        SweepCue.SLOW -> "Rallenta e fermati sul bersaglio."
+        SweepCue.DARK -> "Immagine troppo scura. Controlla la lente o accendi una luce."
+        SweepCue.BRIGHT -> "Immagine troppo chiara. Evita la luce diretta."
+        SweepCue.HOLD -> "Tieni fermo il telefono per lo scatto."
+        SweepCue.WALL -> "Pochi dettagli. Resta fermo per un secondo."
+        SweepCue.CONTINUE -> "Continua lentamente a destra."
     }
     val angle = videoAngle(guide.target).toString().removeSuffix(".0").replace('.', ',')
     val mode = if (guide.holding) "Con pause" else "Video"
@@ -681,6 +682,10 @@ private fun VideoGuide(guide: SweepGuide) {
         fontWeight = FontWeight.Bold)
     LinearProgressIndicator(progress = { guide.target.toFloat() / VIDEO_FRAME_COUNT }, modifier = Modifier.fillMaxWidth())
     Text(instruction, color = MaterialTheme.colorScheme.primary)
+    guide.pauseProgress?.let { fraction ->
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.tertiary)
+    }
 }
 
 @Composable

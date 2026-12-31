@@ -1,4 +1,4 @@
-# RoomLego · Android 0.13.2 (build 16)
+# RoomLego · Android 0.13.3 (build 17)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -28,7 +28,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.13.1 --to-version 0.13.2 --timeout 3600
+  --model ANE-LX1 --from-version 0.13.2 --to-version 0.13.3 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -418,11 +418,13 @@ la prima inferenza del processo, separatamente dalla latenza di avvio.
 
 ### Video guidato
 
-La nuova scansione si apre in modalità continua. Tieni il telefono verticale e inquadra la prima parete. Scegli **Avvia video senza audio**, attendi la prima indicazione e ruota lentamente verso destra tenendo l’obiettivo sopra lo stesso punto del pavimento. Mantieni altezza e inclinazione e segui il contatore e la barra di avanzamento. Punta a circa 35 secondi per giro. Sopra 10°/s il punteggio diminuisce. Oltre 25°/s il telefono scarta i candidati e invita a rallentare. Se superi un obiettivo senza immagini utilizzabili, torna indietro seguendo i gradi sullo schermo. Alla fine completa il controllo di chiusura. Con una parete uniforme o poca luce puoi annullare la ripresa e scegliere **Passa alle 8 foto manuali**.
+La nuova scansione si apre in modalità continua. Tieni il telefono verticale e inquadra la prima parete. Scegli **Avvia video senza audio**, aspetta da fermo che compaia **1/16** e ruota lentamente verso destra tenendo l’obiettivo sopra lo stesso punto del pavimento. Mantieni altezza e inclinazione e segui il contatore e la barra di avanzamento. Punta a circa 35 secondi per giro. Sopra 10°/s il punteggio diminuisce. Oltre 25°/s il telefono scarta i candidati e invita a rallentare. Se superi un obiettivo senza immagini utilizzabili, torna indietro seguendo i gradi sullo schermo. Alla fine completa il controllo di chiusura. Con una parete uniforme o poca luce puoi annullare la ripresa e scegliere **Passa alle 8 foto manuali**.
+
+Se leggi **Pochi dettagli**, mantieni l’inquadratura per circa un secondo. La seconda barra mostra la pausa necessaria per quello scatto. Quando il contatore avanza segui la direzione indicata. Se il telefono segnala che l’immagine è troppo scura o chiara, controlla la lente e l’illuminazione.
 
 Se compare **Con pause**, ruota nel verso indicato e fermati su ciascun obiettivo finché il contatore avanza. Punta a un dettaglio illuminato. La guida cambia automaticamente quando l’app riceve orientamenti recenti ma per 1,2 s non riesce ad associare i fotogrammi. Richiede almeno 420 ms di stabilità, variazioni entro 1,5° sui tre assi e direzione entro 3° dal bersaglio. Senza letture recenti la ripresa può ancora interrompersi. Vedi le [prove di sincronizzazione](../benchmarks/results/vision-13/phone-132.md).
 
-CameraX ImageAnalysis richiede 1280 × 960 con fallback. Il telefono usa il timestamp del frame e interpola le pose vicine. Valuta il dettaglio sulla luminanza ed esclude frame senza posa, con rollio oltre 8°, variazione di inclinazione oltre 8° o direzione fuori dalla finestra di ±5°. Fra i candidati con varianza del Laplaciano almeno 80 preferisce quelli nitidi vicini alla direzione richiesta. Il giro scade dopo 90 secondi. Nessun MP4 o audio viene registrato. La prima immagine scelta fissa l’origine. Le 16 direzioni nominali vanno da 0° a 337,5° con passo 22,5° e campo visivo sovrapposto. Solo a giro completo i 16 JPEG entrano nella bozza. Il manifest locale conserva per ogni frame il bersaglio in `target_deg`, la posa effettiva e il tempo `elapsed_ns` in nanosecondi, stimato alla consegna nelle pause. La misura di chiusura confronta la prima vista con quella a fine giro. La ripresa interrotta riparte dall’inizio. Il sensore stima la rotazione, mentre altezza e dimensioni restano misure manuali.
+CameraX ImageAnalysis richiede 1280 × 960 con fallback. Il telefono usa il timestamp del frame e interpola le pose vicine. Valuta il dettaglio sulla luminanza ed esclude frame senza posa, con rollio oltre 8°, variazione di inclinazione oltre 8° o direzione fuori dalla finestra di ±5°. Durante la rotazione richiede varianza del Laplaciano almeno 80 e preferisce i fotogrammi vicini alla direzione richiesta. Un fotogramma valido può essere confermato anche restando fermi per 450 ms. Con pochi dettagli, dopo 900 ms sullo stesso bersaglio, conserva il fotogramma migliore della seconda metà della pausa. Vedi le [prove su pareti uniformi](../benchmarks/results/vision-13/walls-133.md). Il giro scade dopo 90 secondi. Nessun MP4 o audio viene registrato. La prima immagine scelta fissa l’origine. Le 16 direzioni nominali vanno da 0° a 337,5° con passo 22,5° e campo visivo sovrapposto. Solo a giro completo i 16 JPEG entrano nella bozza. Il manifest locale conserva per ogni frame il bersaglio in `target_deg`, la posa effettiva e il tempo `elapsed_ns` in nanosecondi, stimato alla consegna nelle pause. La misura di chiusura confronta la prima vista con quella a fine giro. La ripresa interrotta riparte dall’inizio. Il sensore stima la rotazione, mentre altezza e dimensioni restano misure manuali.
 
 Dopo l’invio apri **Arredi**. Il pulsante **Foto · possibili arredi fuori stanza** apre una lista con selezione inizialmente vuota. Se le foto sono disponibili, controlla il riquadro di ogni oggetto. Anche misure imprecise della stanza possono spostare un oggetto oltre il perimetro. Spunta soltanto le proposte da escludere.
 

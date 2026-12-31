@@ -72,6 +72,8 @@ internal class VideoTake(
     private val log = if (archive) StringBuilder("elapsed_ns,type,x,y,z,w,frame,variance\n") else null
     private val sync = VideoSync(started)
     private val holds = HoldHistory()
+    private var target = 0
+    private var nextDiagnostic = started + 3_000_000_000L
     @Volatile private var stopped = false
 
     fun stop() {
@@ -139,10 +141,17 @@ internal class VideoTake(
             if (!wasHolding && sync.holding) android.util.Log.i("RoomLegoVideo", "Stationary guidance enabled")
             val plane = image.planes[0]
             val buffer = plane.buffer
-            val variance = if (!sample.stable) Double.NaN else lumaVariance(image.width, image.height, plane.rowStride) {
-                buffer.get(it).toInt() and 255
+            val quality = if (sample.stable) {
+                frameQuality(image.width, image.height, plane.rowStride) { buffer.get(it).toInt() and 255 }
+            } else FrameQuality(Double.NaN, Exposure.NORMAL)
+            val guide = sweep.offer(sample, quality.variance, quality.exposure) { VideoFrame(image, it) }
+            if (guide.target != target) {
+                target = guide.target
+                nextDiagnostic = now + 3_000_000_000L
+            } else if (now >= nextDiagnostic) {
+                android.util.Log.i("RoomLegoVideo", "Waiting at $target, reason=${guide.cue()}")
+                nextDiagnostic = now + 5_000_000_000L
             }
-            val guide = sweep.offer(sample, variance) { VideoFrame(image, it) }
             val frames = sweep.result
             if (frames == null) {
                 progress(guide)

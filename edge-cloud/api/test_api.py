@@ -349,3 +349,84 @@ def test_aperture_profile_validation(client):
         room["openings"][0].update(type=kind, profile=profile, confirmed=True)
         assert confirm(client, room).status_code == 422
     assert "profile" not in client.get(URL).json()["rooms"][0]["openings"][0]
+
+
+def change(client, room, action, user="luca", **kwargs):
+    return client.patch(
+        f"{URL}/rooms/{room['room_id']}",
+        headers=headers(user),
+        json=dict(
+            request_id=room["request_id"],
+            base_version=room["version"],
+            base_revision=room.get("revision", 0),
+            action=action,
+            **kwargs,
+        ),
+    )
+
+
+def test_trash_is_reversible_and_replay_does_not_resurrect_a_proposal(client):
+    original = floorplan()
+    synced = propose(client, original).json()
+    assert change(client, synced, "trash", "giovanni").status_code == 403
+    assert change(client, synced, "trash", "outsider").status_code == 403
+    assert change(client, synced, "rename", room_name="Ingresso").status_code == 422
+    removed = change(client, synced, "trash").json()["room"]
+    assert removed["revision"] == 1
+    assert propose(client, original).json() == synced
+    assert client.get(URL).json()["rooms"] == []
+    assert client.get(URL).json()["trash"] == [removed]
+    assert client.get(URL, headers=headers("giovanni")).json()["trash"] == []
+    assert confirm(client, synced).status_code == 409
+    assert change(client, synced, "restore").status_code == 409
+    restored = change(client, removed, "restore").json()["room"]
+    assert restored == dict(synced, revision=2)
+    assert confirm(client, synced).status_code == 409
+    assert confirm(client, dict(restored, room_name="Ingresso")).status_code == 200
+
+
+def test_change_published_name_and_protect_links(client):
+    publish(client, floorplan())
+    publish(client, floorplan("b", "giovanni", "W1"))
+    a = next(r for r in client.get(URL).json()["rooms"] if r["room_id"] == "a")
+    assert client.put(URL + "/layout", json=layout()).status_code == 200
+    assert change(client, a, "rename", "giovanni", room_name="Altro").status_code == 403
+    for invalid in ("   ", "a\nb", "x" * 129):
+        assert change(client, a, "rename", room_name=invalid).status_code == 422
+    assert change(client, a, "rename", geometry={}, room_name="Casa").status_code == 422
+    assert change(client, a, "trash", clear_layout_version=1).status_code == 409
+    renamed = change(client, a, "rename", room_name="  Studio  ").json()["room"]
+    assert renamed == dict(a, room_name="Studio", revision=1)
+    assert change(client, a, "rename", room_name="Sala").status_code == 409
+    assert change(client, a, "trash").status_code == 409
+    assert (
+        client.get(URL).json()["layout"]["connections"]
+        == layout()["layout"]["connections"]
+    )
+    assert (
+        client.put(
+            URL + "/layout", json=dict(layout(), base_layout_version=1)
+        ).status_code
+        == 200
+    )
+
+
+def test_clear_single_room_requires_explicit_layout_version(client):
+    publish(client, floorplan())
+    room = client.get(URL).json()["rooms"][0]
+    single = layout()
+    single["layout"].update(rooms=single["layout"]["rooms"][:1], connections=[])
+    assert client.put(URL + "/layout", json=single).status_code == 200
+    assert change(client, room, "trash").status_code == 409
+    assert change(client, room, "trash", clear_layout_version=0).status_code == 409
+    assert client.get(URL).json()["layout"]["version"] == 1
+    result = change(client, room, "trash", clear_layout_version=1).json()
+    empty = client.get(URL).json()["layout"]
+    assert result["cleared_layout"] == empty
+    assert not empty["rooms"] and empty["total_area_m2"] == 0 and empty["version"] == 2
+    assert client.put(URL + "/layout", json=single).status_code == 409
+    single["base_layout_version"] = 2
+    assert client.put(URL + "/layout", json=single).status_code == 422
+    assert change(client, result["room"], "restore").status_code == 200
+    assert client.get(URL).json()["layout"] == empty
+    assert client.put(URL + "/layout", json=single).status_code == 200

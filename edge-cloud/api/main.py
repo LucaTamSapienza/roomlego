@@ -12,7 +12,7 @@ from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
 from layout import validate_layout
-from models import Confirmation, Id, LayoutUpdate, RoomFloorplan
+from models import Confirmation, Id, LayoutUpdate, RoomChange, RoomFloorplan
 from store import Firestore, SQLite
 
 app = FastAPI(title="roomlego-api")
@@ -119,11 +119,17 @@ def buildings(uid: str = Depends(user)):
 def building(b: Id, uid: str = Depends(user)):
     def read(data):
         require_member(data, uid)
+        rooms = data["rooms"].values()
         return {
             "building_id": b,
             "name": data["name"],
             "members": data["members"],
-            "rooms": list(data["rooms"].values()),
+            "rooms": [room for room in rooms if not room.get("trashed")],
+            "trash": [
+                room
+                for room in rooms
+                if room.get("trashed") and room["author_uid"] == uid
+            ],
             "layout": data["layout"],
         }
 
@@ -134,7 +140,12 @@ def building(b: Id, uid: str = Depends(user)):
 def propose(b: Id, request_id: Id, room: RoomFloorplan):
     if room.building_id != b or room.request_id != request_id:
         raise HTTPException(422, "Identificatori incoerenti")
-    if room.confirmed or room.version != 0 or room.processed_on != "edge":
+    if (
+        room.confirmed
+        or room.version != 0
+        or room.processed_on != "edge"
+        or room.revision
+    ):
         raise HTTPException(422, "Proposta non valida")
     proposal = room.model_dump(by_alias=True, exclude_unset=True)
     proposal["sync_status"] = "SYNCED"
@@ -168,7 +179,12 @@ def confirm(b: Id, r: Id, body: Confirmation, uid: str = Depends(user)):
             raise HTTPException(404, "Stanza assente")
         if current["author_uid"] != uid or room.author_uid != uid:
             raise HTTPException(403, "Solo l'autore può confermare")
-        if current["version"] != body.base_version or current["confirmed"]:
+        if (
+            current["version"] != body.base_version
+            or current["confirmed"]
+            or current.get("trashed")
+            or room.revision != current.get("revision", 0)
+        ):
             raise HTTPException(409, "Versione stanza in conflitto")
         if (
             room.building_id != b
@@ -197,6 +213,55 @@ def confirm(b: Id, r: Id, body: Confirmation, uid: str = Depends(user)):
     return storage().run(b, publish, write=True, room_id=r)
 
 
+@app.patch("/v1/buildings/{b}/rooms/{r}")
+def change_room(b: Id, r: Id, body: RoomChange, uid: str = Depends(user)):
+    def change(data):
+        require_member(data, uid)
+        current = data["rooms"].get(r)
+        if not current:
+            raise HTTPException(404, "Stanza assente")
+        if current["author_uid"] != uid:
+            raise HTTPException(403, "Solo l’autore può gestire la stanza")
+        if (
+            current["request_id"] != body.request_id
+            or current["version"] != body.base_version
+            or current.get("revision", 0) != body.base_revision
+            or bool(current.get("trashed")) != (body.action == "restore")
+        ):
+            raise HTTPException(409, "Aggiorna la stanza prima di riprovare")
+
+        # Geometry v1 is immutable. Manage the live copy, never the Edge receipt.
+        room = dict(current, revision=body.base_revision + 1)
+        cleared = None
+        if body.action == "rename":
+            if not current["confirmed"]:
+                raise HTTPException(422, "Rinomina la proposta alla conferma")
+            room["room_name"] = body.room_name
+        elif body.action == "restore":
+            room.pop("trashed")
+        else:
+            layout = data["layout"]
+            placed = layout and any(p["room_id"] == r for p in layout["rooms"])
+            if placed:
+                if (
+                    len(layout["rooms"]) != 1
+                    or layout["connections"]
+                    or body.clear_layout_version != layout["version"]
+                ):
+                    raise HTTPException(409, "Stanza in uso nella planimetria")
+                cleared = dict(
+                    layout, rooms=[], total_area_m2=0, version=layout["version"] + 1
+                )
+                data["layout"] = cleared
+            elif body.clear_layout_version is not None:
+                raise HTTPException(409, "Planimetria cambiata")
+            room["trashed"] = True
+        data["rooms"][r] = room
+        return {"room": room, "cleared_layout": cleared}
+
+    return storage().run(b, change, write=True, room_id=r)
+
+
 @app.put("/v1/buildings/{b}/layout")
 def update_layout(b: Id, body: LayoutUpdate, uid: str = Depends(user)):
     layout = body.layout
@@ -218,7 +283,7 @@ def update_layout(b: Id, body: LayoutUpdate, uid: str = Depends(user)):
         rooms = {
             key: RoomFloorplan.model_validate(data["rooms"][key])
             for key in ids
-            if key in data["rooms"]
+            if key in data["rooms"] and not data["rooms"][key].get("trashed")
         }
         validate_layout(layout, rooms)
         result = layout.model_dump()

@@ -96,6 +96,7 @@ class RoomFloorplan(Model):
     author_uid: Uid
     confirmed: bool
     version: Version
+    revision: Version = 0
     processed_on: Literal["edge", "cloud"]
     sync_status: Literal["SYNCED", "PENDING_SYNC"]
     geometry: Geometry
@@ -168,6 +169,27 @@ class BuildingLayout(Model):
 class Confirmation(Model):
     base_version: Version
     room: RoomFloorplan
+
+
+class RoomChange(Model):
+    request_id: Id
+    base_version: Version
+    base_revision: Version
+    action: Literal["rename", "trash", "restore"]
+    room_name: Name | None = None
+    clear_layout_version: Version | None = None
+
+    @model_validator(mode="after")
+    def check_change(self):
+        if (self.action == "rename") != (self.room_name is not None):
+            raise ValueError("Nome richiesto solo per la rinomina")
+        if self.room_name is not None:
+            if not self.room_name.isprintable():
+                raise ValueError("Nome non valido")
+            self.room_name = self.room_name.strip()
+        if self.action != "trash" and self.clear_layout_version is not None:
+            raise ValueError("Svuotamento non richiesto")
+        return self
 
 
 class LayoutUpdate(Model):

@@ -171,3 +171,43 @@ def test_auth_membership_transactions_and_rules(firebase):
         == 403
     )
     assert client.get(url, headers=bearer(tokens[1])).json()["layout"]["version"] == 1
+
+    first = {"base_version": 1, "request_id": "req_a", "base_revision": 0}
+    endpoint = url + "/rooms/a"
+    renamed = dict(first, action="rename", room_name="Ingresso")
+    assert (
+        client.patch(endpoint, json=renamed, headers=bearer(tokens[1])).status_code
+        == 403
+    )
+    assert (
+        client.patch(endpoint, json=renamed, headers=bearer(tokens[0])).status_code
+        == 200
+    )
+    detail = client.get(url, headers=bearer(tokens[1])).json()
+    assert (
+        next(r for r in detail["rooms"] if r["room_id"] == "a")["room_name"]
+        == "Ingresso"
+    )
+    trash = dict(first, base_revision=1, action="trash", clear_layout_version=1)
+    assert (
+        client.patch(endpoint, json=trash, headers=bearer(tokens[0])).status_code == 409
+    )
+    body["base_layout_version"] = 1
+    body["layout"].update(rooms=body["layout"]["rooms"][:1], connections=[])
+    assert (
+        client.put(url + "/layout", json=body, headers=bearer(tokens[0])).status_code
+        == 200
+    )
+    trash["clear_layout_version"] = 2
+    assert (
+        client.patch(endpoint, json=trash, headers=bearer(tokens[0])).status_code == 200
+    )
+    after = client.get(url, headers=bearer(tokens[0])).json()
+    assert after["layout"]["version"] == 3 and not after["layout"]["rooms"]
+    assert after["trash"][0]["room_name"] == "Ingresso"
+    restore = dict(first, base_revision=2, action="restore")
+    assert (
+        client.patch(endpoint, json=restore, headers=bearer(tokens[0])).status_code
+        == 200
+    )
+    assert len(client.get(url, headers=bearer(tokens[0])).json()["rooms"]) == 2

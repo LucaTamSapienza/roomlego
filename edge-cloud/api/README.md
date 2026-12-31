@@ -38,7 +38,8 @@ I test usano database temporanei e dati sintetici. Verificano accessi, conferme,
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
 | GET /v1/buildings | — | Oggetto con array `buildings` di riepiloghi `building_id`, `name`, `members` |
-| GET /v1/buildings/{b} | — | Riepilogo con `rooms` e `layout` inizialmente nullo |
+| GET /v1/buildings/{b} | — | Riepilogo con `rooms`, `trash` dell’autore e `layout` inizialmente nullo |
+| PATCH /v1/buildings/{b}/rooms/{r} | `request_id`, `base_version`, `base_revision`, `action` e parametri dell’azione | `room` aggiornata e `cleared_layout` se la pianta è stata svuotata |
 | PUT /v1/buildings/{b}/proposals/{request_id} | RoomFloorplan | Proposta diretta con `sync_status=SYNCED` |
 | POST /v1/buildings/{b}/rooms/{r}/confirm | `{"base_version":0,"room":...}` | RoomFloorplan confermata v1 |
 | PUT /v1/buildings/{b}/layout | `{"base_layout_version":0,"layout":...}` | BuildingLayout con versione incrementata |
@@ -48,6 +49,10 @@ RoomFloorplan aggiunge `room_name`, `author_uid` e `confirmed` al §3.1. La prop
 L’autore conferma una proposta sincronizzata, mantenendo identificatori, autore e versione di partenza. Per lo snap deve confermare anche le singole porte. Il layout include nome e membri dell’edificio e può contenere un sottoinsieme delle stanze confermate. Il server ricalcola l’area totale e controlla rotazioni, sovrapposizioni oltre 1 mm, porte libere, normali opposte, centri entro 1 mm e larghezze entro 2 cm. Per gli aggiornamenti usa la versione salvata come `base_layout_version`.
 
 Alla conferma, aperture sovrapposte sulla stessa parete o arredi oltre il perimetro di più di 1 mm producono 422. La proposta v0 resta modificabile. Per gli arredi il centro è `(x_m, y_m)` e l’ingombro sugli assi x e y è `(w_m, d_m)` su W1 e W3, `(d_m, w_m)` su W2 e W4.
+
+Solo l’autore può modificare i metadati. Ogni PATCH incrementa `revision` (inizialmente 0) e lascia invariata la versione geometrica. `rename` richiede `room_name` per una stanza confermata. Una proposta riceve il nome definitivo alla conferma. `trash` rimuove la stanza dall’elenco attivo e `restore` la reinserisce. La ricevuta originale dell’Edge resta immutata. Il cestino è reversibile e i documenti rimangono in Firestore con le stesse regole di lettura dell’edificio.
+
+Una stanza già posizionata può essere cestinata solo se è l’unica della pianta, senza collegamenti, con `clear_layout_version` esplicito e aggiornato. In quel caso la stessa transazione svuota la pianta e ne incrementa la versione. Il ripristino recupera la stanza senza sovrascrivere la pianta corrente.
 
 Gli errori usano `detail`. Il codice 401 indica credenziali assenti o errate, 403 accesso negato, 404 stanza assente, 409 conflitto e 422 dati incoerenti.
 

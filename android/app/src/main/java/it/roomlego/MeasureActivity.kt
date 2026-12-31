@@ -11,7 +11,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import android.opengl.Matrix
+import android.os.SystemClock
+import com.google.ar.core.Pose as ArPose
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,8 +21,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -52,7 +52,7 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
         if (result.resultCode == Activity.RESULT_OK && data != null) {
             val width = data.getDoubleExtra(WIDTH, 0.0)
             val depth = data.getDoubleExtra(DEPTH, 0.0)
-            if (width in 0.8..100.0 && depth in 0.8..100.0) fill(metres(width), metres(depth))
+            if (width in 0.5..100.0 && depth in 0.5..100.0) fill(metres(width), metres(depth))
         }
     }
     OutlinedButton({ explain = true }, Modifier.fillMaxWidth()) { Text("Misura con AR · sperimentale") }
@@ -62,7 +62,7 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Per stanze rettangolari con il pavimento visibile. Inizia dalla parete frontale, " +
-                    "da sinistra a destra, poi continua in senso orario. Puoi avvicinarti agli angoli. " +
+                    "da sinistra a destra, poi continua in senso orario. Tocca un angolo a terra oppure centralo nel mirino e premi +. " +
                     "Guarda dove cammini e fermati prima di segnare ogni punto.")
                 Spacer(Modifier.height(12.dp))
                 Text("RoomLego userà solo le due misure che confermi. La stima può avere errori. " +
@@ -82,10 +82,17 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
 private val names = listOf("Davanti a sinistra", "Davanti a destra", "Dietro a destra", "Dietro a sinistra")
 private data class MeasureState(
     val count: Int = 0, val ready: Boolean = false, val result: Dimensions? = null,
+    val offerHeight: Boolean = false,
+    val drawing: RulerDrawing = RulerDrawing(),
     val message: String = "Muovi lentamente il telefono da un lato all’altro inquadrando il pavimento."
 )
 
-private enum class Action { MARK, UNDO }
+private sealed interface Action {
+    data class Mark(val aim: Aim) : Action
+    data object Undo : Action
+    data object Reset : Action
+    data object Height : Action
+}
 
 class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
     private lateinit var preview: GLSurfaceView
@@ -109,6 +116,14 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
     private var height = 0
     private var last = MeasureState()
     private var renderFailed = false
+    private var byHeight = false
+    private var notice = ""
+    private var until = 0L
+    private val projection = FloatArray(16)
+    private val view = FloatArray(16)
+    private val combined = FloatArray(16)
+    private val inverse = FloatArray(16)
+    private val mark: (Aim) -> Unit = { aim -> action.compareAndSet(null, Action.Mark(aim)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -128,14 +143,21 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                                 Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-                                if (s.count < 4) Canvas(Modifier.size(30.dp)) {
-                                    drawCircle(Color.Black, style = Stroke(5.dp.toPx()))
-                                    drawCircle(if (s.ready) Color.Green else Color.White, style = Stroke(3.dp.toPx()))
-                                    drawCircle(Color.White, 2.dp.toPx())
+                                RulerOverlay(s.drawing, s.ready, mark)
+                                RulerMap(s.drawing.floor, Modifier.align(Alignment.TopEnd).padding(10.dp))
+                                val length = s.drawing.liveLength ?: s.drawing.floor.takeIf { it.size >= 2 }?.let {
+                                    it[it.lastIndex-1].distance(it.last())
+                                }
+                                if (length != null && s.count < 4) {
+                                    Surface(Modifier.align(Alignment.BottomCenter).padding(8.dp),
+                                        color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.large) {
+                                        Text((if (s.drawing.liveLength != null) "Al mirino" else "Ultimo lato") + " · ${metres(length)} m",
+                                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                                    }
                                 }
                             }
                         }
-                        Column(Modifier.fillMaxWidth().weight(0.65f).verticalScroll(rememberScrollState()).padding(16.dp),
+                        Column(Modifier.fillMaxWidth().weight(0.64f).verticalScroll(rememberScrollState()).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (error != null) {
                                 Text(error, style = MaterialTheme.typography.titleMedium)
@@ -149,14 +171,20 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                                         finish()
                                     }, Modifier.fillMaxWidth()) { Text("Usa queste misure") }
                                 } else if (s.count < 4) {
-                                    Button({ action.compareAndSet(null, Action.MARK) }, Modifier.fillMaxWidth(), enabled = s.ready) {
-                                        Text("Segna angolo ${s.count + 1}")
+                                    Button({ mark(centreAim) }, Modifier.fillMaxWidth(), enabled = s.ready) {
+                                        Text("＋  Segna angolo ${s.count + 1}")
+                                    }
+                                    if (s.count == 0 && s.offerHeight) {
+                                        TextButton({ action.set(Action.Height) }) {
+                                            Text("Usa altezza stimata della lente · 1,45 m")
+                                        }
                                     }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 TextButton({ finish() }) { Text("Torna indietro") }
-                                if (error == null && s.count > 0) TextButton({ action.set(Action.UNDO) }) { Text("Annulla punto") }
+                                if (error == null && s.count > 1) TextButton({ action.set(Action.Reset) }) { Text("Azzera") }
+                                if (error == null && s.count > 0) TextButton({ action.set(Action.Undo) }) { Text("Annulla punto") }
                             }
                         }
                     }
@@ -239,7 +267,7 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             val frame = ar.update()
             if (frame.timestamp == 0L) return
             previewCamera.draw(frame)
-            val next = measure(frame)
+            val next = measure(ar, frame)
             if (next != last) {
                 last = next
                 runOnUiThread { state = next }
@@ -250,9 +278,18 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
         }
     }
 
-    private fun measure(frame: com.google.ar.core.Frame): MeasureState {
+    private fun measure(ar: Session, frame: com.google.ar.core.Frame): MeasureState {
         val input = action.getAndSet(null)
-        if (input == Action.UNDO && anchors.isNotEmpty()) anchors.removeAt(anchors.lastIndex).detach()
+        if (input == Action.Reset) {
+            anchors.forEach { it.detach() }
+            anchors.clear()
+            byHeight = false
+        }
+        if (input == Action.Undo && anchors.isNotEmpty()) {
+            anchors.removeAt(anchors.lastIndex).detach()
+            if (anchors.isEmpty()) byHeight = false
+        }
+        if (input != null) until = 0
         val camera = frame.camera
         if (camera.trackingState != TrackingState.TRACKING ||
             anchors.any { it.trackingState != TrackingState.TRACKING }) {
@@ -266,26 +303,66 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             }
             return MeasureState(anchors.size, message = hint)
         }
-        val hit = if (anchors.size == 4) null else frame.hitTest(width / 2f, height / 2f).firstOrNull {
-            val floor = it.trackable as? Plane
-            floor?.type == Plane.Type.HORIZONTAL_UPWARD_FACING && floor.isPoseInPolygon(it.hitPose) &&
-                camera.pose.ty() - it.hitPose.ty() in 0.8f..2.4f &&
-                anchors.all { a -> kotlin.math.abs(a.pose.ty() - it.hitPose.ty()) <= 0.12f &&
-                    kotlin.math.hypot(a.pose.tx() - it.hitPose.tx(), a.pose.tz() - it.hitPose.tz()) >= 0.8f }
-        }
-        if (input == Action.MARK && hit != null) anchors.add(hit.createAnchor())
-        if (anchors.size < 4) {
-            val valid = hit != null && input != Action.MARK
-            return MeasureState(anchors.size, valid, message = if (valid)
-                "Fermati e centra il punto in cui le due pareti incontrano il pavimento."
-                else "Cerca un tratto di pavimento libero vicino al prossimo angolo. Avvicinati lentamente.")
-        }
-        val room = floorDimensions(anchors.map { a ->
+        camera.getProjectionMatrix(projection, 0, .03f, 60f)
+        camera.getViewMatrix(view, 0)
+        Matrix.multiplyMM(combined, 0, projection, 0, view, 0)
+        if (!Matrix.invertM(inverse, 0, combined, 0)) return MeasureState(anchors.size)
+        fun positions() = anchors.map { a ->
             val p = a.pose
             FloorPoint(p.tx().toDouble(), p.ty().toDouble(), p.tz().toDouble())
-        })
-        return MeasureState(4, result = room, message = if (room == null)
-            "I punti non formano un rettangolo sul pavimento. Annulla l’ultimo punto e ricontrolla gli angoli."
-            else "Stima da verificare · larghezza ${metres(room.width)} m, profondità ${metres(room.depth)} m.")
+        }
+        var points = positions()
+        val cameraY = camera.pose.ty().toDouble()
+        val floor = if (points.isEmpty()) ar.getAllTrackables(Plane::class.java)
+            .filter { it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.subsumedBy == null &&
+                it.trackingState == TrackingState.TRACKING && cameraY - it.centerPose.ty() in .75..2.35 }
+            .minByOrNull { it.centerPose.ty() } else null
+        if (input == Action.Height && points.isEmpty()) byHeight = true
+        if (points.isEmpty() && floor != null) byHeight = false
+        val y = when {
+            points.isNotEmpty() -> points.map { it.y }.average()
+            floor != null -> floor.centerPose.ty().toDouble()
+            byHeight -> cameraY - 1.45
+            else -> return MeasureState(offerHeight = true,
+                message = "Inquadra un tratto di pavimento con dettagli e spostati di lato. Se non lo rileva puoi stimare l’altezza.")
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (input is Action.Mark && points.size < 4) {
+            val p = floorPointAt(inverse, input.aim, y)
+            val warning = when {
+                p == null -> "Punta più in basso o avvicinati all’angolo."
+                points.any { p.distance(it) < .5 } -> "Punto troppo vicino a un angolo già segnato."
+                else -> null
+            }
+            if (warning != null) {
+                notice = warning
+                until = now + 1900
+            } else if (p != null) {
+                val pose = ArPose.makeTranslation(p.x.toFloat(), p.y.toFloat(), p.z.toFloat())
+                anchors.add(ar.createAnchor(pose))
+                points = positions()
+            }
+        }
+        if (points.size == 4) {
+            val strict = floorDimensions(points)
+            val room = strict ?: approximateRoom(points)
+            val message = if (room == null) {
+                "Gli angoli non chiudono una stanza rettangolare. Verifica l’ordine o annulla l’ultimo punto."
+            } else {
+                val intro = if (strict == null || byHeight) "Stima indicativa · controlla i lati" else "Stima dei lati opposti"
+                "$intro · ${metres(room.width)} × ${metres(room.depth)} m"
+            }
+            return MeasureState(4, result = room, drawing = rulerDrawing(points, null, combined), message = message)
+        }
+        val cursor = floorPointAt(inverse, centreAim, y)
+        val ready = cursor != null && points.none { it.distance(cursor) < .5 }
+        val message = when {
+            now < until -> notice
+            cursor == null -> "Tocca l’angolo a terra oppure punta il mirino più in basso."
+            !ready -> "Punto già segnato. Sposta il mirino o tocca il prossimo angolo."
+            byHeight -> "Stima con lente a 1,45 m. Tocca l’angolo a terra o usa il mirino."
+            else -> "Tocca l’angolo a terra o centralo nel mirino e premi ＋. Fermati prima di segnare."
+        }
+        return MeasureState(points.size, ready, drawing = rulerDrawing(points, cursor, combined), message = message)
     }
 }

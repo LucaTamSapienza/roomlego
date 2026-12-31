@@ -12,6 +12,10 @@ internal sealed interface PlanElement {
     data class Item(val id: String) : PlanElement
 }
 
+// This is a rendering and hit-test filter only. Edits always use the full draft.
+internal fun Floorplan.visiblePlan(openingsOnly: Boolean): Floorplan =
+    if (openingsOnly) copy(furniture = emptyList()) else this
+
 internal fun PlanElement?.canDrag(selected: PlanElement?, editable: Boolean) =
     editable && this == selected && (this is PlanElement.Item || this is PlanElement.Aperture)
 

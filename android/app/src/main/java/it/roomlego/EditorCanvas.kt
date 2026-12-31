@@ -52,12 +52,13 @@ private fun projection(shape: Geometry, size: Size, pad: Float, zoom: Float, pan
 internal fun EditorCanvas(
     plan: Floorplan, selected: PlanElement?, editable: Boolean, invalid: Set<PlanElement>,
     onSelect: (PlanElement?) -> Unit, onMove: (Floorplan, PlanElement) -> Unit, onError: (String) -> Unit,
-    locate: Int
+    locate: Int, openingsOnly: Boolean = false
 ) {
+    val shown = plan.visiblePlan(openingsOnly)
     val shape = plan.geometry
     var zoom by remember(shape) { mutableFloatStateOf(1f) }
     var pan by remember(shape) { mutableStateOf(Offset.Zero) }
-    var moving by remember(plan, editable) { mutableStateOf<Floorplan?>(null) }
+    var moving by remember(plan, editable, openingsOnly) { mutableStateOf<Floorplan?>(null) }
     val selection by rememberUpdatedState(selected)
     val select by rememberUpdatedState(onSelect)
     val commit by rememberUpdatedState(onMove)
@@ -82,13 +83,13 @@ internal fun EditorCanvas(
         .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
         .background(Color(0xFFE6EFEB))
         .semantics { contentDescription = "$description. Per selezionare un elemento usa Elenco." }
-        .pointerInput(plan, editable) {
+        .pointerInput(plan, editable, openingsOnly) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val map = projection(shape, Size(size.width.toFloat(), size.height.toFloat()), pad, zoom, pan)
                 val point = map.meters(down.position)
                 val radius = 15.dp.toPx() / map.scale
-                val target = plan.hit(point, radius, selection)
+                val target = shown.hit(point, radius, selection)
                 val movable = target.canDrag(selection, editable)
                 fun panTo(next: Offset) {
                     val limit = Offset(size.width * (zoom - 1) / 2, size.height * (zoom - 1) / 2)
@@ -119,7 +120,7 @@ internal fun EditorCanvas(
                         }
                         if (dragged || multi) event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
-                    if (!multi && !dragged) select(plan.tap(point, radius, selection))
+                    if (!multi && !dragged) select(shown.tap(point, radius, selection))
                     if (!multi && dragged && movable && target != null) {
                         val result = moving
                         if (result != null) commit(result, target)
@@ -133,7 +134,7 @@ internal fun EditorCanvas(
         val map = projection(shape, size, pad, zoom, pan)
         val active = moving
         val errors = if (active == null || selected == null) invalid else invalid - selected
-        drawEditorPlan(active ?: plan, map, selected, errors, zoom == 1f)
+        drawEditorPlan(active?.visiblePlan(openingsOnly) ?: shown, map, selected, errors, zoom == 1f)
     }
 }
 

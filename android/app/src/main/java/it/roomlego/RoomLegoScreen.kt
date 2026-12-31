@@ -631,8 +631,11 @@ internal fun CaptureScreen(
             floorTarget(metadata.declaredDimensionsM),
             metadata.calibration?.cameraHeightM ?: 1.45)
         val tilt = if (pose.pitch < -20) " Inclinazione ${abs(pose.pitch).roundToInt()}°. Punta a 10–18° verso il basso." else " Includi la base dei mobili."
-        Text("$hint$tilt",
-            style = MaterialTheme.typography.bodyMedium)
+        if (videoMode && metadata.calibration?.classroom != true) {
+            val warning = openingGuidance(pose.pitch)
+            Text(warning ?: "Inquadra stipiti e finestre. Tieni il telefono quasi verticale.",
+                color = if (warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        } else Text("$hint$tilt", style = MaterialTheme.typography.bodyMedium)
     }
     AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(if (videoMode) 220.dp else 300.dp)
         .clip(RoundedCornerShape(18.dp)).background(Color.Black))
@@ -646,7 +649,24 @@ internal fun CaptureScreen(
                 Checkbox(archive, null, enabled = !busy, modifier = Modifier.padding(horizontal = 10.dp))
                 Text("Conserva foto e dati dei sensori sul telefono per la verifica, anche dopo l’invio.")
             }
-            Button({ startVideo(archive) }, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth()) {
+            var checkAngle by remember { mutableStateOf(false) }
+            val angleHint = pose?.let { openingGuidance(it.pitch) }
+            if (checkAngle) AlertDialog(
+                onDismissRequest = { checkAngle = false },
+                title = { Text("Controlla l’inquadratura") },
+                text = { Text(angleHint ?: "Ora l’inclinazione va bene. Inizia dalla parete frontale.") },
+                confirmButton = { TextButton({
+                    checkAngle = false
+                    startVideo(archive)
+                }, enabled = pose != null && !busy) {
+                    Text(if (angleHint == null) "Avvia video" else "Avvia comunque")
+                } },
+                dismissButton = { TextButton({ checkAngle = false }) { Text("Regola") } }
+            )
+            Button({
+                if (angleHint != null && burst.metadata.calibration?.classroom != true) checkAngle = true
+                else startVideo(archive)
+            }, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(if (busy) "Salvataggio…" else "Avvia video senza audio")
             }
         } else {

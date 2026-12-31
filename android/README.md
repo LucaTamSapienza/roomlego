@@ -1,4 +1,4 @@
-# RoomLego · Android 0.14 (build 18)
+# RoomLego · Android 0.15 (build 19)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -8,11 +8,23 @@ L’aspetto predefinito è chiaro. **Impostazioni → Tema scuro** salva la pref
 
 ## Misurazione opzionale
 
-Apri **Nuova stanza → Misura con AR**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna. Inquadra il pavimento con piccoli spostamenti laterali fino al riconoscimento del piano. Centra l’angolo a terra e premi **Segna angolo** da fermo. Procedi in senso orario, davanti a sinistra, davanti a destra, dietro a destra e dietro a sinistra. Puoi avvicinarti ai punti. Se gli angoli sono nascosti dai mobili usa misure manuali.
+Apri **Nuova stanza → Misura con AR**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna.
 
-La modalità sperimentale usa [ARCore](https://developers.google.com/ar/develop/fundamentals) solo in questa fase. Sessione locale senza Cloud Anchors, nessun salvataggio di immagini da parte di RoomLego durante la misura. Si ricalcolano i quattro punti nello stesso sistema di riferimento. Lo scarto in altezza ammesso è 12 cm. Angoli, lati opposti e diagonali devono essere compatibili con un rettangolo. Questi controlli scartano incongruenze, senza certificare la scala. Un tavolo può sembrare un piano orizzontale. Verifica visivamente che sia il pavimento.
+1. Inquadra un tratto di pavimento con dettagli e spostati lentamente di lato per avviare il tracciamento. Controlla che il piano individuato corrisponda al pavimento. Anche un tavolo può sembrare un piano orizzontale.
+2. Da fermo tocca l’angolo tra pareti e pavimento direttamente sull’immagine oppure centralo nel mirino e premi **＋ Segna angolo**. Puoi avvicinarti ai punti. Segna il primo davanti a sinistra, il secondo davanti a destra, poi prosegui in senso orario. La linea tratteggiata segue il mirino. Le linee gialle uniscono i punti già segnati. La piccola pianta rimane visibile quando un punto esce dall’inquadratura.
+3. Il quarto punto chiude il contorno. Controlla le stime di larghezza e profondità. Con **Annulla punto** puoi ripetere l’ultimo tocco. **Azzera** permette di ricominciare dopo aver segnato almeno due punti.
+
+La sessione sperimentale usa [ARCore](https://developers.google.com/ar/reference/java/com/google/ar/core/Camera) in locale, senza Cloud Anchors. RoomLego non salva immagini di questa fase. La proiezione della fotocamera e la quota rilevata permettono di segnare un angolo anche fuori dal poligono di pavimento già osservato. Se il tracciamento funziona ma manca il piano, puoi scegliere **Usa altezza stimata della lente · 1,45 m**. Cerca di tenere la lente a questa quota al primo tocco. Un errore di altezza altera la scala di tutta la misura.
+
+Un punto deve cadere davanti alla fotocamera, entro 8 m in pianta e ad almeno 50 cm dagli altri. L’app calcola le medie dei lati opposti. Se il quadrilatero è solo approssimativamente rettangolare o la quota è ipotizzata, indica **Stima indicativa**. Scarta lati incrociati e forti incongruenze. Questi controlli non certificano la scala.
 
 **Usa queste misure** riempie i due campi modificabili e azzera la calibrazione precedente. **Torna indietro** lascia i valori invariati. In caso di tracciamento instabile o servizi AR assenti usa l’inserimento manuale. Per la ripresa successiva torna al centro e ruota sul posto. L’app non usa la traiettoria della misura come posa della fotocamera nel video.
+
+## Verificare porte e finestre
+
+Durante il video cerca di tenere visibili soglia e parte alta delle porte. Fuori dalla modalità Aula calibrata, l’app avvisa prima di partire se il telefono punta più di 18° verso il basso o più di 5° verso l’alto. Puoi correggere oppure selezionare **Avvia comunque**.
+
+Per ricalcolare un video salvato, scegli **Copie private per le prove → Nuova bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **Solo aperture** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere una porta o finestra mancante su una proposta modificabile.
 
 ## Build e test
 
@@ -36,7 +48,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.13.3 --to-version 0.14 --timeout 3600
+  --model ANE-LX1 --from-version 0.14 --to-version 0.15 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,

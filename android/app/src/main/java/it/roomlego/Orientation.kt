@@ -85,3 +85,11 @@ fun closureSummary(degrees: Double, partial: Boolean = false): String {
     return if (partial) "Scarto dal riallineamento $value°$warning"
     else "Scarto di chiusura stimato $value°$warning"
 }
+
+
+// A steep initial tilt becomes the reference for the entire sweep.
+internal fun openingGuidance(pitch: Double): String? = when {
+    pitch < -18.0 -> "Alza il telefono. Cerca di includere la parte alta delle porte."
+    pitch > 5.0 -> "Abbassa il telefono fino a vedere le soglie delle porte."
+    else -> null
+}

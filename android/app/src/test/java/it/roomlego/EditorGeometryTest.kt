@@ -10,6 +10,24 @@ class EditorGeometryTest {
     private val plan = Floorplan("request", "room", "building", "Studio", "author", shape,
         listOf(door), furniture = listOf(desk))
 
+    @Test fun onlyOpeningsHidesDeskWithoutRemovingItFromTheEditedRoom() {
+        val shown = plan.visiblePlan(true)
+        assertTrue(shown.furniture.isEmpty())
+        assertNull(shown.hit(Point(1.0, .3), .15))
+        val selected = shown.tap(Point(4.0, 1.5), .15, null)!!
+        assertEquals(PlanElement.Aperture("A"), selected)
+        val edited = plan.move(selected, Point(0.0, .25))!!
+        assertEquals(1.75, edited.openings.single().offsetM, .001)
+        assertEquals(plan.furniture, edited.visiblePlan(false).furniture)
+    }
+
+    @Test fun tiltWarningCatchesCroppedLintelsBeforeVideoStarts() {
+        assertNotNull(openingGuidance(-32.0))
+        assertNotNull(openingGuidance(12.0))
+        assertNull(openingGuidance(-10.0))
+        assertNull(openingGuidance(0.0))
+    }
+
     @Test
     fun hitTestsUseFootprintsAndKeepDifferentElementKindsSeparate() {
         assertEquals(PlanElement.Item("A"), plan.hit(Point(1.0, 0.3), 0.15))

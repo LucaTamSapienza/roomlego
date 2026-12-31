@@ -34,6 +34,8 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     var draft by rememberSaveable(room.requestId, stateSaver = planSaver) { mutableStateOf(room) }
     // Sync status may change while undo entries are still in memory.
     val plan = draft.copy(syncStatus = room.syncStatus)
+    var openingsOnly by rememberSaveable(room.requestId) { mutableStateOf(false) }
+    val visible = plan.visiblePlan(openingsOnly)
     val dirty = plan != room
     var selected by remember { mutableStateOf<PlanElement?>(null) }
     var locate by remember { mutableIntStateOf(0) }
@@ -47,6 +49,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val duplicates = remember(plan.furniture) { if (editable) furnitureDuplicates(plan.furniture) else emptyList() }
     val colors = MaterialTheme.colorScheme
     fun select(target: PlanElement?) {
+        if (target is PlanElement.Item) openingsOnly = false
         selected = target
         if (ui.message != null) model.dismissEditorMessage()
         issue = null
@@ -58,6 +61,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     }
     fun change(updated: Floorplan, target: PlanElement?, hidden: List<Furniture> = removed) {
         if (!enabled) return
+        if (updated.furniture.isEmpty()) openingsOnly = false
         if (plan != updated || hidden != removed) {
             history.record(EditStep(plan, selected, removed))
             draft = updated
@@ -102,13 +106,21 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 OutlinedButton({ panel = Panel.DIMENSIONS }, Modifier.weight(1f), enabled = enabled,
                     contentPadding = PaddingValues(4.dp)) { Text("Stanza") }
             }
+            if (plan.furniture.isNotEmpty()) {
+                OutlinedButton({
+                    select(null)
+                    openingsOnly = !openingsOnly
+                }, Modifier.weight(1.35f), contentPadding = PaddingValues(3.dp)) {
+                    Text(if (openingsOnly) "Mostra tutto" else "Solo aperture")
+                }
+            }
             Box(Modifier.weight(1f)) {
-                View3DButton(listOf(Placement(plan.roomId)), listOf(plan), room.roomName)
+                View3DButton(listOf(Placement(plan.roomId)), listOf(visible), room.roomName)
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             EditorCanvas(plan, selected, enabled, invalid, ::select, { next, target -> change(next, target) },
-                { issue = it }, locate)
+                { issue = it }, locate, openingsOnly)
         }
         val target = selected
         val hint = when {
@@ -125,6 +137,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             target is PlanElement.Aperture && editable -> "Trascina per spostare · Misure per la precisione"
             editable && room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud. Aggiorna stato per verificare."
             ui.remoteUpdate != null -> ui.remoteUpdate
+            target == null && openingsOnly -> "Arredi nascosti anche in 3D. Salva e Pubblica includono tutti gli arredi."
             target == null && editable -> "Aggiungi un arredo o tocca una parete per aggiungere porte e finestre."
             else -> null
         }

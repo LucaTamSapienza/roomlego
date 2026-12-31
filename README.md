@@ -6,9 +6,17 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.15 · 31 December 2026
+## RoomLego 1.0-rc1 · 31 December 2026
 
-In **Nuova stanza → Misura con AR**, tap each floor corner in the preview or aim and press **＋**. Start at the left of the front wall and go clockwise. The fourth point closes the outline. Check both estimates before accepting. A [height assumption](android/README.md#misurazione-opzionale) is optional when tracking works but the floor is missing. Metric accuracy still needs a field test. Return to the center for the separate guided sweep.
+Open the [offline walkthrough](benchmarks/results/rc1/demo.html) from the checkout. Ten Android screens illustrate a synthetic two-classroom demo. The [release log](benchmarks/results/rc1/README.md) separates UI checks, model replays and outstanding field measurements. The [field checklist](docs/field-demo.md) starts with a short test on the phone.
+
+The Android app shows live inclination during capture, a four-point ruler, room previews, a 2D editor and a 3D view with room selection and an openings view. With a saved copy of the same capture, **+ Aggiungi → Porta o finestra da foto** lets the author mark two jambs, even in different frames. Check the estimated wall and width before publishing. Without a local copy, tap a wall to add an opening manually.
+
+The Mac quality profile now checks furniture against open passages and matching crops in other frames. On a private corridor replay, strong overlaps fell from 24 to 20 pairs. The living room still had 21 pairs. These counts include legitimate arrangements such as chairs under desks. Every proposed item in both rooms still needed review.
+
+### Capture and reconstruction
+
+In **Nuova stanza → Misura con AR**, tap each floor corner in the preview or aim and press **Segna con il mirino**. Start at the left of the front wall and go clockwise. The fourth point closes the outline. Check both estimates before accepting. A [height assumption](android/README.md#misurazione-opzionale) is optional when tracking works but the floor is missing. Metric accuracy still needs a field test. Return to the center for the separate guided sweep.
 
 Keep the tops of doors in view during the sweep. The Mac quality profile now checks openings across frames and rejects some windows that belong to a room beyond a door. Use **Solo aperture** to temporarily hide furniture in both 2D and 3D. In [six public panoramas at three inclinations](benchmarks/results/vision-15/README.md), steep tilt lowered recall. A flush door and wide passages remain difficult.
 
@@ -75,7 +83,7 @@ For manual recovery, reconnect and authorize the phone, then run `./scripts/demo
 
 1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Genera 8 immagini di test**. Use 4 × 3 m and tap **Invia 8 foto**.
 2. In the editor, remove unwanted detections and use **Elenco** → **Parete · Destra** → **+ Porta** for a centered 0.9 m door on the empty wall. Tap **Pubblica**, then **Pubblica v1**.
-3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **Parete · Sinistra**. Refresh the building and use **Assembla in 2D** to snap the doors and save the layout. The two rectangles total 24 m². Open **Vista 3D** and rotate the layout.
+3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **Parete · Sinistra**. Refresh the building and use **Planimetria 2D** to snap the doors and save the layout. The two rectangles total 24 m². Open **Vista 3D** and rotate the layout.
 4. Switch to **Outsider** and refresh. The building list should be empty. See the [Android guide](android/README.md) for camera capture, offline drafts and conflict handling.
 
 To demonstrate retry, stop the API from the repository root, send a new room and check for `PENDING_SYNC`. Restart the API and refresh the building after the automatic retry.
@@ -95,7 +103,7 @@ Use [benchmarks/report.py](benchmarks/report.py) to aggregate the 45 local runs 
 
 ## Tests
 
-Earlier local runs on 29 December passed 23 JVM tests per Android variant after successful debug and release builds. Lint reported 0 errors and 19 warnings per variant. The local suites passed 17 tests across the API, Firebase emulators and Compose, 8 for Vision and 6 for report aggregation.
+The [RC results](benchmarks/results/rc1/README.md) cover 141 JVM tests per variant, 29 selected tests on Android 9, 338 Vision tests, 16 API tests with Firebase emulators, one isolated Docker integration and 36 benchmark tests.
 
 From the repository root in an isolated Python 3.11 environment with Docker running.
 
@@ -113,7 +121,7 @@ ROOMLEGO_FIREBASE_E2E=1 python -m pytest -q edge-cloud/api/test_firebase_emulato
 
 ## Scope and deployment
 
-The current workflow uses assisted dimensions. The local demo refreshes manually. With Firebase configured, the release app listens for room and layout changes in Firestore while the building is open. It alerts the user to updates and retrieves the latest data through the API on refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is diagnostic. The plan uses the dimensions entered by the author. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
+The current workflow uses assisted dimensions. Opening an empty building fetches its contents. Use **Aggiorna** to refresh a cached list. With Firebase configured, the release app listens for room and layout changes in Firestore while the building is open. It alerts the user to updates and retrieves the latest data through the API on refresh. OpenCV proposes rectangular openings. YOLO adds class detection. Depth estimation is diagnostic. The plan uses the dimensions entered by the author. Synthetic tests exercise the data flow. Real-room accuracy, WAN performance and Cloud Run behavior require separate experiments.
 
 The release app uses Firebase ID tokens and HTTPS. The production Edge verifies membership and sends proposals with a Google ID token for the API audience. Firestore rules grant members read access and restrict writes to the backend. See [Terraform and initial building setup](infra/terraform/README.md) for provisioning and [the API guide](edge-cloud/api/README.md) for the contract.
 

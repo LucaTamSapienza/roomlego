@@ -1,30 +1,41 @@
-# RoomLego · Android 0.15 (build 19)
+# RoomLego · Android 1.0-rc1 (build 20)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
 Il Cloud riceve proposte, modifiche e layout in JSON. La demo sintetica funziona anche senza fotocamera.
 
-L’aspetto predefinito è chiaro. **Impostazioni → Tema scuro** salva la preferenza sul dispositivo. La scena 3D mantiene il fondo scuro per il contrasto.
+L’aspetto predefinito è chiaro. **Impostazioni → Tema scuro** salva la preferenza sul dispositivo. La [visita guidata](../benchmarks/results/rc1/demo.html) mostra le schermate della demo sintetica. Apri il file localmente insieme alla cartella delle schermate.
+
+Al primo accesso Firebase, se l’elenco è vuoto, l’app cerca gli edifici sul server. Quando apri un edificio senza stanze in cache, rilegge l’API dopo aver caricato le bozze locali. Se manca la connessione puoi usare le bozze. Per rileggere una copia già popolata usa **Aggiorna**. Con più di quattro stanze compare la ricerca per nome.
 
 ## Misurazione opzionale
 
 Apri **Nuova stanza → Misura con AR**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna.
 
 1. Inquadra un tratto di pavimento con dettagli e spostati lentamente di lato per avviare il tracciamento. Controlla che il piano individuato corrisponda al pavimento. Anche un tavolo può sembrare un piano orizzontale.
-2. Da fermo tocca l’angolo tra pareti e pavimento direttamente sull’immagine oppure centralo nel mirino e premi **＋ Segna angolo**. Puoi avvicinarti ai punti. Segna il primo davanti a sinistra, il secondo davanti a destra, poi prosegui in senso orario. La linea tratteggiata segue il mirino. Le linee gialle uniscono i punti già segnati. La piccola pianta rimane visibile quando un punto esce dall’inquadratura.
+2. Da fermo tocca l’angolo tra pareti e pavimento direttamente sull’immagine oppure centralo nel mirino e premi **Segna con il mirino**. Puoi avvicinarti ai punti. Segna il primo davanti a sinistra, il secondo davanti a destra, poi prosegui in senso orario. La linea tratteggiata segue il mirino. Le linee uniscono i punti già segnati. Un impulso tattile conferma il punto se il telefono lo consente. Tocca brevemente senza trascinare. La proiezione usa l’inizio del tocco e scade dopo mezzo secondo. La piccola pianta rimane visibile quando un punto esce dall’inquadratura.
 3. Il quarto punto chiude il contorno. Controlla le stime di larghezza e profondità. Con **Annulla punto** puoi ripetere l’ultimo tocco. **Azzera** permette di ricominciare dopo aver segnato almeno due punti.
 
-La sessione sperimentale usa [ARCore](https://developers.google.com/ar/reference/java/com/google/ar/core/Camera) in locale, senza Cloud Anchors. RoomLego non salva immagini di questa fase. La proiezione della fotocamera e la quota rilevata permettono di segnare un angolo anche fuori dal poligono di pavimento già osservato. Se il tracciamento funziona ma manca il piano, puoi scegliere **Usa altezza stimata della lente · 1,45 m**. Cerca di tenere la lente a questa quota al primo tocco. Un errore di altezza altera la scala di tutta la misura.
+La sessione sperimentale usa [ARCore](https://developers.google.com/ar/reference/java/com/google/ar/core/Camera) in locale, senza Cloud Anchors. RoomLego non salva immagini di questa fase. La proiezione della fotocamera e la quota rilevata permettono di segnare un angolo anche fuori dal poligono di pavimento già osservato. Se il tracciamento funziona ma manca il piano, prima di segnare il primo punto apri **Altezza lente**. Inserisci la distanza dal pavimento alla lente tra 0,8 e 2,2 m. Mantieni la stessa quota al primo tocco. Per tornare alla modalità automatica scegli **Rileva il pavimento**. Un errore di altezza altera la scala di tutta la misura.
 
 Un punto deve cadere davanti alla fotocamera, entro 8 m in pianta e ad almeno 50 cm dagli altri. L’app calcola le medie dei lati opposti. Se il quadrilatero è solo approssimativamente rettangolare o la quota è ipotizzata, indica **Stima indicativa**. Scarta lati incrociati e forti incongruenze. Questi controlli non certificano la scala.
 
-**Usa queste misure** riempie i due campi modificabili e azzera la calibrazione precedente. **Torna indietro** lascia i valori invariati. In caso di tracciamento instabile o servizi AR assenti usa l’inserimento manuale. Per la ripresa successiva torna al centro e ruota sul posto. L’app non usa la traiettoria della misura come posa della fotocamera nel video.
+**Usa queste misure** riempie i due campi modificabili e azzera la calibrazione precedente. **Indietro** lascia i valori invariati. In caso di tracciamento instabile o servizi AR assenti usa l’inserimento manuale. Per la ripresa successiva torna al centro e ruota sul posto. L’app non usa la traiettoria della misura come posa della fotocamera nel video.
 
 ## Verificare porte e finestre
 
-Durante il video cerca di tenere visibili soglia e parte alta delle porte. Fuori dalla modalità Aula calibrata, l’app avvisa prima di partire se il telefono punta più di 18° verso il basso o più di 5° verso l’alto. Puoi correggere oppure selezionare **Avvia comunque**.
+Durante il video cerca di tenere visibili soglia e parte alta delle porte. Fuori dalla modalità Aula calibrata, cerca di restare nella fascia verde da −10° a 0°. L’angolo è un suggerimento. In Aula la guida tiene conto della distanza e dell’altezza. **Altezza per la guida** cambia il suggerimento locale. Per inviare la calibrazione al modello usa **Regola posizione e altezza** prima della ripresa.
 
 Per ricalcolare un video salvato, scegli **Copie private per le prove → Nuova bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **Solo aperture** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere una porta o finestra mancante su una proposta modificabile.
+
+### Correggere una porta o finestra da foto
+
+1. Prima di inviare la bozza usa **Conserva una copia per le prove → Salva copia**. Se riparti da una vecchia copia con **Nuova bozza**, conserva anche la nuova acquisizione perché ha un altro identificativo.
+2. Nella tua proposta v0 scegli **+ Aggiungi → Porta o finestra da foto**. Per correggere una proposta esistente seleziona il varco e scegli **Da foto**.
+3. Tocca i due bordi verticali in qualunque ordine. Puoi passare a un altro fotogramma tra i tocchi. Scegli il tipo, verifica la parete e la larghezza e conferma. **Annulla punto** ripete un tocco.
+4. La stima proietta i raggi sul rettangolo usando le pose, il campo visivo e il punto di rotazione. Due pareti diverse, bordi distanti meno di 20 cm o un’apertura sovrapposta richiedono una nuova selezione. Verifica le dimensioni in **Misure** prima della pubblicazione.
+
+**Solo aperture** cambia la visualizzazione. **Elenco → Rimuovi tutti gli arredi** richiede conferma e toglie anche i mobili inseriti a mano dalla bozza. **Annulla** recupera il gruppo nell’editor. L’arco delle porte è convenzionale, il senso di apertura rimane sconosciuto.
 
 ## Build e test
 
@@ -48,7 +59,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 0.14 --to-version 0.15 --timeout 3600
+  --model ANE-LX1 --from-version 0.15 --to-version 1.0-rc1 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -81,7 +92,7 @@ e torna nell’app per **Accedi con Firebase**. Lo stesso flusso serve per recup
    lo stesso accesso del pulsante.
 3. Riapri **Accedi** e prova **Imposta o recupera password** con un indirizzo
    valido. Controlla il messaggio sotto il modulo. Ripeti senza rete per
-   verificare il messaggio di connessione. Apri **Server** e torna indietro
+   verificare il messaggio di connessione. Apri **Impostazioni → Server** e torna indietro
    per verificare che la password sia vuota.
 4. In debug scorri fino a **Demo locale**. In una build debug senza Firebase
    trovi subito le tre identità demo sotto **Accedi**.
@@ -150,7 +161,7 @@ la sola porta 18443. Se la porta punta altrove, segnala il conflitto e
 lascia l’inoltro esistente. Per scegliere un altro telefono, ferma il
 watcher con Ctrl+C e riavvialo con il nuovo telefono come unico dispositivo USB.
 
-In **Server** ogni indirizzo
+In **Impostazioni → Server** ogni indirizzo
 Firebase già salvato ha precedenza sul relativo valore di build. Puoi modificarli
 e usare **Verifica connessione**. La build debug accetta per `127.0.0.1` solo
 il certificato pubblico incluso nell’APK. Con l’opzione Wi-Fi usa un secondo
@@ -191,13 +202,13 @@ Da `android/`, con lo stesso IP e le variabili della build debug, esegui
 ```
 
 L’APK usa `https://IP:18443` come indirizzo Edge iniziale per Firebase.
-Se hai già salvato un indirizzo, aggiornalo in **Server** e scegli
+Se hai già salvato un indirizzo, aggiornalo in **Impostazioni → Server** e scegli
 **Verifica connessione**. Per tornare a USB, avvia Edge senza
-`ROOMLEGO_WIFI_HOST` e seleziona `https://127.0.0.1:18443` in **Server**.
+`ROOMLEGO_WIFI_HOST` e seleziona `https://127.0.0.1:18443` in **Impostazioni → Server**.
 
 Se l’IP cambia, ferma Edge, sposta i due file `edge-wifi.crt` e `edge-wifi.key`
 fuori dalla directory e ripeti la procedura con il nuovo IP. Installa l’APK
-aggiornato e modifica l’indirizzo salvato in **Server**.
+aggiornato e modifica l’indirizzo salvato in **Impostazioni → Server**.
 
 #### Manutenzione facoltativa con ADB su Android 9
 
@@ -228,8 +239,7 @@ con quel prefisso. Usa la fotocamera per gli altri edifici e in release.
 
 ## Demo locale con due utenti
 
-Avvia Edge e API Cloud in modalità demo. Su USB, con il telefono autorizzato, inoltra
-le porte dal Mac. Questi comandi sono per chi esegue la demo.
+Avvia Edge e API Cloud in modalità demo. Con lo [script macOS](../README.md#local-demo) gli inoltri sono già configurati. I comandi qui sotto presuppongono invece servizi locali in ascolto direttamente su 8000, 8001 e 8080 e una shell nella directory Android.
 
 ```sh
 adb reverse tcp:8000 tcp:8000
@@ -238,7 +248,7 @@ adb reverse tcp:8080 tcp:8080
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-1. In debug scegli **Luca**. In **Server** trovi `http://127.0.0.1:8000` per Edge e
+1. In debug apri la demo locale e scegli **Luca**. In **Impostazioni → Server** trovi `http://127.0.0.1:8000` per Edge e
    `http://127.0.0.1:8080` per Cloud. Su Wi-Fi inserisci gli indirizzi LAN completi
    con porta, salva e verifica la connessione. La verifica interroga `GET /health`.
 2. Apri **Appartamento Demo** (`bldg_casa_demo`), scegli **Nuova stanza** e inserisci
@@ -252,7 +262,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    Altrimenti tocca di nuovo **Invia 8 foto** per ritentare con lo stesso UUID.
    Se l’Edge ha risposto con una proposta in attesa del Cloud, usa **Aggiorna stato**
    nell’editor quando torna la rete. L’app salva prima le modifiche locali.
-4. Nell’editor scegli **Stanza** per verificare le quote. Tocca la parete destra
+4. Nell’editor scegli **Misure** per verificare le quote. Tocca la parete destra
    sulla pianta o scegli **Parete · Destra** in **Elenco**. Con **+ Porta** inserisci
    una porta da 90 cm al centro della parete libera. Per ripulire le vecchie proposte
    sintetiche usa **Elenco** e **Rimuovi tutte le aperture**. Scegli **Pubblica**
@@ -260,12 +270,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 5. Torna a **Edifici**, scegli **Cambia account** e accedi come **Giovanni**.
    Ripeti con una seconda stanza e una porta su W4 di uguali misure.
    Aggiorna l’edificio per leggere le stanze pubblicate.
-6. In **Assembla in 2D** scegli la prima stanza, la sua porta e la porta dell’altra
+6. In **Planimetria 2D** scegli la prima stanza, la sua porta e la porta dell’altra
    stanza. La tela supporta zoom e trascinamento a due dita. Verifica area e collegamenti,
    poi salva. In caso di conflitto 409, **Ricarica dal Cloud** aggiorna la versione remota
    e conserva la bozza locale. Per ripartire dalla versione Cloud, apri la bozza,
    scegli **Ripristina ultima versione** e conferma l’eliminazione.
-7. L’utente **Outsider** permette di verificare l’isolamento. Usa **Aggiorna dal Cloud**
+7. L’utente **Outsider** permette di verificare l’isolamento. Usa **Aggiorna**
    per leggere gli edifici a cui ha accesso.
 
 Le bozze e la cache Room sono indicizzate per modalità, utente e URL Cloud.
@@ -282,9 +292,9 @@ e i comandi sotto la pianta cambiano in base all’elemento. **Elenco** permette
 raggiungere gli stessi elementi anche quando si sovrappongono. Pizzica per
 ingrandire. Per spostare la vista trascina lo sfondo o un elemento non selezionato
 con un dito, oppure usa due dita. **Vista 3D** mostra la stanza
-con le modifiche correnti.
+con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta o **Varchi** per isolare le soglie verdi e i davanzali azzurri. **Arredi** regola la visibilità. Nella planimetria di più stanze, **Cambia** permette di isolarne una. **Ripristina vista** reimposta l’inquadratura.
 
-- **Stanza** modifica larghezza e profondità. Gli arredi conservano la distanza
+- **Misure** modifica larghezza e profondità. Gli arredi conservano la distanza
   dalle pareti di riferimento. Se un elemento esce dal perimetro o due aperture
   si sovrappongono, l’app li segnala in rosso sulla pianta e in **Elenco**.
   Puoi salvare la bozza e correggerli prima di pubblicare.
@@ -380,8 +390,8 @@ richiede consenso separato per immagini senza persone.
 
 ## Benchmark Lab
 
-Apri un edificio e scegli **Benchmark Lab** in fondo alla schermata. Il laboratorio
-usa il servizio Vision dedicato, configurabile in **Server**. In debug con utenza
+Apri un edificio e scegli **Prove di prestazioni** in fondo alla schermata. Il laboratorio
+usa il servizio Vision dedicato, configurabile in **Impostazioni → Server**. In debug con utenza
 demo il valore iniziale è `http://127.0.0.1:8001`. Edge e Vision devono avere
 `ROOMLEGO_BENCHMARK=1`, con `DEPLOY_MODE=edge` e `DEPLOY_MODE=cloud` rispettivamente.
 Per i servizi locali serve anche la modalità demo. Il comando di inoltro della
@@ -403,6 +413,8 @@ porta 8001 serve solo per il laboratorio.
    Il file privato `files/benchmark-<hash>.csv` raccoglie progressivamente le righe
    della modalità, dell’utente e dell’URL Cloud correnti. Per identificare le condizioni
    di rete e il deployment, esporta e annota il contesto di ogni sessione.
+
+La scheda **Tempi mediani** sintetizza l’ultima serie di invii per destinazione usando solo i tempi validi delle risposte HTTP 200. I tentativi falliti restano visibili nel dettaglio e nel CSV.
 
 Ogni misura apre una nuova connessione per includere lo stesso tipo di costo
 in tutti e tre i percorsi. Un invio fallito resta nel CSV senza ritrasmissione
@@ -523,7 +535,7 @@ La build debug offre tre identità con token `demo-luca`, `demo-giovanni` e
 `demo-outsider`. La build release richiede Firebase Auth e HTTPS per tutti i server.
 Per configurare Firebase, abilita email/password e fornisci localmente
 `app/google-services.json` per `it.roomlego` prima della build. L’app usa il token ID
-Firebase dell’utente autenticato. Gli indirizzi si modificano in **Server** senza ricompilare.
+Firebase dell’utente autenticato. Gli indirizzi si modificano in **Impostazioni → Server** senza ricompilare.
 
 - `POST /v1/reconstruct` invia `metadata` come stringa JSON in modalità `assisted`
   e una parte binaria `files` per JPEG. Il limite di 20 MiB include l’intero multipart.
@@ -560,8 +572,7 @@ i certificati per verificare il token devono essere disponibili sull’Edge.
 Un riavvio dell’Edge durante l’interruzione può impedire la verifica. In caso
 di errore di accesso o rete ripristina Internet e riprova prima di uscire
 dall’account.
-Alla riconnessione scegli **Aggiorna stato** nell’editor o **Aggiorna e
-sincronizza** nell’edificio. L’app rilegge l’API e conserva le correzioni
+Alla riconnessione scegli **Aggiorna stato** nell’editor o **Aggiorna** nell’edificio. L’app rilegge l’API e conserva le correzioni
 locali. Verifica che la proposta compaia una sola volta e che l’autore possa
 pubblicarla. Dal secondo account aggiorna l’edificio e verifica la sola lettura.
 

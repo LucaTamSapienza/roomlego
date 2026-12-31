@@ -2,27 +2,24 @@
 
 Piano operativo per portare **RoomLego** (Type A, 3-Tier) a una demo solida e a benchmark difendibili all'orale, dividendo il lavoro in modo pulito fra 2 persone.
 
-## Stato al 30/12/2026, Android 0.12
+## Stato al 31/12/2026, Android 1.0-rc1
 
-La 0.12 aggiunge il video guidato, la verifica sugli scatti conservati, il tema chiaro e un [confronto locale](../benchmarks/results/vision-12/README.md) con CLIP e profondità. La prova fisica del video sul Huawei e una verifica indipendente su stanze misurate restano aperte.
-
-Il [piano di ricostruzione](reconstruction-plan.md) descrive i limiti delle misure dal pavimento e i prossimi test in aula. La [prova 0.11](../benchmarks/results/vision-11/README.md) confronta due aule simulate con e senza calibrazione. La verifica su fotografie reali con misure indipendenti resta aperta.
-
-Il flusso a tre livelli è stato verificato con dati di prova. Per le misure e la demo dal vivo seguire la [scheda di collaudo](field-demo.md).
+La build 20 riunisce il controllo degli arredi sul Mac, l’acquisizione guidata e le nuove viste Android. È installata sul Huawei. La [scheda della RC](../benchmarks/results/rc1/README.md) riporta i replay, i test sul dispositivo e le prove sintetiche. La [visita guidata](../benchmarks/results/rc1/demo.html) funziona offline.
 
 | Ambito | Riscontro | Da completare |
 |---|---|---|
-| Acquisizione | Sul Huawei con 0.7, il secondo invio del salotto ha sincronizzato 3.241 B di JSON e una sola v0. Il primo aveva restituito 503 durante la verifica degli accessi. Sul Mac è stato esteso il timeout. In 0.8 la chiusura del giro misura lo scarto rispetto alla prima inquadratura. | Confrontare con misure fisiche. Verificare porta e proposte duplicate prima della v1. |
-| Vision | [YOLO-World v2 Large](../benchmarks/results/vision-09/README.md) sul Mac e su Cloud Run a Milano. Quote assistite e stima della posizione sul pavimento per 40 tipi di arredo. Con Aula attiva, stima da bordo alto e lati per i banchi e le sedie compatibili. Profondità opzionale sul Mac per le stanze ordinarie. | Annotare le scene e misurare gli errori prima delle correzioni. |
-| Android | Posizione e altezza della lente facoltative con misure campione per Aula. Editor su pianta con rotazione e duplicazione, gruppo Aula nel catalogo e archiviazione privata facoltativa degli scatti. Vista 3D OpenGL ES in editor e assemblaggio. | Verificare l'usabilità con entrambi i membri su telefono. |
-| Collaborazione | Due account Firebase temporanei sull'emulatore Android 15. Due burst sintetici via HTTPS senza ADB reverse, due porte aggiunte nell'editor, 24 m² pubblicati e riletti in 3D. Notifica locale generata da un evento di test. | Ripetere con gli account del gruppo e due ambienti reali comunicanti. |
-| Resilienza | Con Edge spento restano otto foto. Con API isolata si può salvare una correzione locale e sincronizzare al ripristino. La prova GCP separata ha verificato retry, accesso negato a un estraneo e conflitto 409. | Interrompere fisicamente la WAN su una rete di prova con LAN attiva. Provare hotspot e notifiche sul dispositivo. |
-| Benchmark | 45 richieste locali e [tre sessioni da 15 sull'emulatore](../benchmarks/results/android-cloud/README.md). La prima ha due errori. Le due successive hanno 15 successi ciascuna. | Le 90 prove controllate richiedono tre stanze misurate e due reti. Le prove esplorative restano separate. |
-| Test | 88 test JVM per variante Android, lint con 0 errori e 22 avvisi per variante, 281 Vision con pesi, 1 Compose e 34 test offline. | Ripetere dopo altre modifiche. |
+| Acquisizione | Quattro punti con anteprima e altezza della lente facoltativa. Una ripresa virtuale da 16 fotogrammi ha raggiunto l’editor. | Confrontare le misure AR con il metro e contare i tocchi rifiutati sul Huawei. |
+| Vision | Nel corridoio le coppie di arredi sovrapposte per almeno metà dell’area minore passano da 24 a 20. Nel soggiorno rimangono 21. | Rilevare porte, finestre e mobili in aula e su due altre scene prima di correggere la proposta. Il varco più ampio nel corridoio manca ancora. |
+| Android | Editor 2D con correzione da foto e 3D con filtro dei varchi e selezione della stanza. La rimozione in blocco degli arredi è annullabile. | Verificare su telefono il tempo necessario a correggere i varchi e le file di banchi. |
+| Collaborazione | Due utenti di prova, layout di 144 m² su Docker. [Verifica Firebase e Cloud Run](../benchmarks/results/vision-14/cloud.md) su 24 m². | Ripetere con gli account del gruppo e due ambienti reali comunicanti. |
+| Resilienza | Prova di recupero con API isolata. Verifiche di accesso dei membri e conflitto 409. | Interrompere fisicamente la WAN su una rete di prova con LAN attiva. Provare hotspot e notifiche sul dispositivo. |
+| Benchmark | Laboratorio con mediane per percorso. [Sessioni Android su Cloud Run](../benchmarks/results/android-cloud/README.md) e prove sintetiche distinte. | Applicare il protocollo di 90 prove controllate con tre stanze misurate e due reti. |
+
+Per le prove sul campo usare la [scheda di collaudo](field-demo.md). Il [piano di ricostruzione](reconstruction-plan.md) e le [simulazioni delle aule](../benchmarks/results/vision-11/README.md) spiegano come confrontare le proposte con misure indipendenti.
 
 API e Vision girano su Cloud Run a Milano (`europe-west8`) con immagini Linux amd64 e da zero a due istanze per servizio. La [guida di deploy](../infra/terraform/README.md#prova-di-integrazione-gcp) descrive i controlli. La configurazione delle istanze da sola non dimostra l'autoscaling sotto carico.
 
-## Divisione in 2 Track Paralleli
+## Piano iniziale di divisione del lavoro
 
 > **Prerequisito hardware**: serve almeno **1 smartphone Android fisico** disponibile fin dal giorno 1 (per CameraX, sensori MEMS reali, LAN telefono <-> PC e misure autentiche). Chi ha l'Android fisico prende idealmente **Track A**; l'altro usa l'emulatore Android Studio per testare UI/sync con un secondo account e guida **Track B**. A fine progetto entrambi studiano tutto il codice per difendere ogni modulo all'orale.
 

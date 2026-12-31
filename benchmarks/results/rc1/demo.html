@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoomLego · Visita guidata</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#13213b;--blue:#2049d9;--mint:#94f3ce;--muted:#465471;--paper:#f4f6fc}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.5 system-ui,-apple-system,sans-serif}
+main{width:min(1240px,100%);min-height:100svh;margin:auto;display:grid;grid-template-columns:1fr 1fr}
+article{padding:clamp(22px,4.4vw,70px);display:flex;flex-direction:column;justify-content:space-between;gap:24px}
+header,nav,.control{display:flex;gap:12px;align-items:center}
+header{font-weight:780;font-size:23px;letter-spacing:-.7px}
+header small{margin-left:auto;font-size:14px;letter-spacing:0;font-weight:600;color:var(--muted)}
+svg{width:39px;height:39px}
+h1{font-size:clamp(40px,4.4vw,64px);line-height:1.04;letter-spacing:-.05em;margin:16px 0 24px;text-wrap:balance}
+p{color:var(--muted);max-width:39ch;text-wrap:pretty;margin:0 0 16px}
+#topic{font-size:13px;font-weight:740;letter-spacing:.13em;text-transform:uppercase;color:var(--blue)}
+aside{border-left:4px solid #17ac80;padding-left:16px;font-size:16px;max-width:39ch}
+figure{margin:0;display:grid;place-items:center;position:relative;background-color:var(--blue);background-image:linear-gradient(30deg,#ffffff14 1px,transparent 1px),linear-gradient(150deg,#ffffff14 1px,transparent 1px);background-size:35px 20px;overflow:hidden}
+figure:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(30deg,transparent 0 34px,#ffffff14 34px 35px),repeating-linear-gradient(-30deg,transparent 0 34px,#ffffff14 34px 35px)}
+img{display:block;position:relative;width:min(78%,41svh);height:auto;aspect-ratio:720 / 1536;border:6px solid #13213b;border-radius:32px;box-shadow:0 24px 48px #0e216080;margin:28px auto}
+button{color:inherit;border:1px solid #bdc8e0;background:white;cursor:pointer;font:inherit;font-weight:650;padding:11px 18px;border-radius:13px;min-height:48px}
+button:focus-visible,select:focus-visible{outline:3px solid #aa5112;outline-offset:3px}
+#next{background:var(--blue);color:white;border-color:transparent;flex-grow:1}
+button:hover{filter:brightness(.93)}button:disabled{opacity:.42;cursor:default}
+select{max-width:100%;width:100%;padding:10px 0;background:transparent;color:inherit;font:inherit;font-size:15px;border:none}
+nav{flex-wrap:wrap}
+.control{width:100%}
+progress{width:100%;height:8px;accent-color:var(--blue)}
+@media(max-width:760px){main{grid-template-columns:1fr}article{display:contents}header,section,nav{padding:18px 22px}header{order:0}section{order:1;padding-top:8px}figure{order:2}nav{order:3;position:sticky;bottom:0;background:var(--paper);gap:4px;border-top:1px solid #ced7e9;padding:8px 18px 16px}img{width:min(80%,34svh);margin:18px auto;border-radius:24px}h1{font-size:34px;margin:6px 0 12px}body,aside{font-size:15px}p,aside{max-width:unset}select{font-size:14px}button{padding:10px 15px}header small{font-size:12px}}
+</style>
+<main>
+<article>
+<header><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="10" fill="#2049d9"/><path d="M7 25 20 32 33 25 20 18Z" fill="#94f3ce"/><path d="M7 25V14L20 7 33 14V25M7 14 20 21 33 14M20 21V32M20 7V18" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>RoomLego <small>Android · 1.0-rc1</small></header>
+<section aria-live="polite">
+<div id="topic"></div><h1></h1><p id="story"></p><aside></aside>
+</section>
+<nav aria-label="Percorso della demo">
+<progress max="10" value="1" aria-label="Avanzamento"></progress>
+<select aria-label="Vai a una schermata"></select>
+<div class="control"><button id="prev" aria-label="Indietro">←</button><button id="next">Avanti →</button></div>
+</nav>
+</article>
+<figure><img alt="" width="720" height="1536"></figure>
+</main>
+<script>
+const pages = [
+["intero","Panoramica","Due aule, una pianta","Questa demo offline usa schermate reali di RoomLego sull’emulatore Android 15. Le due aule da 24 posti sono modelli sintetici costruiti a mano.","Usa le frecce o scegli una schermata. Le immagini mostrano le funzioni dell’app. L’accuratezza del riconoscimento si misura a parte."],
+["aule","Edificio","Uno spazio condiviso","Ogni autore può correggere le sue proposte. I colleghi vedono le stanze pubblicate e le collegano nella planimetria comune.","La superficie di 144 m² è la somma delle due stanze confermate. Le proposte provvisorie restano fuori dal totale."],
+["form","Misure","Quattro angoli a terra","Indica larghezza e profondità oppure apri Misura con AR. Parti dall’angolo sinistro della parete frontale. Segna i quattro punti in senso orario e controlla i lati stimati.","Se il piano tarda a comparire, inserisci l’altezza effettiva della lente. Serve comunque il tracciamento. Confronta la stima con un metro."],
+["avvio","Ripresa","Un giro sul posto","Torna al centro e tieni in vista la parte alta delle porte. Dopo il primo fotogramma, ruota lentamente verso destra. Il telefono conserva 16 viste con le pose e le invia all’Edge su richiesta.","Qui la scena è virtuale. L’angolo di −5° è nella fascia consigliata per le aperture. Il video resta senza audio."],
+["picked","Correzione","Segna i due stipiti","Con una copia privata salvata prima dell’invio, scegli + Aggiungi e poi Porta o finestra da foto. Tocca i due bordi verticali anche su fotogrammi diversi.","In questo test i due tocchi sul disegno producono 66 cm. L’esempio verifica il comando. Un errore di scala o di posa cambia la stima."],
+["studio","Editor","Distingui i varchi","Le porte sono verdi e le finestre azzurre. Solo aperture nasconde temporaneamente gli arredi. Elenco aiuta a selezionare un elemento coperto da altri.","L’arco della porta è un simbolo convenzionale. Controlla la posizione e la larghezza prima di pubblicare la stanza in sola lettura."],
+["porte","Collegamento","La porta in comune","Scegli una porta libera nella prima stanza e la corrispondente nella seconda. L’app ruota la stanza, fa combaciare i centri e controlla che le stanze non si sovrappongano.","Nella prova le porte misurano entrambe 1,15 m. La tolleranza fra le larghezze è 2 cm."],
+["saved","Planimetria","Una copia per entrambi","Il secondo autore ha salvato la planimetria in versione 1. Il primo ha riletto due stanze e una connessione tramite l’API della demo locale.","L’Edge può tenere in coda una proposta mentre l’API è offline. La pubblicazione richiede la sincronizzazione."],
+["passaggio","Vista 3D","Segui il passaggio","Apri Varchi per vedere le soglie verdi e i davanzali azzurri. Con «Cambia» puoi isolare una stanza. «Dall’alto» riallinea l’inquadratura alla pianta.","La scena usa la geometria corretta nell’editor e altezze convenzionali. Le viste 2D e 3D condividono le stesse coordinate."],
+["tempi","Prestazioni","Tre percorsi di calcolo","Il laboratorio usa lo stesso gruppo di otto JPEG su Edge, Cloud con originali e Cloud con riduzione sul telefono. I tempi qui mostrati vengono da una serie sintetica su Docker locale.","La prova su Google Cloud è separata. Il protocollo sul campo prevede tre stanze misurate, due reti, cinque serie e tre destinazioni."]
+]
+const $ = s=>document.querySelector(s), select=$("select")
+pages.forEach(([,topic],i)=>select.add(new Option(String(i+1).padStart(2,"0")+" / "+pages.length+"   ·   "+topic,i)))
+let current=0
+function show(i){
+  if(i<0||i>=pages.length)return
+  current=i
+  const [file,topic,title,story,tip]=pages[i]
+  select.value=String(i)
+  $("progress").max=pages.length
+  $("progress").value=i+1
+  $("#topic").textContent=topic+"   /   Demo sintetica"
+  $("h1").textContent=title
+  $("#story").textContent=story
+  $("aside").textContent=tip
+  $("img").src="schermate/"+file+".png"
+  $("img").alt="RoomLego · "+topic+" · "+title
+  $("#prev").disabled=!i
+  $("#next").textContent=i===pages.length-1?"Torna all’inizio ↺":"Avanti →"
+}
+select.onchange=()=>show(Number(select.value))
+$("#prev").onclick=()=>show(current-1)
+$("#next").onclick=()=>show((current+1)%pages.length)
+document.addEventListener("keydown",event=>{
+  if(event.target===select||event.altKey||event.metaKey||event.ctrlKey)return
+  if(event.key==="ArrowRight")show(current+1)
+  if(event.key==="ArrowLeft")show(current-1)
+})
+show(0)
+</script>
+</html>

@@ -1,11 +1,19 @@
-# RoomLego 0.13.3 sul campo
+# RoomLego 1.0-rc1 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica v1** rende la stanza di sola lettura anche per l'autore.
+
+La [visita guidata offline](../benchmarks/results/rc1/demo.html) usa esempi sintetici. Per esercitarsi aprite il file dal checkout con la cartella delle schermate accanto. I [risultati della RC](../benchmarks/results/rc1/README.md) separano le prove di interfaccia e di riconoscimento.
+
+## Prova breve sul telefono
+
+1. Misurate i lati con un metro e contate porte, passaggi e finestre. Ripetete la stima AR due volte partendo dall’angolo anteriore sinistro. Annotate punti rifiutati, modalità di rilevamento, misura dei due lati ed errore assoluto in cm. Quando la lente ha un’altezza nota provate anche **Altezza lente**.
+2. Tornate al centro, usate le quote verificate e fate un giro senza Aula, tenendo l’inclinazione fra −10° e 0°. Conservate la copia privata prima dell’invio. Verificate i varchi prima di correggere i mobili. Se possibile ripetete la prova in aula con **Aula** e un banco campione.
+3. Contate separatamente le aperture mancanti, duplicate o attribuite a un’altra stanza. Correggete la prima mancanza con **+ Aggiungi → Porta o finestra da foto**. Confrontate la larghezza suggerita con il metro e annotate il tempo di correzione. Controllate il passaggio in **Vista 3D → Varchi**.
 
 ## 1. Preparare la prova
 
 - Scegliete tre stanze misurabili, di cui due comunicanti e una ingombra. Ciascun membro acquisisce almeno una delle stanze comunicanti con il proprio account. Tenete le prove sintetiche nell'edificio demo.
-- Preparate metro, telefono, Mac alimentato e due condizioni di rete. Seguite la [guida Wi-Fi](../android/README.md#edge-via-wi-fi-senza-cavo-debug). Con ogni rete aprite **Server** e usate **Verifica connessione**. Controllate che il telefono raggiunga direttamente il Mac e che API e Vision puntino a Cloud Run. Se cambia l'IP del Mac, verificate indirizzo e certificato prima di raccogliere i dati.
+- Preparate metro, telefono, Mac alimentato e due condizioni di rete. Seguite la [guida Wi-Fi](../android/README.md#edge-via-wi-fi-senza-cavo-debug). Con ogni rete aprite **Impostazioni → Server** e usate **Verifica connessione**. Controllate che il telefono raggiunga direttamente il Mac e che API e Vision puntino a Cloud Run. Se cambia l'IP del Mac, verificate indirizzo e certificato prima di raccogliere i dati.
 - Aprite lo stesso edificio con entrambi gli account. Consentite le notifiche. Tenete aperto l'edificio sul dispositivo che deve osservare gli aggiornamenti. Il listener Firestore genera avvisi locali mentre è attivo.
 - Per ogni stanza copiate questa scheda in un file privato. Usate un codice anonimo. Conservate separatamente misure, dati della proposta originale e modifiche manuali.
 
@@ -35,9 +43,9 @@ Conservate la proposta automatica prima delle modifiche. In **Arredi** verificat
 
 ## 3. Confrontare Edge e Cloud
 
-Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Benchmark Lab** invia fotografie anche a Vision su Cloud Run. Usate solo scatti senza persone autorizzati per entrambe le destinazioni. In assenza di consenso, provate con immagini sintetiche dichiarandolo nel report.
+Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Prove di prestazioni** invia fotografie anche a Vision su Cloud Run. Usate solo scatti senza persone autorizzati per entrambe le destinazioni. In assenza di consenso, provate con immagini sintetiche dichiarandolo nel report.
 
-- Per ciascuna delle tre bozze scegliete **Benchmark Lab**, la rete effettiva, cinque serie e **Invia e misura**. Ripetete sull'altra rete con gli stessi originali prima di inviarli all'Edge per l'editing. Una serie misura Edge, Cloud con originali e Cloud con resize Android. L'ordine cambia a rotazione.
+- Per ciascuna delle tre bozze scegliete **Prove di prestazioni**, la rete effettiva, cinque serie e **Invia e misura**. Ripetete sull'altra rete con gli stessi originali prima di inviarli all'Edge per l'editing. Una serie misura Edge, Cloud con originali e Cloud con resize Android. L'ordine cambia a rotazione.
 - Usate **Esporta tutte le misure · CSV**. L'export è cumulativo per utente, modalità e URL Cloud. Conservate ogni tentativo, inclusi gli errori. Selezionate una sessione completa per stanza e rete, senza duplicare le righe esportate in precedenza. Non sostituite singole richieste fallite con successi di altre sessioni.
 - Eseguite il [controllo del protocollo](../benchmarks/README.md#controllo-del-protocollo). Sono 3 stanze × 2 reti × 5 serie × 3 destinazioni = 90 richieste. Confrontate mediane, dispersione, fallimenti e riduzione del corpo HTTP. Il tempo di avvio dell'istanza richiede dati di Cloud Monitoring separati dalla prima inferenza. Per i byte WAN effettivi usate contatori su una rete di prova isolata, annotando intervallo e traffico di fondo.
 - Valutate separatamente l'[accuratezza con annotazioni](../benchmarks/README.md#eseguire-il-replay). Tutti i replay che inviano foto a server esterni richiedono la relativa autorizzazione. Cronometrate a parte la conferma v1 e la lettura dall'altro dispositivo.
@@ -45,10 +53,10 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 ## 4. Dal progetto di stanza al 3D
 
 1. **Invia 16 foto** o **Invia 8 foto** avvia il percorso ordinario. In caso di errore riaprite la stessa bozza e riprovate. Con **Aggiorna stato** controllate una proposta già ricevuta in attesa del Cloud.
-2. Verificate le quote in **Stanza**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
+2. Verificate le quote in **Misure**. Toccate una parete o sceglietela in **Elenco**. Aggiungete la porta mancante con **+ Porta**. Selezionate l'apertura e correggete centro e larghezza in **Misure**. Usate la stessa misura della porta sui due lati.
 3. Selezionate prima l'arredo, poi trascinatelo anche al centro oppure usate **Misure**. In aula, **+ Arredo → Aula** apre banchi e sedute. **Duplica** continua una fila e **↻ 90°** orienta la copia. Controllate gli elementi ambra, le sovrapposizioni e **Doppioni**. **Annulla** recupera una modifica nella sessione. **Salva** conserva anche una correzione incompleta. Salvate prima di mettere l'app in background.
 4. Provate **Vista 3D**. Trascinate per ruotare e inclinare, pizzicate per lo zoom. Pareti e aperture derivano dalla pianta. Le altezze sono convenzionali e gli arredi sono rappresentazioni schematiche.
-5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Assembla in 2D** selezionate la prima stanza e le due porte comuni. Controllate area, collegamenti e orientamento. Salvate il layout. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
+5. Ciascun autore verifica la propria pianta sincronizzata e sceglie **Pubblica** e poi **Pubblica v1**. In **Planimetria 2D** selezionate la prima stanza e le due porte comuni. Controllate area, collegamenti e orientamento. Salvate il layout. Con l'altro account aggiornate l'edificio e riaprite la stessa versione in 2D e 3D.
 
 ## 5. Provare le interruzioni su una rete dedicata
 
@@ -60,4 +68,4 @@ Il flusso ordinario invia fotografie al Mac e la proposta JSON al Cloud. **Bench
 
 Mostrate prima acquisizione e offloading, poi una correzione, la pubblicazione, l'aggancio e la lettura dall'altro account. Spiegate i limiti delle misure con il report. Per la riserva usate la [demo Docker](../README.md#local-demo) con stanze sintetiche da 4 × 3 m e area finale 24 m², oppure una registrazione dichiarata come tale. Prima dell'appello verificate accesso del docente, [form di autovalutazione e badge](classroom/self-assessment-checklist.md).
 
-Per mostrare il catalogo in una demo locale già attiva eseguite `python3 scripts/demo-classroom.py` dalla radice. In **Appartamento Demo**, come Luca, scegliete **Aggiorna e sincronizza** e aprite **Aula · esempio sintetico**. È una pianta di prova costruita a mano, con 24 banchi e 24 sedie. Lo script usa solo l'API di demo su loopback e un ID fisso per evitare copie ripetute. Lasciatela in v0 per usare l'editor.
+Per mostrare il catalogo in una demo locale già attiva eseguite `python3 scripts/demo-classroom.py` dalla radice. In **Appartamento Demo**, come Luca, scegliete **Aggiorna** e aprite **Aula · esempio sintetico**. È una pianta di prova costruita a mano, con 24 banchi e 24 sedie. Lo script usa solo l'API di demo su loopback e un ID fisso per evitare copie ripetute. Lasciatela in v0 per usare l'editor.

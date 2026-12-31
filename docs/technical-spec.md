@@ -2,7 +2,7 @@
 
 Documento di riferimento per l'architettura, i contratti fra moduli, le scelte tecniche e il protocollo sperimentale di **RoomLego**.
 
-Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android 0.13.1 include un editor su pianta, il visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo usa aggiornamenti manuali via API e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
+Il [piano di ricostruzione](reconstruction-plan.md) distingue il percorso standard, la calibrazione facoltativa e le prove offline. Il §3 descrive il contratto attuale. Android [1.0-rc1](../android/README.md) include misura AR facoltativa, correzione dei varchi da foto, editor su pianta, visualizzatore 3D e, con Firebase, listener e notifiche locali. Il profilo demo legge l’API all’apertura di un edificio vuoto, usa aggiornamenti manuali per le stanze in cache e due database SQLite locali. Il profilo `benchmark` di Compose simula Vision Cloud sulla stessa macchina. Le [prove GCP](../benchmarks/results/android-cloud/README.md) usano invece i servizi distribuiti a Milano.
 
 ---
 

@@ -2,11 +2,15 @@
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
-RoomLego is a Type A project. Android selects 16 frames from a guided sweep or captures eight manual JPEGs, each with a measured pose, then sends a multipart request to a PC running Vision. The user supplies the room dimensions. Vision proposes openings and furniture, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
+RoomLego is a Type A project. Android selects 16 frames from a guided sweep or captures eight manual JPEGs, each with a measured pose, then sends a multipart request to a PC running Vision. The user enters room dimensions or confirms an optional AR estimate. Vision proposes openings and furniture, saves the JSON in a SQLite outbox and sends it to the building API. Each author edits and confirms a room. Both members can join confirmed rooms by aligning doors and save a versioned layout.
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 0.13.3 · 31 December 2026
+## RoomLego 0.14 · 31 December 2026
+
+**Nuova stanza → Misura con AR** offers an experimental [four-corner measurement](android/README.md#misurazione-opzionale) on compatible phones. Measure the floor corners clockwise, starting on the left of the front wall. Check the two dimensions before accepting. Tracking and metric accuracy still need a field test. Return to the center for the separate guided sweep.
+
+The Mac now reuses feature matches between nearby frames even when the entire turn cannot be aligned. Wide furniture can span several frames. With sufficient depth evidence, a corner sofa becomes two touching editable sections. The [experiment log](benchmarks/results/vision-14/README.md) includes the private replay statistics, 400 geometry trials, [model and product comparison](benchmarks/results/vision-14/research.md) and [Cloud Run checks](benchmarks/results/vision-14/cloud.md).
 
 New scans start with a silent CameraX stream. Keep still until **1/16**, then turn right in place over about 35 seconds. The phone samples a frame every 22.5° and rejects fast motion. The phone matches each image to a sensor pose. On a plain wall, hold still for about one second while the second progress bar fills. The [capture tests](benchmarks/results/vision-13/walls-133.md) cover this case. If frame timestamps cannot be matched, **Con pause** asks you to stop briefly at each target. The manual path is still available. A private sensor log requires a separate choice before starting. The app defaults to light mode and remembers the appearance setting.
 

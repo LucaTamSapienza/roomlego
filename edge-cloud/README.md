@@ -49,7 +49,7 @@ curl -fsS http://127.0.0.1:8001/health
 
 Compose passa lo stesso valore al Dockerfile e ai container. Per cambiare backend ricostruisci l’immagine con `--build`. Il profilo `benchmark` avvia una seconda istanza della stessa immagine con `DEPLOY_MODE=cloud`, priva di volumi e raggiungibile solo su `http://127.0.0.1:8001`, anche se `ROOMLEGO_BIND` espone l’Edge in LAN. Imposta `ROOMLEGO_BENCHMARK=1` per abilitare anche il replay sull’Edge. Il profilo funziona anche con `VISION_BACKEND=opencv`.
 
-Le richieste multipart con header `X-RoomLego-Benchmark: 1` saltano la sincronizzazione e l’outbox. In modalità cloud l’header è obbligatorio. Sull’Edge con il valore predefinito `ROOMLEGO_BENCHMARK=0` queste richieste ricevono 403. Il [report locale](../benchmarks/results/local/README.md) documenta 30 richieste su loopback con due container sullo stesso Mac. Le prestazioni su WAN e Cloud Run restano da misurare. Per le prove consulta [Replay](../benchmarks/README.md) e per Cloud Run [Terraform](../infra/terraform/README.md).
+Le richieste multipart con header `X-RoomLego-Benchmark: 1` saltano la sincronizzazione e l’outbox. In modalità cloud l’header è obbligatorio. Sull’Edge con il valore predefinito `ROOMLEGO_BENCHMARK=0` queste richieste ricevono 403. Il [report locale](../benchmarks/results/local/README.md) documenta 30 richieste su loopback con due container sullo stesso Mac. Il [test Cloud Run](../benchmarks/results/vision-14/cloud.md) usa JPEG sintetici e HTTPS dal Mac. Resta la prova su due reti dal telefono. Per le prove consulta [Replay](../benchmarks/README.md) e per Cloud Run [Terraform](../infra/terraform/README.md).
 
 ## Persistenza e prova offline
 

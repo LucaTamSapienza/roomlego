@@ -73,7 +73,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
     }
     RoomLegoTheme { darkMode, setDarkMode ->
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp)) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
                 if (ui.page != Page.EDIT) {
                     ScreenHeader(ui, blocked, back) { model.go(Page.SETTINGS) }
                 }
@@ -118,7 +118,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
 @Composable
 private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, settings: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -135,6 +135,7 @@ private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, settings: (
             val label = when (ui.page) {
                 Page.SETTINGS -> "Impostazioni"
                 Page.BUILDING -> "Edifici"
+                Page.LAB -> "Prestazioni"
                 Page.CAPTURE -> "Scansione"
                 else -> ui.detail?.name.orEmpty()
             }
@@ -167,16 +168,21 @@ fun Title(value: String) {
 private fun Home(ui: Ui, model: RoomModel) {
     val colors = MaterialTheme.colorScheme
     if (ui.uid.isEmpty()) {
-        Title(if (model.firebaseReady) "Il tuo account" else "Accedi")
+        BlueprintHeader("ROOMLEGO", "Dal video alla pianta", "Rileva una stanza, controlla le misure e uniscila alle altre in 2D e 3D.", large = true)
         if (model.firebaseReady) {
             FirebaseLogin(ui.busy, model)
         } else if (demoUsers.isEmpty()) {
             Text("Configura Firebase per accedere.")
         }
         if (demoUsers.isNotEmpty()) {
-            if (model.firebaseReady) HorizontalDivider()
-            Text("Demo locale", style = MaterialTheme.typography.titleMedium)
-            for (uid in demoUsers) {
+            var showDemo by rememberSaveable { mutableStateOf(!model.firebaseReady) }
+            if (model.firebaseReady) {
+                HorizontalDivider()
+                TextButton({ showDemo = !showDemo }, Modifier.fillMaxWidth()) {
+                    Text(if (showDemo) "Nascondi demo" else "Apri demo locale")
+                }
+            } else SectionHeading("Demo locale")
+            if (showDemo) for (uid in demoUsers) {
                 OutlinedButton({ model.loginDemo(uid) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
                     Text(uid.replaceFirstChar { it.uppercase() })
                 }
@@ -184,10 +190,11 @@ private fun Home(ui: Ui, model: RoomModel) {
         }
         return
     }
-    Text("${if (ui.demo) "Demo locale" else "Account"} · ${ui.uid}",
-        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Edifici", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+    val count = ui.buildings.size
+    BlueprintHeader(if (ui.demo) "DEMO LOCALE" else "AREA PERSONALE", "Edifici",
+        if (count == 0) "Qui trovi gli spazi condivisi con te."
+        else if (count == 1) "1 edificio condiviso" else "$count edifici condivisi", large = true)
+    SectionHeading("I tuoi spazi") {
         TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
     }
     if (ui.buildings.isEmpty()) {
@@ -201,6 +208,7 @@ private fun Home(ui: Ui, model: RoomModel) {
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
     }
+    HorizontalDivider()
     TextButton(model::logout, enabled = !ui.busy) { Text("Cambia account") }
 }
 
@@ -209,7 +217,7 @@ private fun EntryCard(
     name: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    geometry: Geometry? = null,
+    room: Floorplan? = null,
     details: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -221,7 +229,7 @@ private fun EntryCard(
             Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            EntryIllustration(geometry)
+            if (room != null) RoomThumbnail(room) else BuildingIcon()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
                 details()
@@ -232,32 +240,17 @@ private fun EntryCard(
 }
 
 @Composable
-private fun EntryIllustration(geometry: Geometry?) {
+private fun BuildingIcon() {
     val colors = MaterialTheme.colorScheme
-    val ink = if (geometry == null) colors.onPrimaryContainer else colors.onSecondaryContainer
-    val background = if (geometry == null) colors.primaryContainer else colors.secondaryContainer
-    Canvas(Modifier.size(48.dp).background(background, RoundedCornerShape(12.dp)).padding(10.dp)) {
-        val stroke = Stroke(2.dp.toPx())
-        if (geometry == null) {
-            val unit = size.width / 7f
-            drawRect(ink, Offset(unit, 0f), Size(5 * unit, size.height), style = stroke)
-            for (row in 1..2) {
-                for (column in 2..4 step 2) {
-                    drawRect(ink, Offset(column * unit, row * 2 * unit - unit), Size(unit, unit))
-                }
-            }
-            drawRect(ink, Offset(3 * unit, 5 * unit), Size(unit, 2 * unit))
-        } else {
-            val ratio = (geometry.widthM / geometry.depthM).coerceIn(0.5, 2.0).toFloat()
-            val width = size.width * minOf(1f, ratio)
-            val height = size.height * minOf(1f, 1f / ratio)
-            val corner = center - Offset(width / 2, height / 2)
-            drawRect(ink, corner, Size(width, height), style = stroke)
-            drawLine(background, corner + Offset(width * 0.2f, height),
-                corner + Offset(width * 0.55f, height), 3.dp.toPx())
-            drawLine(ink, corner + Offset(width * 0.2f, height),
-                corner + Offset(width * 0.2f, height * 0.65f), stroke.width)
+    Canvas(Modifier.size(52.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp)).padding(12.dp)) {
+        val unit = size.width / 7f
+        val ink = colors.onPrimaryContainer
+        val stroke = Stroke(1.7.dp.toPx())
+        drawRect(ink, Offset(unit, 0f), Size(5 * unit, size.height), style = stroke)
+        for (row in 1..2) for (column in 2..4 step 2) {
+            drawRect(ink, Offset(column * unit, row * 2 * unit - unit), Size(unit, unit))
         }
+        drawRect(ink, Offset(3 * unit, 5 * unit), Size(unit, 2 * unit))
     }
 }
 
@@ -322,7 +315,7 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
                 }
             }
         )
-        Button(::login, Modifier.fillMaxWidth(), enabled = canLogin) {
+        Button(::login, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = canLogin, shape = MaterialTheme.shapes.medium) {
             Text("Accedi")
         }
     }
@@ -342,7 +335,9 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
     var edge by remember { mutableStateOf(ui.servers.edge) }
     var cloud by remember { mutableStateOf(ui.servers.cloud) }
     var vision by remember { mutableStateOf(ui.servers.vision) }
-    Title("Aspetto")
+    BlueprintHeader("PREFERENZE", "Aspetto e servizi",
+        if (ui.demo) "Stai usando la demo locale." else "Le immagini della scansione vanno al computer Edge.")
+    SectionHeading("Aspetto")
     Surface(
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -358,43 +353,62 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
         }
     }
     Spacer(Modifier.height(8.dp))
-    Title("Server")
+    SectionHeading("Server")
+    OutlinedButton(model::checkServers, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+        enabled = !ui.busy && edge == ui.servers.edge && cloud == ui.servers.cloud && vision == ui.servers.vision) {
+        Text("Verifica connessione")
+    }
     Text(if (ui.demo) "Demo locale · HTTP o HTTPS" else "Usa indirizzi HTTPS completi.")
     OutlinedTextField(edge, { edge = it }, label = { Text("Edge") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(cloud, { cloud = it }, label = { Text("Cloud") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(vision, { vision = it }, label = { Text("Cloud Vision · prove") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     Button({ model.configure(edge, cloud, vision) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Salva indirizzi") }
-    OutlinedButton(model::checkServers, Modifier.fillMaxWidth(),
-        enabled = !ui.busy && edge == ui.servers.edge && cloud == ui.servers.cloud && vision == ui.servers.vision) { Text("Verifica connessione") }
+    if (ui.uid.isNotBlank()) {
+        HorizontalDivider()
+        SectionHeading("Account", ui.uid)
+        TextButton(model::logout, enabled = !ui.busy) { Text("Cambia account") }
+    }
 }
 
 @Composable
 private fun BuildingScreen(ui: Ui, model: RoomModel) {
     val detail = ui.detail!!
     val colors = MaterialTheme.colorScheme
-    val confirmed = detail.rooms.count { it.confirmed }
-    Text(detail.name, style = MaterialTheme.typography.headlineMedium)
-    Text(if (confirmed == 1) "1 stanza confermata" else "$confirmed stanze confermate",
-        color = colors.onSurfaceVariant)
-    ui.remoteUpdate?.let { Feedback(it) }
-    val newRoom = { model.go(Page.NEW) }
-    val roomButton = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-    if (ui.drafts.isEmpty()) {
-        Button(newRoom, roomButton, enabled = !ui.busy) { Text("Nuova stanza") }
-    } else {
-        Title("Bozze sul telefono")
-        for (draft in ui.drafts) {
-            key(draft.requestId) { DraftCard(draft, ui, model) }
-        }
-        OutlinedButton(newRoom, roomButton, enabled = !ui.busy) { Text("Nuova stanza") }
+    val confirmed = detail.rooms.filter { it.confirmed }
+    val area = confirmed.sumOf { it.geometry.areaM2 }
+    val summary = when (confirmed.size) {
+        0 -> "Nessuna stanza confermata"
+        1 -> "1 stanza confermata · ${number(area)} m²"
+        else -> "${confirmed.size} stanze confermate · ${number(area)} m²"
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Stanze", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+    BlueprintHeader("EDIFICIO", detail.name, summary, large = ui.drafts.isEmpty())
+    ui.remoteUpdate?.let { Feedback(it) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val action = Modifier.weight(1f).heightIn(min = 54.dp)
+        Button({ model.go(Page.NEW) }, action, enabled = !ui.busy, shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(8.dp)) { Text("Nuova stanza") }
+        OutlinedButton({ model.go(Page.LAYOUT) }, action, enabled = !ui.busy, shape = MaterialTheme.shapes.medium,
+            contentPadding = PaddingValues(8.dp)) {
+            Text(if (ui.layoutDraft != null) "Riprendi bozza 2D" else "Planimetria 2D")
+        }
+    }
+    if (ui.drafts.isNotEmpty()) {
+        SectionHeading("Bozze sul telefono")
+        for (draft in ui.drafts) key(draft.requestId) { DraftCard(draft, ui, model) }
+    }
+    SectionHeading("Stanze") {
         TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
     }
-    for (room in detail.rooms) {
-        EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) }, geometry = room.geometry) {
+    var query by rememberSaveable(detail.buildingId) { mutableStateOf("") }
+    val canSearch = detail.rooms.size > 4
+    if (canSearch) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+        singleLine = true, label = { Text("Cerca una stanza") },
+        trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Cancella") } })
+    val rooms = detail.rooms.filter { !canSearch || it.roomName.contains(query.trim(), ignoreCase = true) }
+    if (rooms.isEmpty() && detail.rooms.isNotEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
+    for (room in rooms) {
+        EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) }, room = room) {
             val status = when {
                 room.confirmed -> "Confermata"
                 room.syncStatus == "PENDING_SYNC" -> "In attesa di sincronizzazione"
@@ -407,7 +421,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
             }
             Text(status, style = MaterialTheme.typography.labelLarge, color = statusColor)
             val owner = if (room.authorUid == ui.uid) "La tua stanza" else "Altro membro"
-            Text("$owner · ${number(room.geometry.areaM2)} m²",
+            Text("${number(room.geometry.areaM2)} m² · $owner",
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
     }
@@ -415,9 +429,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel) {
         Text("Qui troverai le stanze dell’edificio e le proposte condivise.", color = colors.onSurfaceVariant)
     }
     HorizontalDivider()
-    OutlinedButton({ model.go(Page.LAYOUT) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
-        Text(if (ui.layoutDraft != null) "Riprendi la bozza 2D" else "Planimetria 2D")
-    }
+    SectionHeading("Strumenti")
     if (ui.captures.isNotEmpty()) CaptureList(ui, model)
     if (!ui.demo && model.firebaseReady && !ui.busy) NotificationSettings(ui, model)
     TextButton({ model.go(Page.LAB) }, enabled = !ui.busy) { Text("Prove di prestazioni") }
@@ -439,6 +451,10 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(draft.name + suffix, style = MaterialTheme.typography.titleLarge)
+            LinearProgressIndicator(
+                progress = { if (complete) 1f else (draft.count.toFloat() / FRAME_COUNT).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth()
+            )
             val status = when {
                 received -> "Proposta già ricevuta"
                 complete -> "Pronta per l’invio"
@@ -565,122 +581,143 @@ internal fun CaptureScreen(
     startVideo: (Boolean) -> Unit, stopVideo: () -> Unit
 ) {
     val closing = burst.count in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT)
-    if (closing) {
-        Title("${burst.count} foto salvate")
-        Text("Ruota ancora a destra e ritrova la prima inquadratura. Quando le immagini coincidono, misura lo scarto.")
-        TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Salta il controllo") }
-        if (reference == null) return
-    }
     val number = "Foto ${burst.count + 1}/$FRAME_COUNT"
+    val calibration = burst.metadata.calibration
+    val classroom = calibration?.classroom == true
+    val colors = MaterialTheme.colorScheme
+    val board = Modifier.fillMaxWidth().height(captureHeight())
+        .clip(RoundedCornerShape(16.dp)).background(Color.Black)
+    var archive by remember(burst) { mutableStateOf(false) }
+    var lensHeight by rememberSaveable(burst.id) { mutableDoubleStateOf(1.45) }
+    var editHeight by remember(burst) { mutableStateOf(false) }
+    val height = calibration?.cameraHeightM ?: lensHeight
+
+    Text(burst.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (closing) {
+        Text("${burst.count} foto salvate", style = MaterialTheme.typography.titleMedium)
+        if (reference == null || !sensorReady || !ready) {
+            if (reference != null && error != null) {
+                Text(error, color = colors.error)
+                Button(retry, enabled = !busy) { Text("Riprova") }
+            }
+            TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Salta il controllo") }
+            return
+        }
+    }
     if (review != null) {
-        Title("$number · Nitidezza bassa")
-        Text("La foto potrebbe essere mossa o mostrare una parete uniforme. Controlla i dettagli.")
-        Image(review.image.asImageBitmap(), "Scatto da controllare",
-            Modifier.fillMaxWidth().height(220.dp).background(Color.Black), contentScale = ContentScale.Fit)
+        Text("$number · Nitidezza bassa", style = MaterialTheme.typography.titleMedium)
+        Image(review.image.asImageBitmap(), "Scatto da controllare", board, contentScale = ContentScale.Fit)
+        Text("Controlla i dettagli. Se la foto è mossa, ripeti lo scatto.")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(repeat, enabled = !busy) { Text("Ripeti") }
             Button({ accept(review) }, Modifier.weight(1f), enabled = !busy) { Text("Usa comunque") }
         }
         return
     }
-    if (!closing) Title(burst.name)
     if (!sensorReady) {
         Text("Sensore di rotazione indisponibile.")
         return
     }
-    if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-    if (burst.count == 0 && guide == null) {
+    if (error != null) Text(error, color = colors.error)
+    if (!ready) {
+        if (error == null) Text("Apertura della fotocamera…")
+        else Button(retry, enabled = !busy) { Text("Riprova") }
+        return
+    }
+    val action = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    if (reference != null) {
+        if (!closing) Text("$number · Obiettivo ${targetAngle(burst.count)}°", fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Prima foto")
+                Image(reference.asImageBitmap(), "Prima inquadratura", board, contentScale = ContentScale.Fit)
+            }
+            Column(Modifier.weight(1f)) {
+                Text("In diretta")
+                AndroidView(factory = { preview }, modifier = board)
+            }
+        }
+        Text(if (closing) "Completa il giro a destra e sovrapponi la prima inquadratura."
+            else "Torna al punto di partenza e inquadra la stessa parete della prima foto.")
+        Button(if (closing) measureClosure else align, enabled = pose != null && !busy, modifier = action) {
+            Text(if (closing) "Misura lo scarto" else "Allinea e continua")
+        }
+        if (closing) TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Salta il controllo")
+        }
+        return
+    }
+    if (videoMode) {
+        val frame = guide?.target ?: 0
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Video guidato", style = MaterialTheme.typography.titleMedium)
+            Text("$frame di $VIDEO_FRAME_COUNT", color = colors.primary, fontWeight = FontWeight.Bold)
+        }
+        CaptureProgress(frame, VIDEO_FRAME_COUNT)
+    } else Guide(burst, pose)
+
+    AndroidView(factory = { preview }, modifier = board)
+    if (guide != null) {
+        VideoGuide(guide, pose)
+        OutlinedButton(stopVideo, modifier = action) { Text("Annulla ripresa") }
+        return
+    }
+    val openings = videoMode && !classroom
+    val instruction = when {
+        pose == null -> "Tieni il telefono in verticale."
+        openings && abs(pose.roll) > 5 -> "Raddrizza il telefono."
+        openings -> openingHint(pose.pitch)
+        else -> framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM), height)
+    }
+    CaptureTilt(pose, openings, instruction)
+    if (videoMode) {
+        Button({ startVideo(archive) }, enabled = pose != null && !busy, modifier = action) {
+            Text(if (busy) "Salvataggio…" else "Avvia video senza audio")
+        }
+    } else {
+        Button(shoot, enabled = pose != null && !busy, modifier = action) {
+            Text(if (busy) "Controllo nitidezza…" else "Scatta foto ${burst.count + 1}/$FRAME_COUNT")
+        }
+    }
+    if (burst.count == 0) {
+        val wall = if (classroom) "la lavagna" else "la parete frontale"
+        if (videoMode) {
+            Text("Inquadra $wall. Resta fermo fino alla prima foto, poi ruota lentamente a destra sul posto. Mantieni altezza e inclinazione.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
         OutlinedButton(switchMode, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato")
         }
     }
-    if (!ready) {
-        if (error == null) Text("Apertura della fotocamera…")
-        else Button(retry) { Text("Riprova") }
-        return
-    }
-    if (reference != null) {
-        if (!closing) {
-            Text("$number · Obiettivo ${targetAngle(burst.count)}°", fontWeight = FontWeight.Bold)
-            Text("Torna nello stesso punto e riallinea la fotocamera alla prima inquadratura.")
+    if (calibration == null) {
+        TextButton({ editHeight = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Altezza per la guida · ${lensMetres(height)}")
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Prima foto")
-                Image(reference.asImageBitmap(), "Prima inquadratura",
-                    Modifier.fillMaxWidth().height(200.dp).background(Color.Black), contentScale = ContentScale.Fit)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("In diretta")
-                AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(200.dp)
-                    .background(Color.Black))
-            }
+        if (editHeight) LensHeightDialog(height, false, { editHeight = false }) {
+            lensHeight = it ?: 1.45
+            editHeight = false
         }
-        Button(if (closing) measureClosure else align, enabled = pose != null && !busy,
-            modifier = Modifier.fillMaxWidth()) {
-            Text(if (closing) "Misura lo scarto" else "Allinea e continua")
+    } else {
+        Text("Altezza dell’obiettivo · ${lensMetres(height)}", style = MaterialTheme.typography.bodyMedium)
+    }
+    if (openings && pose != null) {
+        field?.floorDistance(pose, height)?.let {
+            Text("Pavimento visibile da circa ${lensMetres(it)} di distanza.", style = MaterialTheme.typography.bodyMedium)
         }
-        return
     }
-    if (guide != null) VideoGuide(guide)
-    else if (videoMode) Text("Video guidato · 16 foto, una ogni 22,5°", fontWeight = FontWeight.Bold)
-    else Guide(burst, pose)
-    if (pose != null && guide == null) {
-        val metadata = burst.metadata
-        val hint = framingHint(pose, field.takeUnless { videoMode && metadata.calibration == null },
-            floorTarget(metadata.declaredDimensionsM),
-            metadata.calibration?.cameraHeightM ?: 1.45)
-        val tilt = if (pose.pitch < -20) " Inclinazione ${abs(pose.pitch).roundToInt()}°. Punta a 10–18° verso il basso." else " Includi la base dei mobili."
-        if (videoMode && metadata.calibration?.classroom != true) {
-            val warning = openingGuidance(pose.pitch)
-            Text(warning ?: "Inquadra stipiti e finestre. Tieni il telefono quasi verticale.",
-                color = if (warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-        } else Text("$hint$tilt", style = MaterialTheme.typography.bodyMedium)
-    }
-    AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(if (videoMode) 220.dp else 300.dp)
-        .clip(RoundedCornerShape(18.dp)).background(Color.Black))
     if (videoMode) {
-        var archive by remember(burst) { mutableStateOf(false) }
-        if (guide == null) {
-            Text("Inquadra la prima parete. Resta fermo fino a 1/16, poi ruota lentamente a destra sul posto. Mantieni altezza e inclinazione.")
-            Row(Modifier.fillMaxWidth().toggleable(archive, enabled = !busy, role = Role.Checkbox) {
-                archive = it
-            }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(archive, null, enabled = !busy, modifier = Modifier.padding(horizontal = 10.dp))
-                Text("Conserva foto e dati dei sensori sul telefono per la verifica, anche dopo l’invio.")
-            }
-            var checkAngle by remember { mutableStateOf(false) }
-            val angleHint = pose?.let { openingGuidance(it.pitch) }
-            if (checkAngle) AlertDialog(
-                onDismissRequest = { checkAngle = false },
-                title = { Text("Controlla l’inquadratura") },
-                text = { Text(angleHint ?: "Ora l’inclinazione va bene. Inizia dalla parete frontale.") },
-                confirmButton = { TextButton({
-                    checkAngle = false
-                    startVideo(archive)
-                }, enabled = pose != null && !busy) {
-                    Text(if (angleHint == null) "Avvia video" else "Avvia comunque")
-                } },
-                dismissButton = { TextButton({ checkAngle = false }) { Text("Regola") } }
-            )
-            Button({
-                if (angleHint != null && burst.metadata.calibration?.classroom != true) checkAngle = true
-                else startVideo(archive)
-            }, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(if (busy) "Salvataggio…" else "Avvia video senza audio")
-            }
-        } else {
-            OutlinedButton(stopVideo, modifier = Modifier.fillMaxWidth()) { Text("Annulla ripresa") }
+        Row(Modifier.fillMaxWidth().toggleable(archive, enabled = !busy, role = Role.Checkbox) {
+            archive = it
+        }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(archive, null, enabled = !busy, modifier = Modifier.padding(end = 10.dp))
+            Text("Conserva foto e dati dei sensori sul telefono per la verifica, anche dopo l’invio.",
+                style = MaterialTheme.typography.bodyMedium)
         }
-        return
-    }
-    Button(shoot, enabled = pose != null && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-        Text(if (busy) "$number · Controllo nitidezza…" else "Scatta foto ${burst.count + 1}/$FRAME_COUNT")
     }
 }
 
 @Composable
-private fun VideoGuide(guide: SweepGuide) {
+private fun VideoGuide(guide: SweepGuide, pose: Pose?) {
     val degrees = abs(guide.delta).roundToInt()
     val instruction = when (guide.cue()) {
         SweepCue.LEVEL -> "Raddrizza il telefono e mantienilo in verticale."
@@ -697,11 +734,8 @@ private fun VideoGuide(guide: SweepGuide) {
         SweepCue.CONTINUE -> "Continua lentamente a destra."
     }
     val angle = videoAngle(guide.target).toString().removeSuffix(".0").replace('.', ',')
-    val mode = if (guide.holding) "Con pause" else "Video"
-    Text("$mode · ${guide.target}/$VIDEO_FRAME_COUNT · Obiettivo $angle°",
-        fontWeight = FontWeight.Bold)
-    LinearProgressIndicator(progress = { guide.target.toFloat() / VIDEO_FRAME_COUNT }, modifier = Modifier.fillMaxWidth())
-    Text(instruction, color = MaterialTheme.colorScheme.primary)
+    val step = if (guide.holding) "Pausa" else "Obiettivo"
+    CaptureTilt(pose, false, "$step $angle° · $instruction")
     guide.pauseProgress?.let { fraction ->
         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.tertiary)
@@ -717,8 +751,9 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     val focus = LocalFocusManager.current
     val w = meters(width)
     val d = meters(depth)
-    Text("Nuova stanza", style = MaterialTheme.typography.headlineMedium)
-    Text("Inserisci le dimensioni in metri oppure misurale con il telefono.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    BlueprintHeader("01  /  MISURE", "Nuova stanza",
+        if (w != null && d != null) "${number(w)} × ${number(d)} m · ${number(w * d)} m²"
+        else "Inserisci i lati in metri o segna quattro angoli con il telefono.")
     OutlinedTextField(
         value = name, onValueChange = { name = it }, label = { Text("Nome della stanza") },
         singleLine = true, modifier = Modifier.fillMaxWidth(),
@@ -742,14 +777,9 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         calibrate = false
     }
     HorizontalDivider()
-    Text("Prima di scattare", style = MaterialTheme.typography.titleMedium)
-    if (!calibrate) {
-        Text("Posizionati al centro della stanza. Tieni il telefono vicino al corpo, in verticale, con l’obiettivo a circa 1,45 m da terra.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    Text("Punta dritto verso la parete frontale (la lavagna in aula). " +
-        "Ruota lentamente a destra sul posto. Il video guidato sceglie 16 fotogrammi. Puoi anche scattare 8 foto a mano.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SectionHeading("Prepara la scansione",
+        if (calibrate) "Scegli una posizione o configura l’aula."
+        else "Dal centro, punta verso la prima parete. Tieni il telefono verticale e includi la parte alta delle porte.")
     TextButton({ calibrate = !calibrate }) {
         Text(if (calibrate) "Usa impostazioni standard" else "Regola posizione e altezza")
     }
@@ -762,7 +792,7 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         },
         enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") &&
             room != null && (!calibrate || calibration != null),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MaterialTheme.shapes.medium
     ) { Text("Apri fotocamera") }
     if (canUseTestImages) {
         HorizontalDivider()
@@ -804,33 +834,10 @@ private fun Guide(burst: Burst, pose: Pose?) {
         delta > 0 -> "Ruota a destra di ${delta.roundToInt()}°"
         else -> "Ruota a sinistra di ${(-delta).roundToInt()}°"
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        Canvas(Modifier.size(92.dp)) {
-            val radius = size.minDimension / 2 - 7.dp.toPx()
-            fun point(degrees: Double): Offset {
-                val theta = Math.toRadians(degrees)
-                return center + Offset(sin(theta).toFloat(), -cos(theta).toFloat()) * radius
-            }
-            repeat(FRAME_COUNT) { index ->
-                val color = when {
-                    index < burst.count -> colors.primary
-                    index == burst.count -> colors.onSurface
-                    else -> colors.outline
-                }
-                drawCircle(color, 5.dp.toPx(), point(targetAngle(index).toDouble()))
-            }
-            if (pose != null) {
-                drawLine(colors.primary, center, point(angle), 3.dp.toPx())
-                drawCircle(colors.primary, 4.dp.toPx(), center)
-            }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Obiettivo $target°", style = MaterialTheme.typography.titleLarge)
-            Text(instruction, color = colors.primary)
-            if (pose != null) {
-                Text("Direzione ${angle.roundToInt() % 360}° · Inclinazione ${pose.pitch.roundToInt()}° · Rollio ${pose.roll.roundToInt()}°",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Foto ${burst.count + 1} di $FRAME_COUNT", style = MaterialTheme.typography.titleMedium)
+        Text("Obiettivo $target°", fontWeight = FontWeight.Bold, color = colors.primary)
     }
+    CaptureProgress(burst.count, FRAME_COUNT)
+    Text(instruction, style = MaterialTheme.typography.bodyMedium)
 }

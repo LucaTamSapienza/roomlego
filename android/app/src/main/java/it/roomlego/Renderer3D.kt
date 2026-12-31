@@ -4,72 +4,82 @@ import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
-private const val STRIDE = 6 * Float.SIZE_BYTES
+private const val STRIDE = 3 * Float.SIZE_BYTES + 4
 
-private class Mesh3D(val outward: Point?, val vertices: FloatBuffer)
+private class Mesh3D(
+    val layer: Layer3D, val outward: Point?, val vertices: ByteBuffer,
+    val spans: Map<Int, IntRange>
+)
 
-private fun Scene3D.meshes(): List<Mesh3D> = volumes.groupBy { it.outward }.map { (outward, blocks) ->
-    val vertices = ByteBuffer.allocateDirect(blocks.size * 36 * STRIDE)
-        .order(ByteOrder.nativeOrder()).asFloatBuffer()
-    for (block in blocks) {
-        val x0 = (block.base.left - center.x).toFloat()
-        val x1 = (block.base.right - center.x).toFloat()
-        val y0 = (block.base.top - center.y).toFloat()
-        val y1 = (block.base.bottom - center.y).toFloat()
-        val z0 = (block.bottom - middle).toFloat()
-        val z1 = (block.top - middle).toFloat()
-        val red = (block.color shr 16 and 255) / 255f
-        val green = (block.color shr 8 and 255) / 255f
-        val blue = (block.color and 255) / 255f
-
-        fun vertex(x: Float, y: Float, z: Float, light: Float) {
-            vertices.put(x).put(y).put(z).put(red * light).put(green * light).put(blue * light)
-        }
-
-        // Luce diffusa dall'alto a sinistra e ombra di contatto alla base dei volumi.
-        fun side(ax: Float, ay: Float, bx: Float, by: Float, light: Float) {
-            val lower = light * if (block.bottom == 0.0) 0.82f else 0.96f
-            vertex(ax, ay, z0, lower)
-            vertex(bx, by, z0, lower)
-            vertex(bx, by, z1, light)
-            vertex(ax, ay, z0, lower)
-            vertex(bx, by, z1, light)
-            vertex(ax, ay, z1, light)
-        }
-
-        fun horizontal(z: Float, light: Float) {
-            vertex(x0, y0, z, light)
-            vertex(x1, y0, z, light)
-            vertex(x1, y1, z, light)
-            vertex(x0, y0, z, light)
-            vertex(x1, y1, z, light)
-            vertex(x0, y1, z, light)
-        }
-
-        side(x0, y0, x1, y0, 0.87f)
-        side(x1, y0, x1, y1, 0.73f)
-        side(x1, y1, x0, y1, 0.8f)
-        side(x0, y1, x0, y0, 0.92f)
-        horizontal(z0, 0.62f)
-        horizontal(z1, 1f)
+// Un solo buffer per tipo di superficie e orientamento, con intervalli per isolare una stanza.
+private fun Scene3D.meshes(): List<Mesh3D> = groups.groupBy { it.layer to it.outward }.map { (key, frames) ->
+    val vertices = ByteBuffer.allocateDirect(frames.sumOf { it.blocks.size } * 30 * STRIDE)
+        .order(ByteOrder.nativeOrder())
+    val spans = mutableMapOf<Int, IntRange>()
+    for (frame in frames) {
+        val first = vertices.position() / STRIDE
+        for (block in frame.blocks) writeBlock(vertices, block)
+        spans[frame.room] = first until vertices.position() / STRIDE
     }
     vertices.flip()
-    Mesh3D(outward, vertices)
+    Mesh3D(key.first, key.second, vertices, spans)
 }
 
-internal class Renderer3D(private val scene: Scene3D, private val failed: () -> Unit) : GLSurfaceView.Renderer {
-    @Volatile var orbit = Orbit3D()
+private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
+    val x0 = (block.base.left - center.x).toFloat()
+    val x1 = (block.base.right - center.x).toFloat()
+    val y0 = (block.base.top - center.y).toFloat()
+    val y1 = (block.base.bottom - center.y).toFloat()
+    val z0 = (block.bottom - middle).toFloat()
+    val z1 = (block.top - middle).toFloat()
+    val red = block.color shr 16 and 255
+    val green = block.color shr 8 and 255
+    val blue = block.color and 255
+
+    fun vertex(x: Float, y: Float, z: Float, light: Float) {
+        vertices.putFloat(x).putFloat(y).putFloat(z)
+        vertices.put((red * light).toInt().toByte())
+        vertices.put((green * light).toInt().toByte())
+        vertices.put((blue * light).toInt().toByte())
+        vertices.put(0)
+    }
+
+    // Luce diffusa dall'alto a sinistra e ombra di contatto alla base dei volumi.
+    fun side(ax: Float, ay: Float, bx: Float, by: Float, light: Float) {
+        val lower = light * if (block.bottom == 0.0) 0.76f else 0.93f
+        vertex(ax, ay, z0, lower)
+        vertex(bx, by, z0, lower)
+        vertex(bx, by, z1, light)
+        vertex(ax, ay, z0, lower)
+        vertex(bx, by, z1, light)
+        vertex(ax, ay, z1, light)
+    }
+
+    side(x0, y0, x1, y0, 0.91f)
+    side(x1, y0, x1, y1, 0.76f)
+    side(x1, y1, x0, y1, 0.85f)
+    side(x0, y1, x0, y0, 0.95f)
+    // La camera è sempre sopra la scena. Le facce inferiori non sono visibili.
+    vertex(x0, y0, z1, 1f)
+    vertex(x1, y0, z1, 1f)
+    vertex(x1, y1, z1, 1f)
+    vertex(x0, y0, z1, 1f)
+    vertex(x1, y1, z1, 1f)
+    vertex(x0, y1, z1, 1f)
+}
+
+internal class Renderer3D(val scene: Scene3D, private val failed: () -> Unit) : GLSurfaceView.Renderer {
+    @Volatile var view = View3D()
+    @Volatile var background = 0xE9EDF5
     private val meshes = scene.meshes()
     private val buffers = IntArray(meshes.size)
     private var matrix = -1
     private var aspect = 1f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        glClearColor(0.09f, 0.16f, 0.18f, 1f)
         glEnable(GL_DEPTH_TEST)
         glDepthFunc(GL_LESS)
         val program = glCreateProgram()
@@ -103,7 +113,7 @@ internal class Renderer3D(private val scene: Scene3D, private val failed: () -> 
         glGenBuffers(buffers.size, buffers, 0)
         for ((i, mesh) in meshes.withIndex()) {
             glBindBuffer(GL_ARRAY_BUFFER, buffers[i])
-            glBufferData(GL_ARRAY_BUFFER, mesh.vertices.remaining() * Float.SIZE_BYTES, mesh.vertices, GL_STATIC_DRAW)
+            glBufferData(GL_ARRAY_BUFFER, mesh.vertices.remaining(), mesh.vertices, GL_STATIC_DRAW)
         }
         if (matrix < 0 || glGetError() != GL_NO_ERROR) {
             matrix = -1
@@ -124,16 +134,19 @@ internal class Renderer3D(private val scene: Scene3D, private val failed: () -> 
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        val bg = background
+        glClearColor((bg shr 16 and 255) / 255f, (bg shr 8 and 255) / 255f, (bg and 255) / 255f, 1f)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
         if (matrix < 0) return
-        val camera = orbit
-        glUniformMatrix4fv(matrix, 1, false, scene.projection(camera, aspect), 0)
+        val current = view
+        glUniformMatrix4fv(matrix, 1, false, scene.projection(current, aspect), 0)
         for ((i, mesh) in meshes.withIndex()) {
-            if (!camera.visible(mesh.outward)) continue
+            if (!current.shows(mesh.layer, mesh.outward)) continue
+            val span = if (current.room == null) null else mesh.spans[current.room] ?: continue
             glBindBuffer(GL_ARRAY_BUFFER, buffers[i])
             glVertexAttribPointer(0, 3, GL_FLOAT, false, STRIDE, 0)
-            glVertexAttribPointer(1, 3, GL_FLOAT, false, STRIDE, 3 * Float.SIZE_BYTES)
-            glDrawArrays(GL_TRIANGLES, 0, mesh.vertices.limit() / 6)
+            glVertexAttribPointer(1, 3, GL_UNSIGNED_BYTE, true, STRIDE, 3 * Float.SIZE_BYTES)
+            glDrawArrays(GL_TRIANGLES, span?.first ?: 0, span?.count() ?: mesh.vertices.limit() / STRIDE)
         }
     }
 }

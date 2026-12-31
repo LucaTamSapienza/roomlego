@@ -33,6 +33,22 @@ internal fun floorDimensions(corners: List<FloorPoint>): Dimensions? {
 internal data class Aim(val u: Float, val v: Float)
 internal val centreAim = Aim(.5f, .5f)
 
+// Project against the frame visible at touch-down. The renderer reuses its
+// matrix buffers and the phone can move between pressing and lifting a finger.
+internal class FloorProjection(
+    inverse: FloatArray,
+    private val groundY: Double,
+    private val count: Int,
+    private val timeMs: Long
+) {
+    private val matrix = inverse.copyOf()
+
+    fun point(aim: Aim, currentCount: Int, nowMs: Long): FloorPoint? {
+        if (count != currentCount || nowMs - timeMs !in 0L..500L) return null
+        return floorPointAt(matrix, aim, groundY)
+    }
+}
+
 // Column-major OpenGL projection. Clip line segments before dividing by w,
 // otherwise a corner behind the camera appears across the room.
 internal data class ClipPoint(val x: Double, val y: Double, val w: Double) {
@@ -106,4 +122,26 @@ internal fun approximateRoom(points: List<FloorPoint>): Dimensions? {
         if (abs(lengths[i] - other) > max(.35, .3 * max(lengths[i], other))) return null
     }
     return Dimensions((lengths[0]+lengths[2])/2, (lengths[1]+lengths[3])/2)
+}
+
+internal data class RulerLine(val start: Aim, val end: Aim, val metres: Double, val preview: Boolean)
+internal data class RulerDrawing(
+    val points: List<Aim?> = emptyList(),
+    val lines: List<RulerLine> = emptyList(),
+    val floor: List<FloorPoint> = emptyList(),
+    val liveLength: Double? = null
+)
+
+internal fun rulerDrawing(points: List<FloorPoint>, cursor: FloorPoint?, matrix: FloatArray): RulerDrawing {
+    val clips = points.map { it.project(matrix) }
+    val edges = mutableListOf<RulerLine>()
+    val liveLength = if (cursor != null && points.isNotEmpty()) points.last().distance(cursor) else null
+    for (i in points.indices) {
+        val live = i == points.lastIndex && points.size < 4
+        val end = if (live) cursor?.project(matrix) ?: continue else clips[(i+1)%points.size]
+        val line = clips[i].segment(end) ?: continue
+        val distance = if (live) liveLength!! else points[i].distance(points[(i+1)%points.size])
+        edges.add(RulerLine(line.first, line.second, distance, live))
+    }
+    return RulerDrawing(clips.map { it.onScreen() }, edges, points, liveLength)
 }

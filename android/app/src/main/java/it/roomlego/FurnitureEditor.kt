@@ -35,7 +35,8 @@ internal fun Floorplan.description(target: PlanElement): String = when (target) 
 @Composable
 internal fun ElementList(
     plan: Floorplan, selected: PlanElement?, invalid: Set<PlanElement>, editable: Boolean, duplicates: Int,
-    close: () -> Unit, select: (PlanElement) -> Unit, review: () -> Unit, clear: () -> Unit
+    close: () -> Unit, select: (PlanElement) -> Unit, review: () -> Unit, clear: () -> Unit,
+    clearFurniture: () -> Unit
 ) {
     val targets = remember(plan) { plan.targets() }
     AlertDialog(
@@ -45,6 +46,9 @@ internal fun ElementList(
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 if (duplicates > 0) item {
                     FilledTonalButton(review, Modifier.fillMaxWidth()) { Text("Doppioni · $duplicates") }
+                }
+                if (editable && plan.furniture.isNotEmpty()) item {
+                    OutlinedButton(clearFurniture, Modifier.fillMaxWidth()) { Text("Rimuovi tutti gli arredi") }
                 }
                 items(targets) { target ->
                     val warning = when {

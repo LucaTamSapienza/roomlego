@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.tan
 
@@ -87,9 +88,18 @@ fun closureSummary(degrees: Double, partial: Boolean = false): String {
 }
 
 
-// A steep initial tilt becomes the reference for the entire sweep.
+// The first frame sets the tilt for the whole sweep. Keep both the
+// lintels and the thresholds in view, allowing a little sensor noise.
+internal val openingTarget = -10..0
+
 internal fun openingGuidance(pitch: Double): String? = when {
-    pitch < -18.0 -> "Alza il telefono. Cerca di includere la parte alta delle porte."
-    pitch > 5.0 -> "Abbassa il telefono fino a vedere le soglie delle porte."
+    pitch < -18.0 -> "Punta più in alto per includere la parte alta delle porte."
+    pitch > 5.0 -> "Punta più in basso per includere le soglie."
     else -> null
+}
+
+internal fun openingHint(pitch: Double): String = openingGuidance(pitch) ?: when {
+    pitch.roundToInt() < openingTarget.first -> "Alza di poco l’inquadratura."
+    pitch.roundToInt() > openingTarget.last -> "Abbassa di poco l’inquadratura."
+    else -> "Inquadra porte e finestre per intero."
 }

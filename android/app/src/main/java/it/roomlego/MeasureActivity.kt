@@ -21,7 +21,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,16 +84,17 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
 private val names = listOf("Davanti a sinistra", "Davanti a destra", "Dietro a destra", "Dietro a sinistra")
 private data class MeasureState(
     val count: Int = 0, val ready: Boolean = false, val result: Dimensions? = null,
-    val offerHeight: Boolean = false,
+    val lensHeight: Double? = null,
+    val projection: FloorProjection? = null,
     val drawing: RulerDrawing = RulerDrawing(),
     val message: String = "Muovi lentamente il telefono da un lato all’altro inquadrando il pavimento."
 )
 
 private sealed interface Action {
-    data class Mark(val aim: Aim) : Action
+    data class Mark(val aim: Aim, val projection: FloorProjection) : Action
     data object Undo : Action
     data object Reset : Action
-    data object Height : Action
+    data class Height(val metres: Double?) : Action
 }
 
 class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
@@ -116,14 +119,16 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
     private var height = 0
     private var last = MeasureState()
     private var renderFailed = false
-    private var byHeight = false
+    private var lensHeight: Double? = null
     private var notice = ""
     private var until = 0L
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
     private val combined = FloatArray(16)
     private val inverse = FloatArray(16)
-    private val mark: (Aim) -> Unit = { aim -> action.compareAndSet(null, Action.Mark(aim)) }
+    private val mark: (Aim, FloorProjection) -> Unit = { aim, frame ->
+        action.compareAndSet(null, Action.Mark(aim, frame))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -133,56 +138,80 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             keepScreenOn = true
         }
         setContent {
-            MaterialTheme {
+            RoomLegoTheme { _, _ ->
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.safeDrawingPadding()) {
                         val s = state
                         val error = failure
+                        val haptic = LocalHapticFeedback.current
+                        var editHeight by remember { mutableStateOf(false) }
+                        var previousCount by remember { mutableIntStateOf(0) }
+                        LaunchedEffect(s.count) {
+                            if (s.count > previousCount) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            previousCount = s.count
+                        }
                         if (error == null) {
-                            Text(names.getOrNull(s.count)?.let { "${s.count + 1} di 4 · $it" } ?: "Quattro angoli segnati",
-                                Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+                            Column(Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(if (s.count < 4) "Angolo ${s.count + 1} di 4" else "Misura della stanza",
+                                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                        Text(names.getOrNull(s.count) ?: "Quattro angoli segnati",
+                                            style = MaterialTheme.typography.titleLarge)
+                                    }
+                                    if (s.count == 0) {
+                                        TextButton({ editHeight = true }) {
+                                            Text(s.lensHeight?.let { lensMetres(it) } ?: "Altezza lente")
+                                        }
+                                    }
+                                }
+                                CaptureProgress(s.count, 4)
+                            }
+                            if (editHeight && s.count == 0) {
+                                LensHeightDialog(s.lensHeight ?: 1.45, true, { editHeight = false }) {
+                                    action.set(Action.Height(it))
+                                    editHeight = false
+                                }
+                            }
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-                                RulerOverlay(s.drawing, s.ready, mark)
+                                RulerOverlay(s.drawing, s.ready, s.projection, mark)
                                 RulerMap(s.drawing.floor, Modifier.align(Alignment.TopEnd).padding(10.dp))
                                 val length = s.drawing.liveLength ?: s.drawing.floor.takeIf { it.size >= 2 }?.let {
-                                    it[it.lastIndex-1].distance(it.last())
+                                    it[it.lastIndex - 1].distance(it.last())
                                 }
                                 if (length != null && s.count < 4) {
                                     Surface(Modifier.align(Alignment.BottomCenter).padding(8.dp),
                                         color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.large) {
-                                        Text((if (s.drawing.liveLength != null) "Al mirino" else "Ultimo lato") + " · ${metres(length)} m",
-                                            Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                                        val label = if (s.drawing.liveLength != null) "Al mirino" else "Ultimo lato"
+                                        Text("$label · ${metres(length)} m", Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                                     }
                                 }
                             }
                         }
-                        Column(Modifier.fillMaxWidth().weight(0.64f).verticalScroll(rememberScrollState()).padding(16.dp),
+                        Column(Modifier.fillMaxWidth().heightIn(max = captureHeight() * 0.8f).verticalScroll(rememberScrollState()).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (error != null) {
                                 Text(error, style = MaterialTheme.typography.titleMedium)
                                 Text("Puoi inserire le misure a mano.")
                             } else {
-                                Text(s.message)
                                 val result = s.result
+                                Text(s.message, style = MaterialTheme.typography.bodyMedium, minLines = 3)
+                                val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                                 if (result != null) {
                                     Button({
                                         setResult(RESULT_OK, Intent().putExtra(WIDTH, result.width).putExtra(DEPTH, result.depth))
                                         finish()
-                                    }, Modifier.fillMaxWidth()) { Text("Usa queste misure") }
+                                    }, button) { Text("Usa queste misure") }
                                 } else if (s.count < 4) {
-                                    Button({ mark(centreAim) }, Modifier.fillMaxWidth(), enabled = s.ready) {
-                                        Text("＋  Segna angolo ${s.count + 1}")
-                                    }
-                                    if (s.count == 0 && s.offerHeight) {
-                                        TextButton({ action.set(Action.Height) }) {
-                                            Text("Usa altezza stimata della lente · 1,45 m")
-                                        }
-                                    }
+                                    Button({
+                                        s.projection?.let { mark(centreAim, it) }
+                                    }, button, enabled = s.ready) { Text("Segna con il mirino") }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton({ finish() }) { Text("Torna indietro") }
+                                TextButton({ finish() }) { Text("Indietro") }
                                 if (error == null && s.count > 1) TextButton({ action.set(Action.Reset) }) { Text("Azzera") }
                                 if (error == null && s.count > 0) TextButton({ action.set(Action.Undo) }) { Text("Annulla punto") }
                             }
@@ -283,12 +312,12 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
         if (input == Action.Reset) {
             anchors.forEach { it.detach() }
             anchors.clear()
-            byHeight = false
+            lensHeight = null
         }
         if (input == Action.Undo && anchors.isNotEmpty()) {
             anchors.removeAt(anchors.lastIndex).detach()
-            if (anchors.isEmpty()) byHeight = false
         }
+        if (input is Action.Height && anchors.isEmpty()) lensHeight = input.metres
         if (input != null) until = 0
         val camera = frame.camera
         if (camera.trackingState != TrackingState.TRACKING ||
@@ -301,36 +330,34 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                 else -> if (anchors.isEmpty()) MeasureState().message
                     else "Tracciamento perso. Inquadra di nuovo il pavimento già visto."
             }
-            return MeasureState(anchors.size, message = hint)
+            return MeasureState(anchors.size, lensHeight = lensHeight, message = hint)
         }
         camera.getProjectionMatrix(projection, 0, .03f, 60f)
         camera.getViewMatrix(view, 0)
         Matrix.multiplyMM(combined, 0, projection, 0, view, 0)
-        if (!Matrix.invertM(inverse, 0, combined, 0)) return MeasureState(anchors.size)
+        if (!Matrix.invertM(inverse, 0, combined, 0)) return MeasureState(anchors.size, lensHeight = lensHeight)
         fun positions() = anchors.map { a ->
             val p = a.pose
             FloorPoint(p.tx().toDouble(), p.ty().toDouble(), p.tz().toDouble())
         }
         var points = positions()
         val cameraY = camera.pose.ty().toDouble()
-        val floor = if (points.isEmpty()) ar.getAllTrackables(Plane::class.java)
+        val floor = if (points.isEmpty() && lensHeight == null) ar.getAllTrackables(Plane::class.java)
             .filter { it.type == Plane.Type.HORIZONTAL_UPWARD_FACING && it.subsumedBy == null &&
                 it.trackingState == TrackingState.TRACKING && cameraY - it.centerPose.ty() in .75..2.35 }
             .minByOrNull { it.centerPose.ty() } else null
-        if (input == Action.Height && points.isEmpty()) byHeight = true
-        if (points.isEmpty() && floor != null) byHeight = false
         val y = when {
             points.isNotEmpty() -> points.map { it.y }.average()
             floor != null -> floor.centerPose.ty().toDouble()
-            byHeight -> cameraY - 1.45
-            else -> return MeasureState(offerHeight = true,
-                message = "Inquadra un tratto di pavimento con dettagli e spostati di lato. Se non lo rileva puoi stimare l’altezza.")
+            lensHeight != null -> cameraY - requireNotNull(lensHeight)
+            else -> return MeasureState(
+                message = "Spostati di lato per rilevare il pavimento oppure inserisci l’altezza della lente.")
         }
         val now = SystemClock.elapsedRealtime()
         if (input is Action.Mark && points.size < 4) {
-            val p = floorPointAt(inverse, input.aim, y)
+            val p = input.projection.point(input.aim, points.size, now)
             val warning = when {
-                p == null -> "Punta più in basso o avvicinati all’angolo."
+                p == null -> "Tieni fermo il telefono e tocca di nuovo l’angolo a terra."
                 points.any { p.distance(it) < .5 } -> "Punto troppo vicino a un angolo già segnato."
                 else -> null
             }
@@ -349,8 +376,8 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             val message = if (room == null) {
                 "Gli angoli non chiudono una stanza rettangolare. Verifica l’ordine o annulla l’ultimo punto."
             } else {
-                val intro = if (strict == null || byHeight) "Stima indicativa · controlla i lati" else "Stima dei lati opposti"
-                "$intro · ${metres(room.width)} × ${metres(room.depth)} m"
+                val intro = if (strict == null || lensHeight != null) "Stima indicativa" else "Media dei lati opposti"
+                "$intro\n${metres(room.width)} m di larghezza · ${metres(room.depth)} m di profondità"
             }
             return MeasureState(4, result = room, drawing = rulerDrawing(points, null, combined), message = message)
         }
@@ -360,9 +387,11 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             now < until -> notice
             cursor == null -> "Tocca l’angolo a terra oppure punta il mirino più in basso."
             !ready -> "Punto già segnato. Sposta il mirino o tocca il prossimo angolo."
-            byHeight -> "Stima con lente a 1,45 m. Tocca l’angolo a terra o usa il mirino."
-            else -> "Tocca l’angolo a terra o centralo nel mirino e premi ＋. Fermati prima di segnare."
+            lensHeight != null -> "Lente a ${lensMetres(requireNotNull(lensHeight))}. Tocca l’angolo a terra o usa il mirino."
+            else -> "Fermati e tocca l’angolo a terra oppure centralo nel mirino."
         }
-        return MeasureState(points.size, ready, drawing = rulerDrawing(points, cursor, combined), message = message)
+        return MeasureState(points.size, ready, lensHeight = lensHeight,
+            projection = FloorProjection(inverse, y, points.size, now),
+            drawing = rulerDrawing(points, cursor, combined), message = message)
     }
 }

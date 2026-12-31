@@ -1,15 +1,27 @@
 package it.roomlego
 
 import android.opengl.GLSurfaceView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -24,10 +36,10 @@ internal fun View3DButton(placements: List<Placement>, plans: List<Floorplan>, t
     var snapshot by remember { mutableStateOf<List<Room3D>?>(null) }
     val focus = LocalFocusManager.current
     if (rooms.isNotEmpty()) {
-        OutlinedButton({
+        FilledTonalButton({
             focus.clearFocus()
             snapshot = rooms
-        }, Modifier.fillMaxWidth()) { Text("Vista 3D") }
+        }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) { Text("Vista 3D") }
     }
     snapshot?.let { selected ->
         Dialog(
@@ -47,58 +59,248 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, close: () -> Unit) {
             Renderer3D(buildScene3D(rooms)) { failed = true }
         }
     }
-    var camera by remember { mutableStateOf(Orbit3D()) }
-    Surface(Modifier.fillMaxSize(), color = Color(0xFF17292E), contentColor = Color.White) {
+    val ready = renderer
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.safeDrawingPadding()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(close) { Text("‹ Chiudi", color = Color.White) }
-                Text(title, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.titleMedium)
-                TextButton({ camera = Orbit3D() }) { Text("Ripristina", color = Color.White) }
-            }
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                val ready = renderer
-                when {
-                    failed -> Text("Vista 3D non disponibile su questo dispositivo.")
-                    ready == null -> CircularProgressIndicator(color = Color.White)
-                    else -> {
-                        var surface by remember { mutableStateOf<GLSurfaceView?>(null) }
-                        AndroidView(
-                            factory = { context ->
-                                GLSurfaceView(context).also { view ->
-                                    view.setEGLContextClientVersion(2)
-                                    view.setRenderer(ready)
-                                    view.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                                    surface = view
-                                }
-                            },
-                            update = { view ->
-                                ready.orbit = camera
-                                view.requestRender()
-                            },
-                            modifier = Modifier.fillMaxSize().pointerInput(ready) {
-                                detectTransformGestures { _, movement, zoom, _ ->
-                                    camera = camera.move(movement.x, movement.y, zoom)
-                                }
-                            }
-                        )
-                        surface?.let { view ->
-                            LifecycleResumeEffect(view) {
-                                view.onResume()
-                                onPauseOrDispose { view.onPause() }
-                            }
-                        }
+                Column(Modifier.weight(1f)) {
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLarge)
+                    if (rooms.size == 1) {
+                        Text(rooms.first().plan.objectCounts(), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                TextButton(close) { Text("Chiudi") }
             }
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Text("Trascina per ruotare e inclinare · Pizzica per zoomare",
-                    style = MaterialTheme.typography.bodyMedium)
-                Text("Altezze convenzionali per pareti, aperture e arredi. Porte in verde, finestre in azzurro.",
-                    style = MaterialTheme.typography.bodySmall, color = Color(0xFFB7CFD1))
+            when {
+                failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Vista 3D non disponibile su questo dispositivo.", Modifier.padding(24.dp))
+                }
+                ready == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                else -> ViewerBoard(ready, rooms)
             }
+        }
+    }
+}
+
+@Composable
+private fun ViewerBoard(renderer: Renderer3D, rooms: List<Room3D>) {
+    var view by remember(renderer) { mutableStateOf(View3D()) }
+    var showFurniture by remember(renderer) { mutableStateOf(true) }
+    var aspect by remember(renderer) { mutableFloatStateOf(0f) }
+    val selected = view.room?.let { listOf(rooms[it]) } ?: rooms
+    val hasFurniture = selected.any { it.plan.furniture.isNotEmpty() }
+
+    fun frame(next: View3D) {
+        val furniture = when {
+            next.mode == view.mode -> view.furniture
+            next.mode == ViewMode3D.OPENINGS -> false
+            else -> showFurniture
+        }
+        view = renderer.scene.preset(next.copy(furniture = furniture), aspect)
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 380.dp && maxWidth >= 520.dp
+        val canvas: @Composable (Modifier) -> Unit = { modifier ->
+            SceneCanvas(renderer, view, rooms, modifier, onAspect = { ratio ->
+                val initial = aspect == 0f
+                aspect = ratio
+                if (initial) frame(view)
+            }) { dx, dy, zoom ->
+                view = view.move(dx, dy, zoom)
+            }
+        }
+        val controls: @Composable () -> Unit = {
+            ViewerControls(view, rooms, hasFurniture, compact, onFrame = ::frame) {
+                if (view.mode != ViewMode3D.OPENINGS) showFurniture = it
+                view = view.copy(furniture = it)
+            }
+        }
+        if (compact) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                canvas(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(270.dp).padding(horizontal = 12.dp)) { controls() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                canvas(Modifier.weight(1f).fillMaxWidth())
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { controls() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerControls(
+    view: View3D, rooms: List<Room3D>, hasFurniture: Boolean, compact: Boolean,
+    onFrame: (View3D) -> Unit, onFurniture: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    if (rooms.size > 1) {
+        RoomMenu(rooms, view.room) { onFrame(view.copy(room = it)) }
+    }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        ViewMode3D.entries.forEachIndexed { index, mode ->
+            SegmentedButton(
+                selected = mode == view.mode,
+                onClick = { onFrame(view.copy(mode = mode)) },
+                shape = SegmentedButtonDefaults.itemShape(index, ViewMode3D.entries.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = colors.primary,
+                    activeContentColor = colors.onPrimary,
+                    activeBorderColor = colors.primary,
+                    inactiveBorderColor = colors.outlineVariant
+                )
+            ) {
+                Text(mode.label,
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (hasFurniture) {
+            Row(
+                Modifier.heightIn(min = 48.dp).toggleable(view.furniture, role = Role.Switch,
+                    onValueChange = onFurniture),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Switch(checked = view.furniture, onCheckedChange = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Arredi", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton({ onFrame(view) }) { Text("Ripristina vista") }
+    }
+    if (!compact) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LegendItem("Porte", DOOR_3D)
+            LegendItem("Finestre", WINDOW_3D)
+            Spacer(Modifier.weight(1f))
+            Text("Pizzica per zoomare", style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(label: String, color: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(10.dp).background(Color(color or 0xFF000000.toInt()), CircleShape))
+        Text(label, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun RoomMenu(rooms: List<Room3D>, selected: Int?, choose: (Int?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val all = "Tutte le stanze (${rooms.size})"
+    val names = remember(rooms) {
+        val counts = rooms.groupingBy { it.plan.roomName }.eachCount()
+        rooms.mapIndexed { index, room ->
+            val name = room.plan.roomName
+            if (name.isBlank()) "Stanza ${index + 1}"
+            else if (counts[name] == 1) name else "$name · ${index + 1}"
+        }
+    }
+    Box {
+        TextButton({ open = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text(selected?.let { names[it] } ?: all, Modifier.weight(1f), maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+            Text("Cambia")
+        }
+        DropdownMenu(open, { open = false }, Modifier.heightIn(max = 360.dp)) {
+            DropdownMenuItem(text = { Text(all) }, onClick = { open = false; choose(null) })
+            names.forEachIndexed { index, name ->
+                DropdownMenuItem(
+                    text = { Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    onClick = { open = false; choose(index) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneCanvas(
+    renderer: Renderer3D, view: View3D, rooms: List<Room3D>, modifier: Modifier,
+    onAspect: (Float) -> Unit, move: (Float, Float, Float) -> Unit
+) {
+    var surface by remember { mutableStateOf<GLSurfaceView?>(null) }
+    val background = MaterialTheme.colorScheme.surfaceContainer.toArgb()
+    val onMove by rememberUpdatedState(move)
+    Box(modifier.onSizeChanged { size ->
+        if (size.width > 0 && size.height > 0) onAspect(size.width.toFloat() / size.height)
+    }) {
+        AndroidView(
+            factory = { context ->
+                GLSurfaceView(context).also { gl ->
+                    gl.setEGLContextClientVersion(2)
+                    gl.setRenderer(renderer)
+                    gl.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                    surface = gl
+                }
+            },
+            update = { gl ->
+                renderer.view = view
+                renderer.background = background
+                gl.requestRender()
+            },
+            modifier = Modifier.fillMaxSize().pointerInput(renderer) {
+                detectTransformGestures { _, movement, zoom, _ ->
+                    onMove(movement.x, movement.y, zoom)
+                }
+            }
+        )
+        if (view.mode != ViewMode3D.PERSPECTIVE && view.room == null && rooms.size > 1 && !view.furniture) {
+            RoomLabels(renderer.scene, view, rooms)
+        }
+        surface?.let { gl ->
+            LifecycleResumeEffect(gl) {
+                gl.onResume()
+                onPauseOrDispose { gl.onPause() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomLabels(scene: Scene3D, view: View3D, rooms: List<Room3D>) {
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF13213B))
+    val floors = remember(rooms) { rooms.map { it.placement.bounds(it.plan.geometry) } }
+    Canvas(Modifier.fillMaxSize()) {
+        val matrix = scene.projection(view, size.width / size.height)
+        for ((index, floor) in floors.withIndex()) {
+            val width = (floor.width * kotlin.math.abs(matrix[0]) +
+                floor.depth * kotlin.math.abs(matrix[4])).toFloat() * size.width / 2
+            val height = (floor.width * kotlin.math.abs(matrix[1]) +
+                floor.depth * kotlin.math.abs(matrix[5])).toFloat() * size.height / 2
+            if (width < 64.dp.toPx() || height < 36.dp.toPx()) continue
+            val x = floor.left - scene.center.x + floor.width / 2
+            val y = floor.top - scene.center.y + floor.depth / 2
+            val cx = (1 + x * matrix[0] + y * matrix[4] + matrix[12]).toFloat() * size.width / 2
+            val cy = (1 - x * matrix[1] - y * matrix[5] + scene.middle * matrix[9] - matrix[13])
+                .toFloat() * size.height / 2
+            val label = measurer.measure(
+                rooms[index].plan.roomName.ifBlank { "Stanza ${index + 1}" }, style,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = (width * 0.72f).toInt())
+            )
+            drawText(label, topLeft = Offset(cx - label.size.width / 2f, cy - label.size.height / 2f))
         }
     }
 }

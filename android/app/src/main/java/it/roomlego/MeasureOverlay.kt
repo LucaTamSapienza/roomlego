@@ -2,12 +2,12 @@ package it.roomlego
 
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -19,40 +19,43 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.math.min
 
-internal data class RulerLine(val start: Aim, val end: Aim, val metres: Double, val preview: Boolean)
-internal data class RulerDrawing(
-    val points: List<Aim?> = emptyList(),
-    val lines: List<RulerLine> = emptyList(),
-    val floor: List<FloorPoint> = emptyList(),
-    val liveLength: Double? = null
-)
-
-internal fun rulerDrawing(points: List<FloorPoint>, cursor: FloorPoint?, matrix: FloatArray): RulerDrawing {
-    val clips = points.map { it.project(matrix) }
-    val edges = mutableListOf<RulerLine>()
-    val liveLength = if (cursor != null && points.isNotEmpty()) points.last().distance(cursor) else null
-    for (i in points.indices) {
-        val live = i == points.lastIndex && points.size < 4
-        val end = if (live) cursor?.project(matrix) ?: continue else clips[(i+1)%points.size]
-        val line = clips[i].segment(end) ?: continue
-        val distance = if (live) liveLength!! else points[i].distance(points[(i+1)%points.size])
-        edges.add(RulerLine(line.first, line.second, distance, live))
-    }
-    return RulerDrawing(clips.map { it.onScreen() }, edges, points, liveLength)
-}
-
-private val marker = Color(0xFFFFD35C)
-private val outline = Color(0xDF12212B)
+private val marker = Color(0xFF61D9B6)
+private val outline = Color(0xE613213B)
 
 @Composable
-internal fun RulerOverlay(drawing: RulerDrawing, ready: Boolean, mark: (Aim) -> Unit) {
+internal fun RulerOverlay(
+    drawing: RulerDrawing, ready: Boolean, projection: FloorProjection?,
+    mark: (Aim, FloorProjection) -> Unit
+) {
+    val visible by rememberUpdatedState(projection)
+    var pressed by remember { mutableStateOf<Aim?>(null) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     } }
     Canvas(Modifier.fillMaxSize().pointerInput(mark) {
-        detectTapGestures { point -> mark(Aim(point.x / size.width, point.y / size.height)) }
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val frame = visible ?: return@awaitEachGesture
+            val aim = Aim(down.position.x / size.width, down.position.y / size.height)
+            down.consume()
+            pressed = aim
+            try {
+                while (true) {
+                    val touch = awaitPointerEvent().changes.singleOrNull() ?: break
+                    if (touch.isConsumed || touch.id != down.id ||
+                        (touch.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                    if (!touch.pressed) {
+                        touch.consume()
+                        mark(aim, frame)
+                        break
+                    }
+                }
+            } finally {
+                pressed = null
+            }
+        }
     }) {
         fun screen(a: Aim) = Offset(size.width * a.u, size.height * a.v)
         fun badge(text: String, at: Offset) {
@@ -83,10 +86,12 @@ internal fun RulerOverlay(drawing: RulerDrawing, ready: Boolean, mark: (Aim) -> 
                 badge((index+1).toString(), pos - Offset(0f,26.dp.toPx()))
             }
         }
-        if (drawing.floor.size < 4) {
-            drawCircle(outline, 15.dp.toPx(), style = Stroke(5.dp.toPx()))
-            drawCircle(if (ready) marker else Color.White, 15.dp.toPx(), style = Stroke(3.dp.toPx()))
-            drawCircle(Color.White, 2.dp.toPx())
+        if (projection != null) {
+            val pos = pressed?.let { screen(it) } ?: center
+            val color = if (pressed != null) Color(0xFFFFAD56) else if (ready) marker else Color.White
+            drawCircle(outline, 16.dp.toPx(), pos, style = Stroke(6.dp.toPx()))
+            drawCircle(color, 16.dp.toPx(), pos, style = Stroke(3.dp.toPx()))
+            drawCircle(Color.White, 2.dp.toPx(), pos)
         }
     }
 }

@@ -17,7 +17,7 @@ internal fun supportHeight(item: Furniture, objects: List<Furniture>): Double {
 
 internal fun addFurniture3D(
     volumes: MutableList<Volume3D>, placement: Placement, item: Furniture, ceiling: Double = 2.8,
-    outward: Point? = null, support: Double = 0.0
+    outward: Point? = null, support: Double = 0.0, room: Int = 0
 ) {
     val center = Point(item.xM, item.yM)
     val lift = if (furnitureCatalog[item.type]?.suspended == true) {
@@ -28,7 +28,8 @@ internal fun addFurniture3D(
     for (part in furnitureParts(item.type)) {
         val b = part.base
         val footprint = placement.bounds(point(b.left, b.top), point(b.right, b.bottom))
-        volumes += Volume3D(footprint, lift + part.bottom * item.hM, lift + part.top * item.hM, part.color, outward)
+        volumes += Volume3D(footprint, lift + part.bottom * item.hM, lift + part.top * item.hM,
+            part.color, outward, Layer3D.FURNITURE, room)
     }
 }
 

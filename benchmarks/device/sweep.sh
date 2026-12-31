@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run only pure Kotlin sweep tests with synthetic input on the connected Android runtime.
+# Run only pure Kotlin capture and measurement tests with synthetic input on the connected Android runtime.
 # Build testDebugUnitTest first. No app launch, camera, sensor or network service.
 set -euo pipefail
 umask 077
@@ -17,8 +17,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir "$tmp/it" "$tmp/it/roomlego"
-cp "$build"/debug/it/roomlego/{CaptureField,Dimensions,Dwell,Exposure,FrameQuality,HoldHistory,HoldReading,OrientationKt,Pose*,Selected,SensorClock,Sweep*,TimedPose,VideoSync}.class "$tmp/it/roomlego/"
-cp "$build"/debugUnitTest/it/roomlego/{Sweep,VideoTiming,WallCapture}Test*.class "$tmp/it/roomlego/"
+cp "$build"/debug/it/roomlego/{Aim,ClipPoint,FloorPoint,FloorProjection,FloorMeasurementKt,RulerLine,RulerDrawing,CaptureField,Dimensions,Dwell,Exposure,FrameQuality,HoldHistory,HoldReading,OrientationKt,Pose*,Selected,SensorClock,Sweep*,TimedPose,VideoSync}.class "$tmp/it/roomlego/"
+cp "$build"/debugUnitTest/it/roomlego/{Sweep,VideoTiming,WallCapture,FloorMeasurement,AcquisitionGuide,MeasureProjection}Test*.class "$tmp/it/roomlego/"
 cd "$tmp"
 jar cf tests.jar it
 "$sdk/build-tools/35.0.0/d8" --min-api 26 --lib "$sdk/platforms/android-35/android.jar" \
@@ -31,4 +31,4 @@ name="/data/local/tmp/roomlego-sweep-${tmp##*.}"
 phone shell mkdir -m 700 "$name"
 remote=$name
 phone push suite.jar "$remote/suite.jar" >/dev/null
-phone shell "chmod 444 $remote/suite.jar && CLASSPATH=$remote/suite.jar app_process /system/bin org.junit.runner.JUnitCore it.roomlego.SweepTest it.roomlego.VideoTimingTest it.roomlego.WallCaptureTest"
+phone shell "chmod 444 $remote/suite.jar && CLASSPATH=$remote/suite.jar app_process /system/bin org.junit.runner.JUnitCore it.roomlego.SweepTest it.roomlego.VideoTimingTest it.roomlego.WallCaptureTest it.roomlego.FloorMeasurementTest it.roomlego.AcquisitionGuideTest it.roomlego.MeasureProjectionTest"

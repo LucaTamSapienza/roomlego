@@ -27,6 +27,13 @@ internal class CaptureArchive(
     private fun manifest(folder: File): JsonObject =
         File(folder, "metadata.json").reader().use { JsonParser.parseReader(it).asJsonObject }
 
+    fun reviewMetadata(id: String): Metadata? = runCatching {
+        require(reviewFrame(id, 0) != null)
+        json.fromJson(manifest(directory(id)), Metadata::class.java).also {
+            require(it.frames.all { frame -> frame.azimuthDeg.isFinite() && frame.pitchDeg.isFinite() && frame.rollDeg.isFinite() })
+        }
+    }.getOrNull()
+
     fun reviewFrame(id: String, frame: Int): File? = runCatching {
         require(frame in 0 until VIDEO_FRAME_COUNT)
         val folder = directory(id)

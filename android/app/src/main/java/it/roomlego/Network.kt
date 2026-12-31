@@ -95,11 +95,11 @@ class HttpFailure(val status: Int) : IOException(when (status) {
     else -> "Il server ha risposto con errore $status."
 })
 
-class Api(private val servers: Servers) {
+class Api(private val servers: Servers, initial: Boolean = false) {
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .retryOnConnectionFailure(false)
-        .callTimeout(125, TimeUnit.SECONDS)
+        .callTimeout(if (initial) 5L else 125L, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 

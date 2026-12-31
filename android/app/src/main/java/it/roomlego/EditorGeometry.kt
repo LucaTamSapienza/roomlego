@@ -156,11 +156,14 @@ internal fun Floorplan.insertOpening(wall: String, type: String): Opening? {
     if (openings.size >= 256) return null
     val width = if (type == "door") 0.9 else minOf(1.2, geometry.length(wall))
     val center = freeCenter(wall, width, geometry.length(wall) / 2) ?: return null
+    return Opening(nextOpeningId(type), wall, center, width, type)
+}
+
+internal fun Floorplan.nextOpeningId(type: String): String {
     val prefix = if (type == "door") "D" else "WIN"
-    val id = generateSequence(1) { it + 1 }.map { "$prefix$it" }.first { candidate ->
+    return generateSequence(1) { it + 1 }.map { "$prefix$it" }.first { candidate ->
         openings.none { it.id == candidate }
     }
-    return Opening(id, wall, center, width, type)
 }
 
 internal fun Furniture.fit(shape: Geometry): Furniture? {

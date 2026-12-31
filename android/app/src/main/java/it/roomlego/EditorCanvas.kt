@@ -29,8 +29,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withSave
 import kotlin.math.min
 
-private val ink = Color(0xFF244043)
-private val focus = Color(0xFF006E59)
+private val ink = Color(0xFF142545)
+private val focus = Color(0xFF2049D9)
 private val danger = Color(0xFFB32D23)
 private val door = Color(0xFF168657)
 private val window = Color(0xFF147BB0)
@@ -81,7 +81,7 @@ internal fun EditorCanvas(
     }
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
         .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
-        .background(Color(0xFFE6EFEB))
+        .background(Color(0xFFE6ECF7))
         .semantics { contentDescription = "$description. Per selezionare un elemento usa Elenco." }
         .pointerInput(plan, editable, openingsOnly) {
             awaitEachGesture {
@@ -146,7 +146,7 @@ private fun DrawScope.drawEditorPlan(
     drawRect(Color.White, map.origin, Size(corner.x - map.origin.x, corner.y - map.origin.y))
     val native = drawContext.canvas.nativeCanvas
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.rgb(36, 64, 67)
+        color = android.graphics.Color.rgb(20, 37, 69)
         textAlign = Paint.Align.CENTER
         textSize = 12.sp.toPx()
         isFakeBoldText = true
@@ -209,6 +209,19 @@ private fun DrawScope.drawEditorPlan(
         val color = if (target in invalid) danger else if (opening.type == "door") door else window
         if (selected == target) drawLine(ink, from, to, 14.dp.toPx())
         drawLine(color, from, to, 7.dp.toPx())
+        if (opening.type == "window") {
+            drawLine(Color.White, from, to, 2.dp.toPx())
+        } else {
+            // Conventional door symbol. Capture does not determine the hinge side.
+            val span = (to - from).getDistance()
+            val depth = if (wall == "W1" || wall == "W3") corner.y - map.origin.y else corner.x - map.origin.x
+            if (span in 10.dp.toPx()..depth) {
+                val angle = when (wall) { "W1" -> 0f; "W2" -> 90f; "W3" -> 180f; else -> 270f }
+                drawArc(color.copy(alpha = .7f), angle, 90f, false, from - Offset(span, span),
+                    Size(span * 2, span * 2), style = Stroke(1.dp.toPx()))
+                drawLine(color, from, from + Offset(from.y - to.y, to.x - from.x), 1.5.dp.toPx())
+            }
+        }
         val tick = if (from.x == to.x) Offset(6.dp.toPx(), 0f) else Offset(0f, 6.dp.toPx())
         for (point in listOf(from, to)) drawLine(color, point - tick, point + tick, 3.dp.toPx())
         if (target in invalid || selected == target) drawCircle(color, 6.dp.toPx(), (from + to) / 2f)

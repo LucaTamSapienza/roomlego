@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Page { HOME, SETTINGS, BUILDING, NEW, CAPTURE, EDIT, LAYOUT, LAB }
 
@@ -127,7 +128,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             ?: throw IllegalArgumentException("Token Firebase indisponibile. Verifica la connessione e riprova.")
     }
 
-    private fun api() = Api(Servers.parse(ui.servers.edge, ui.servers.cloud, ui.demo, ui.servers.vision))
+    private fun api(initial: Boolean = false) =
+        Api(Servers.parse(ui.servers.edge, ui.servers.cloud, ui.demo, ui.servers.vision), initial)
 
     private suspend fun loadHome() {
         val cached = storage.read(ui.scope, "buildings")
@@ -136,6 +138,17 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             listOf(Building(DEMO_BUILDING, DEMO_NAME, listOf("luca", "giovanni")))
         } else list.map { it.canonical(ui.demo) }
         update(ui.copy(buildings = buildings))
+        if (buildings.isEmpty() && !ui.demo) refreshOnOpen()
+    }
+
+    private suspend fun refreshOnOpen() {
+        try {
+            refreshBuilding(initial = true)
+        } catch (failure: Exception) {
+            if (failure is HttpFailure || (failure !is IOException && failure !is FirebaseNetworkException)) throw failure
+            update(ui.copy(message = "Server irraggiungibile. Le bozze locali restano disponibili. Riprova con Aggiorna.",
+                failed = true))
+        }
     }
 
     fun loginDemo(uid: String) = runTask {
@@ -204,16 +217,16 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         refreshBuilding()
     }
 
-    private suspend fun refreshBuilding() {
+    private suspend fun refreshBuilding(initial: Boolean = false) {
         val editing = if (ui.page == Page.EDIT) ui.room else null
         val sequence = ui.updateSequence
-        val api = api()
-        val token = token()
+        val api = api(initial)
+        val token = if (initial) withTimeoutOrNull(5_000) { token() } ?: throw IOException() else token()
         val detail = ui.detail
         if (detail == null) {
             val buildings = withContext(Dispatchers.IO) { api.buildings(token) }.map { it.canonical(ui.demo) }
             storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(buildings))))
-            update(ui.copy(buildings = buildings, message = "Edifici aggiornati."))
+            update(ui.copy(buildings = buildings, message = if (initial) null else "Edifici aggiornati."))
         } else {
             val remote = withContext(Dispatchers.IO) { api.detail(token, detail.buildingId) }
             require(remote.buildingId == detail.buildingId && ui.uid in remote.members) { "Accesso negato." }
@@ -239,6 +252,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 current != null -> "L’Edge deve ancora sincronizzare la proposta. Riprova più tardi."
                 stale -> "Nuova versione Cloud. La bozza 2D locale è conservata."
                 released -> "Proposta sincronizzata. Apri la stanza per verificare e pubblicare."
+                initial -> null
                 else -> "Stanze e planimetria aggiornate."
             }
             update(ui.copy(page = if (current != null) Page.EDIT else Page.BUILDING,
@@ -267,6 +281,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val archive = archive()
         val captures = withContext(Dispatchers.IO) { archive.list() }
         update(ui.copy(captures = captures))
+        if (detail.rooms.isEmpty()) refreshOnOpen()
     }
 
     fun go(page: Page) {

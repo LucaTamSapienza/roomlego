@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -36,10 +37,13 @@ internal fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: Li
     var zoom by remember(placements) { mutableFloatStateOf(1f) }
     var pan by remember(placements) { mutableStateOf(Offset.Zero) }
     Canvas(Modifier.fillMaxWidth().height(238.dp).clip(RoundedCornerShape(16.dp))
-        .background(Color(0xFF192C30)).pointerInput(placements) {
+        .background(Color(0xFF122347)).pointerInput(placements) {
             detectTransformGestures { _, move, factor, _ ->
                 zoom = (zoom * factor).coerceIn(1f, 6f)
-                pan = if (zoom == 1f) Offset.Zero else pan + move
+                val limitX = size.width * (zoom - 1f) / 2
+                val limitY = size.height * (zoom - 1f) / 2
+                pan = Offset((pan.x + move.x).coerceIn(-limitX, limitX),
+                    (pan.y + move.y).coerceIn(-limitY, limitY))
             }
         }) {
         val scale = min((size.width - 72.dp.toPx()) / width, (size.height - 72.dp.toPx()) / depth) * zoom
@@ -77,8 +81,8 @@ internal fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: Li
             val b = p.bounds(shape)
             val a = screen(b.left, b.top)
             val c = screen(b.right, b.bottom)
-            drawRect(Color(0xFF315057), a, Size(c.x - a.x, c.y - a.y))
-            drawRect(Color(0xFFC9DFDA), a, Size(c.x - a.x, c.y - a.y),
+            drawRect(Color(0xFF294782), a, Size(c.x - a.x, c.y - a.y))
+            drawRect(Color(0xFFD8E1FF), a, Size(c.x - a.x, c.y - a.y),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
             for (item in r.furniture) {
                 val center = p.world(Point(item.xM, item.yM))
@@ -96,7 +100,7 @@ internal fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: Li
                 val halfWidth = maxOf(label.measureText(short), if (showSize) measure.measureText(dimensions) else 0f) / 2
                 val halfHeight = if (showSize) 20.dp.toPx() else 12.dp.toPx()
                 val padding = 4.dp.toPx()
-                drawRoundRect(Color(0xF0192C30), midpoint - Offset(halfWidth + padding, halfHeight),
+                drawRoundRect(Color(0xF0122347), midpoint - Offset(halfWidth + padding, halfHeight),
                     Size(2 * (halfWidth + padding), 2 * halfHeight),
                     cornerRadius = androidx.compose.ui.geometry.CornerRadius(padding))
                 native.drawText(short, midpoint.x, midpoint.y + if (showSize) -2.dp.toPx() else 4.dp.toPx(), label)
@@ -117,7 +121,7 @@ internal fun Plan(placements: List<Placement>, plans: List<Floorplan>, links: Li
                         (it.toRoomId == r.roomId && it.toDoorId == opening.id)
                 }
                 if (linked) {
-                    drawLine(Color(0xFF315057), from, to, 7.dp.toPx())
+                    drawLine(Color(0xFF294782), from, to, 7.dp.toPx())
                     val jamb = if (from.x == to.x) Offset(6.dp.toPx(), 0f) else Offset(0f, 6.dp.toPx())
                     for (end in listOf(from, to)) drawLine(Color(0xFF80E4C0), end - jamb, end + jamb, 3.dp.toPx())
                 } else {
@@ -145,7 +149,10 @@ fun Builder(ui: Ui, model: RoomModel) {
     val available = plans.filter { room -> layout.rooms.none { it.roomId == room.roomId } }
     var anchor by remember(layout) { mutableStateOf<Door?>(null) }
     var issue by remember(layout) { mutableStateOf<String?>(null) }
-    Title("Planimetria · v${layout.version}")
+    BlueprintHeader("PLANIMETRIA   /   V${layout.version}",
+        if (layout.rooms.isEmpty()) "Unisci le stanze" else "${number(layout.totalAreaM2)} m²",
+        if (layout.rooms.isEmpty()) "Collega le porte in comune per costruire la pianta dell’edificio."
+        else "${layout.rooms.size} di ${plans.size} stanze · ${layout.connections.size} collegamenti")
     val stale = layout.version != (detail.layout?.version ?: 0)
     val changed = ui.layoutDraft != null
     if (stale) Text("Bozza v${layout.version} · Cloud v${detail.layout?.version ?: 0}. Ripristina la versione Cloud per ripartire.",
@@ -165,17 +172,28 @@ fun Builder(ui: Ui, model: RoomModel) {
         return
     }
     if (layout.rooms.isEmpty()) {
-        Text("Scegli la prima stanza.")
+        SectionHeading("Scegli la prima stanza", "Puoi iniziare dall’ingresso o dal corridoio.")
         for (room in plans) {
-            OutlinedButton({ model.changeLayout(layout.first(room)) }, Modifier.fillMaxWidth()) { Text(room.roomName) }
+            OutlinedCard({ model.changeLayout(layout.first(room)) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RoomThumbnail(room)
+                    Column(Modifier.weight(1f)) {
+                        Text(room.roomName, style = MaterialTheme.typography.titleMedium)
+                        Text("${number(room.geometry.widthM)} × ${number(room.geometry.depthM)} m",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("＋", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.headlineSmall)
+                }
+            }
         }
         return
     }
-    View3DButton(layout.rooms, plans, detail.name)
     Plan(layout.rooms, plans, layout.connections)
+    View3DButton(layout.rooms, plans, detail.name)
     val reachable = layout.reachable().size
     val reach = if (layout.rooms.size == 1) "1 stanza raggiungibile" else "$reachable su ${layout.rooms.size} stanze raggiungibili"
-    Text("${number(layout.totalAreaM2)} m² · $reach")
+    SectionHeading(reach, "Verde per le porte, azzurro per le finestre.")
     fun name(id: String) = plans.find { it.roomId == id }?.roomName ?: id
     for (link in layout.connections) {
         Text("${name(link.fromRoomId)} · ${link.fromDoorId} ↔ ${name(link.toRoomId)} · ${link.toDoorId}")
@@ -191,12 +209,12 @@ fun Builder(ui: Ui, model: RoomModel) {
         Text("Serve una porta libera per ciascuna stanza da collegare.")
         return
     }
-    Text("Scegli una porta della pianta, poi una porta di un’altra stanza. L’app ruota la stanza e allinea i centri. Tolleranza di larghezza 2 cm.")
+    SectionHeading("1   Porta di partenza", "Scegli sulla pianta la porta che comunica con un’altra stanza.")
     for (door in anchors) {
         FilterChip(anchor == door, { anchor = door; issue = null }, { Text(door.label()) })
     }
     if (anchor != null) {
-        Text("Aggancia una stanza")
+        SectionHeading("2   Porta di arrivo", "L’app allinea i centri e ruota la stanza. Le larghezze possono differire al massimo di 2 cm.")
         issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         for (door in targets) {
             OutlinedButton({
@@ -208,4 +226,4 @@ fun Builder(ui: Ui, model: RoomModel) {
     }
 }
 
-private fun Door.label() = "${room.roomName} · ${opening.id} · ${opening.wallId} · ${number(opening.widthM)} m"
+private fun Door.label() = "${room.roomName} · ${directions[opening.wallId]} · ${opening.id} · ${number(opening.widthM)} m"

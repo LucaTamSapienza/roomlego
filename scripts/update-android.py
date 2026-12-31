@@ -22,9 +22,13 @@ PORTS = {("tcp:18443", "tcp:18443"), ("tcp:8000", "tcp:18800")}
 
 
 def version(value):
-    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", value):
-        raise argparse.ArgumentTypeError("Usa una versione numerica, ad esempio 0.5")
-    return tuple(map(int, value.split(".")))
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)*)(?:-rc([1-9][0-9]*))?", value)
+    if not match:
+        raise argparse.ArgumentTypeError("Usa una versione come 0.15, 1.0-rc1 o 1.0")
+    parts = list(map(int, match[1].split(".")))
+    while len(parts) > 1 and not parts[-1]:
+        parts.pop()
+    return tuple(parts), match[2] is None, int(match[2] or 0)
 
 
 def digest(path):
@@ -97,7 +101,8 @@ def safe_to_update(adb):
     except ET.ParseError:
         return False
     labels = {node.get("text") for node in root.iter("node") if node.get("package") == PACKAGE}
-    return {"Edifici", "Aggiorna dal Cloud"} <= labels and "‹ Indietro" not in labels
+    return ("Edifici" in labels and "‹ Indietro" not in labels
+            and bool(labels & {"Aggiorna dal Cloud", "Aggiorna"}))
 
 
 def ready(adb, args, target_code):
@@ -156,7 +161,11 @@ def main():
     args = parser.parse_args()
     if args.timeout <= 0 or not args.model.strip():
         parser.error("Indica un modello e un timeout positivo.")
-    if version(args.to_version) <= version(args.from_version):
+    try:
+        newer = version(args.to_version) > version(args.from_version)
+    except argparse.ArgumentTypeError as error:
+        parser.error(str(error))
+    if not newer:
         parser.error("La versione di destinazione deve essere superiore.")
     try:
         update(args, time.monotonic() + args.timeout)

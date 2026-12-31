@@ -3,7 +3,9 @@ package it.roomlego
 import kotlin.math.abs
 import kotlin.math.min
 
-internal data class TimedPose(val timeNs: Long, val pose: Pose)
+internal data class TimedPose(
+    val timeNs: Long, val pose: Pose, val held: Boolean = false, val stable: Boolean = !held
+)
 
 internal fun poseAt(before: TimedPose?, after: TimedPose?, timeNs: Long): Pose? {
     val left = before?.takeIf { timeNs - it.timeNs in 0..60_000_000 }
@@ -35,7 +37,7 @@ internal fun frameTime(raw: Long, realtime: Boolean, elapsed: Long, monotonic: L
 internal data class Selected<T>(val sample: TimedPose, val variance: Double, val pixels: T)
 internal data class SweepGuide(
     val target: Int, val delta: Double, val candidate: Boolean, val pitchError: Double = 0.0,
-    val roll: Double = 0.0, val tooFast: Boolean = false
+    val roll: Double = 0.0, val tooFast: Boolean = false, val holding: Boolean = false
 )
 
 internal class Sweep<T>(private val start: Pose) {
@@ -66,7 +68,12 @@ internal class Sweep<T>(private val start: Pose) {
                     speedOrigin = sample
                 }
             }
-            if (abs(delta) <= 5 && abs(pose.roll) <= 8 && abs(pose.pitch - origin.pitch) <= 8 &&
+            if (sample.held && best != null) {
+                best = null
+                bestScore = 0.0
+            }
+            val tolerance = if (sample.held) 3 else 5
+            if (sample.stable && abs(delta) <= tolerance && abs(pose.roll) <= 8 && abs(pose.pitch - origin.pitch) <= 8 &&
                 !tooFast && variance.isFinite() && isSharp(variance)) {
                 // Il limite riduce il peso dei bordi molto contrastati rispetto alla posa.
                 val motion = ((speed - 10.0).coerceAtLeast(0.0) / 10.0)
@@ -77,7 +84,7 @@ internal class Sweep<T>(private val start: Pose) {
                 }
             }
             val winner = best
-            val passed = delta <= -3 || (saved.size == VIDEO_FRAME_COUNT - 1 && delta <= 0)
+            val passed = sample.held || delta <= -3 || (saved.size == VIDEO_FRAME_COUNT - 1 && delta <= 0)
             if (winner != null && passed) {
                 saved.add(winner)
                 best = null
@@ -85,7 +92,7 @@ internal class Sweep<T>(private val start: Pose) {
                 delta = correction(videoAngle(saved.size), pose.relativeTo(saved.first().sample.pose))
             }
         }
-        return SweepGuide(saved.size, delta, best != null, pitchError, pose.roll, tooFast)
+        return SweepGuide(saved.size, delta, best != null, pitchError, pose.roll, tooFast, sample.held)
     }
 }
 

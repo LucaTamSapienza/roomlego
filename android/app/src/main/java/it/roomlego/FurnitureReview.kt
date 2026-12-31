@@ -73,7 +73,8 @@ internal data class FurnitureCheck(
     val item: Furniture,
     val evidence: FurnitureReview?,
     val overlap: Furniture?,
-    val invalid: Boolean
+    val invalid: Boolean,
+    val outsideOverlap: Boolean
 ) {
     val alternative get() = evidence?.alternative?.takeIf { it != item.type && it in furnitureCatalog }
     val uncertain get() = invalid || item.needsReview || overlap != null
@@ -85,10 +86,20 @@ internal fun Floorplan.furnitureChecks(invalid: Set<PlanElement>): List<Furnitur
     val footprints = furniture.associateWith { it.footprint(placement) }
     return furniture.map { item ->
         val bounds = footprints.getValue(item)
-        val overlap = furniture.firstOrNull { other ->
+        val evidence = review?.get(item.id)
+        val overlaps = furniture.filter { other ->
             item.type != other.type && bounds.sharedFraction(footprints.getValue(other)) >= 0.8 - 1e-12
         }
-        FurnitureCheck(item, review?.get(item.id), overlap, PlanElement.Item(item.id) in invalid)
+        // A wall-mounted object can legitimately overlap a cabinet in plan.
+        // Require independent outside-room flags in the same source photo.
+        val outside = if (evidence?.placement == "outside_room" && item.needsReview) {
+            overlaps.firstOrNull { other ->
+                val source = review?.get(other.id)
+                other.needsReview && source?.placement == "outside_room" && source.frame == evidence.frame
+            }
+        } else null
+        FurnitureCheck(item, evidence, outside ?: overlaps.firstOrNull(),
+            PlanElement.Item(item.id) in invalid, outside != null)
     }.sortedWith(compareByDescending<FurnitureCheck> { it.invalid }
         .thenByDescending { it.overlap != null }
         .thenByDescending { it.item.needsReview }
@@ -102,12 +113,13 @@ internal fun Floorplan.discardFurniture(id: String) = copy(
 )
 
 internal fun List<FurnitureCheck>.backgroundGroups() = filter {
-    it.item.needsReview && it.evidence?.placement == "background"
+    it.item.needsReview && (it.evidence?.placement == "background" || it.outsideOverlap)
 }.groupBy { it.evidence!!.frame }.filterValues { it.size >= 2 }
 
-internal fun Floorplan.discardBackground(frame: Int): Floorplan {
+internal fun Floorplan.discardBackground(frame: Int, selection: Set<String>): Floorplan {
     val items = furnitureChecks(emptySet()).backgroundGroups()[frame] ?: return this
-    val ids = items.map { it.item.id }.toSet()
+    val ids = items.map { it.item.id }.intersect(selection)
+    if (ids.isEmpty()) return this
     return copy(furniture = furniture.filterNot { it.id in ids },
         review = review?.minus(ids)?.takeIf { it.isNotEmpty() })
 }

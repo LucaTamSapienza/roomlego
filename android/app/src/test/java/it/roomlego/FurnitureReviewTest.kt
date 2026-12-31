@@ -43,8 +43,8 @@ class FurnitureReviewTest {
         val other = desk.copy(id = "F4")
         val plan = room.copy(furniture = listOf(desk, desk.copy(id = "F2"), edited, other),
             review = mapOf("F1" to far, "F2" to far, "F3" to far, "F4" to far.copy(frame = 1)))
-        assertEquals(plan, plan.discardBackground(1))
-        val cleaned = plan.discardBackground(0)
+        assertEquals(plan, plan.discardBackground(1, setOf("F4")))
+        val cleaned = plan.discardBackground(0, setOf("F1", "F2", "F3", "F4"))
         assertEquals(listOf(edited, other), cleaned.furniture)
         assertEquals(setOf("F3", "F4"), cleaned.review?.keys)
         assertEquals(4, plan.furniture.size)
@@ -120,5 +120,28 @@ class FurnitureReviewTest {
         assertEquals(listOf("F2", "F3", "F4"), after.furniture.map { it.id })
         assertEquals(setOf("F2", "F3", "F4"), after.review?.keys)
         assertEquals(4, before.furniture.size)
+    }
+
+    @Test
+    fun wallReviewRequiresAPendingOutsidePairInOnePhotoAndExplicitSelection() {
+        val outside = evidence.copy(placement = "outside_room")
+        val unrelated = desk.copy(id = "F2", type = "tv")
+        val otherFrame = desk.copy(id = "F3", type = "chair")
+        val edited = desk.copy(id = "F4", type = "cabinet", needsReview = false)
+        val distant = desk.copy(id = "F5", type = "chair", xM = desk.xM + 1.8)
+        val partner = desk.copy(id = "F6", type = "radiator")
+        val before = room.copy(furniture = listOf(unrelated, desk, otherFrame, edited, distant),
+            review = mapOf("F1" to outside, "F2" to evidence.copy(placement = "wall_mounted"),
+                "F3" to outside.copy(frame = 1), "F4" to outside, "F5" to outside, "F6" to outside))
+        assertTrue(before.furnitureChecks(emptySet()).backgroundGroups().isEmpty())
+        val plan = before.copy(furniture = before.furniture + partner)
+        val group = plan.furnitureChecks(emptySet()).backgroundGroups().getValue(0)
+        assertEquals(setOf("F1", "F6"), group.map { it.item.id }.toSet())
+        assertSame(plan, plan.discardBackground(0, emptySet()))
+        val after = plan.discardBackground(0, setOf("F2", "F3", "F4", "F5", "F6"))
+        assertEquals(before.furniture, after.furniture)
+        assertEquals(before.review!! - "F6", after.review)
+        assertTrue(after.furnitureChecks(emptySet()).backgroundGroups().isEmpty())
+        assertEquals(6, plan.furniture.size)
     }
 }

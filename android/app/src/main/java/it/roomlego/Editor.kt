@@ -273,8 +273,8 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 change(plan.discardCrops(ids), null)
                 issue = "Ritagli esclusi · Usa Annulla per ripristinarli."
             },
-            discardBackground = { frame ->
-                change(plan.discardBackground(frame), null)
+            discardBackground = { frame, ids ->
+                change(plan.discardBackground(frame, ids), null)
                 issue = "Arredi esclusi · Usa Annulla per ripristinarli."
             },
             discard = { check ->

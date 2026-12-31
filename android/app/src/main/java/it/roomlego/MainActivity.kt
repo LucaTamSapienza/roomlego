@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         ?: sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }
     private val matrix = FloatArray(9)
     private var sampleTime = 0L
+    private var sensorClock = SensorClock()
     private var sensorReady by mutableStateOf(false)
     private var pose by mutableStateOf<Pose?>(null)
     private val model by viewModels<RoomModel>()
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        sensorClock = SensorClock()
         sensorReady = rotation?.let {
             sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         } ?: false
@@ -129,9 +131,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             return
         }
         SensorManager.getRotationMatrixFromVector(matrix, event.values)
-        sampleTime = event.timestamp
-        pose = Pose.fromMatrix(matrix)
-        recording?.sensor(event, pose)
+        val arrival = SystemClock.elapsedRealtimeNanos()
+        val aligned = sensorClock.align(event.timestamp, arrival)
+        val current = Pose.fromMatrix(matrix)
+        if (aligned != null || current == null) {
+            sampleTime = aligned ?: 0L
+            pose = current
+        }
+        recording?.sensor(event, current, arrival, aligned)
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit

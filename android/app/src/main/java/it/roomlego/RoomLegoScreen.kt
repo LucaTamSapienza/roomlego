@@ -630,7 +630,8 @@ internal fun CaptureScreen(
         val hint = framingHint(pose, field.takeUnless { videoMode && metadata.calibration == null },
             floorTarget(metadata.declaredDimensionsM),
             metadata.calibration?.cameraHeightM ?: 1.45)
-        Text("$hint Includi la base dei mobili.",
+        val tilt = if (pose.pitch < -20) " Inclinazione ${abs(pose.pitch).roundToInt()}°. Punta a 10–18° verso il basso." else " Includi la base dei mobili."
+        Text("$hint$tilt",
             style = MaterialTheme.typography.bodyMedium)
     }
     AndroidView(factory = { preview }, modifier = Modifier.fillMaxWidth().height(if (videoMode) 220.dp else 300.dp)
@@ -665,6 +666,9 @@ private fun VideoGuide(guide: SweepGuide) {
         abs(guide.roll) > 8 -> "Raddrizza il telefono e mantienilo in verticale."
         guide.pitchError > 8 -> "Riporta il telefono all’inclinazione iniziale. Punta più in basso."
         guide.pitchError < -8 -> "Riporta il telefono all’inclinazione iniziale. Punta più in alto."
+        guide.holding && abs(guide.delta) <= 3 -> "Fermati un istante su un dettaglio illuminato."
+        guide.holding && guide.delta < 0 -> "Torna a sinistra di $degrees° e fermati."
+        guide.holding -> "Ruota a destra di $degrees° e fermati."
         guide.delta < -5 && !guide.candidate -> "Torna a sinistra di $degrees° e rallenta."
         guide.tooFast -> "Rallenta. Mantieni l’obiettivo sullo stesso punto."
         guide.candidate -> "Continua lentamente a destra."
@@ -672,7 +676,8 @@ private fun VideoGuide(guide: SweepGuide) {
         else -> "Ruota lentamente a destra di $degrees°."
     }
     val angle = videoAngle(guide.target).toString().removeSuffix(".0").replace('.', ',')
-    Text("Video · ${guide.target}/$VIDEO_FRAME_COUNT · Obiettivo $angle°",
+    val mode = if (guide.holding) "Con pause" else "Video"
+    Text("$mode · ${guide.target}/$VIDEO_FRAME_COUNT · Obiettivo $angle°",
         fontWeight = FontWeight.Bold)
     LinearProgressIndicator(progress = { guide.target.toFloat() / VIDEO_FRAME_COUNT }, modifier = Modifier.fillMaxWidth())
     Text(instruction, color = MaterialTheme.colorScheme.primary)

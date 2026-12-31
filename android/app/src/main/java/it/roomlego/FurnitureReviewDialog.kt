@@ -33,7 +33,7 @@ internal fun FurnitureReviewDialog(
     ui: Ui, checks: List<FurnitureCheck>, current: FurnitureCheck?, close: () -> Unit,
     inspect: (PlanElement.Item) -> Unit, locate: (PlanElement.Item) -> Unit, edit: () -> Unit,
     keep: (FurnitureCheck) -> Unit, reclassify: (FurnitureCheck, String) -> Unit,
-    discard: (FurnitureCheck) -> Unit, discardBackground: (Int) -> Unit,
+    discard: (FurnitureCheck) -> Unit, discardBackground: (Int, Set<String>) -> Unit,
     discardCrops: (Set<String>) -> Unit
 ) {
     var listing by remember { mutableStateOf(current == null) }
@@ -43,24 +43,16 @@ internal fun FurnitureReviewDialog(
     val crops = remember(checks) { checks.isolatedCrops() }
     var reviewingCrops by remember { mutableStateOf(false) }
     if (reviewingCrops && crops.isNotEmpty()) {
-        CropReview(ui, crops, { reviewingCrops = false }, discardCrops)
+        ReviewSelection(ui, crops, "Ai bordi delle foto",
+            "Questi arredi compaiono solo in parte. Seleziona eventuali doppioni o errori.",
+            { reviewingCrops = false }, discardCrops)
         return
     }
     val frame = background
     if (frame != null && frame in groups) {
-        val batch = groups.getValue(frame)
-        AlertDialog(onDismissRequest = { background = null },
-            title = { Text("Oltre la parete? · Foto ${frame + 1}") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Questi arredi sembrano oltre le misure della stanza. Controlla se fanno parte di un altro ambiente.")
-                    ReviewPhoto(ui, batch.first().evidence!!)
-                    Text(batch.joinToString { "${it.item.name} · ${it.item.id}" })
-                    Text("Puoi annullare la rimozione nell’editor.")
-                }
-            },
-            confirmButton = { Button({ discardBackground(frame) }) { Text("Escludi ${batch.size}") } },
-            dismissButton = { TextButton({ background = null }) { Text("Indietro") } })
+        ReviewSelection(ui, groups.getValue(frame), "Oltre la parete? · Foto ${frame + 1}",
+            "La distanza stimata supera le misure della stanza. Seleziona solo gli arredi di un altro ambiente.",
+            { background = null }) { ids -> discardBackground(frame, ids) }
         return
     }
     if (listing || current == null) {
@@ -219,17 +211,24 @@ private fun ReviewPhoto(ui: Ui, evidence: FurnitureReview) {
 }
 
 @Composable
-private fun CropReview(ui: Ui, crops: List<FurnitureCheck>, close: () -> Unit, discard: (Set<String>) -> Unit) {
-    var selected by remember(crops) { mutableStateOf(emptySet<String>()) }
+private fun ReviewSelection(
+    ui: Ui, batch: List<FurnitureCheck>, title: String, hint: String,
+    close: () -> Unit, discard: (Set<String>) -> Unit
+) {
+    var selected by remember(batch) { mutableStateOf(emptySet<String>()) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Ai bordi delle foto") },
+        title = { Text(title) },
         text = {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
                 item {
-                    Text("Questi arredi compaiono solo in parte. Seleziona eventuali doppioni o errori. Puoi annullare nell’editor.")
+                    Text("$hint Puoi annullare nell’editor.")
+                    val all = selected.size == batch.size
+                    TextButton({
+                        selected = if (all) emptySet() else batch.map { it.item.id }.toSet()
+                    }) { Text(if (all) "Deseleziona tutti" else "Seleziona tutti") }
                 }
-                items(crops, key = { it.item.id }) { check ->
+                items(batch, key = { it.item.id }) { check ->
                     val id = check.item.id
                     val evidence = requireNotNull(check.evidence)
                     Column(Modifier.fillMaxWidth().toggleable(id in selected, role = Role.Checkbox) {

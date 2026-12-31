@@ -70,15 +70,17 @@ internal class VideoTake(
     private val lock = Object()
     private val poses = ArrayDeque<TimedPose>()
     private val log = if (archive) StringBuilder("elapsed_ns,type,x,y,z,w,frame,variance\n") else null
-    private var lastMatch = started
+    private val sync = VideoSync(started)
+    private val holds = HoldHistory()
     @Volatile private var stopped = false
 
     fun stop() {
         stopped = true
     }
 
-    fun sensor(event: SensorEvent, pose: Pose?) {
-        if (stopped || event.timestamp < started) return
+    fun sensor(event: SensorEvent, pose: Pose?, arrival: Long = SystemClock.elapsedRealtimeNanos(),
+               aligned: Long? = event.timestamp) {
+        if (stopped || arrival < started) return
         val type = when (event.sensor.type) {
             Sensor.TYPE_GAME_ROTATION_VECTOR -> "game_rotation_vector"
             Sensor.TYPE_ROTATION_VECTOR -> "rotation_vector"
@@ -87,12 +89,17 @@ internal class VideoTake(
             else -> return
         }
         synchronized(lock) {
-            if (pose != null) {
-                poses.addLast(TimedPose(event.timestamp, pose))
-                if (poses.size > 64) poses.removeFirst()
+            if (type.endsWith("rotation_vector")) holds.add(event.timestamp, arrival, pose)
+            if (pose != null && aligned != null && aligned >= started) {
+                if (poses.isNotEmpty() && poses.last().timeNs >= aligned) poses.clear()
+                poses.addLast(TimedPose(aligned, pose))
+                if (poses.size > 128) poses.removeFirst()
                 lock.notifyAll()
             }
             log?.apply {
+                if (pose != null && aligned != null && aligned != event.timestamp) {
+                    append(aligned).append(",sensor_offset_ns,").append(aligned - event.timestamp).append(",,,,,\n")
+                }
                 append(event.timestamp).append(',').append(type)
                 for (i in 0..3) append(',').append(event.values.getOrNull(i) ?: "")
                 append(",,\n")
@@ -117,22 +124,25 @@ internal class VideoTake(
             val monotonic = System.nanoTime()
             val now = SystemClock.elapsedRealtimeNanos()
             val time = frameTime(image.imageInfo.timestamp, realtime, now, monotonic)
-            val pose = time?.takeIf { it > lastMatch }?.let(::match)
-            if (time == null || pose == null) {
-                if (now - lastMatch > 3_000_000_000) {
+            val wasHolding = sync.holding
+            val sample = sync.sample(now, time, ::match) {
+                synchronized(lock) { holds.read(SystemClock.elapsedRealtimeNanos()) }
+            }
+            if (stopped) return
+            if (sample == null) {
+                if (sync.expired(now)) {
                     stopped = true
-                    fail("Sincronizzazione con il sensore assente. Riprova o usa le foto manuali.")
+                    fail("Sensore di rotazione assente. Raddrizza il telefono o usa le foto manuali.")
                 }
                 return
             }
-            if (stopped) return
-            lastMatch = time
+            if (!wasHolding && sync.holding) android.util.Log.i("RoomLegoVideo", "Stationary guidance enabled")
             val plane = image.planes[0]
             val buffer = plane.buffer
-            val variance = lumaVariance(image.width, image.height, plane.rowStride) {
+            val variance = if (!sample.stable) Double.NaN else lumaVariance(image.width, image.height, plane.rowStride) {
                 buffer.get(it).toInt() and 255
             }
-            val guide = sweep.offer(TimedPose(time, pose), variance) { VideoFrame(image, it) }
+            val guide = sweep.offer(sample, variance) { VideoFrame(image, it) }
             val frames = sweep.result
             if (frames == null) {
                 progress(guide)
@@ -143,7 +153,7 @@ internal class VideoTake(
                 log?.apply {
                     frames.forEachIndexed { index, frame ->
                         val p = frame.sample.pose
-                        append(frame.sample.timeNs).append(",frame_deg,")
+                        append(frame.sample.timeNs).append(if (frame.sample.held) ",held_frame_deg," else ",frame_deg,")
                         append(p.heading).append(',').append(p.pitch).append(',').append(p.roll)
                         append(",,").append(index).append(',').append(frame.variance).append('\n')
                     }

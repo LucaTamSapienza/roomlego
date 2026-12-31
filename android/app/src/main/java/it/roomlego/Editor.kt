@@ -10,7 +10,13 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -116,31 +122,26 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud"
         else -> "Proposta · v0"
     }
-    Column(Modifier.fillMaxSize().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(::leave, enabled = !ui.busy, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("‹ Indietro")
+    Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EditorHeader(room.roomName, status, "Indietro", ::leave, enabled = !ui.busy, warning = ui.conflict) {
+            if (editable && batch == null) {
+                EditorIcon(UndoIcon, "Annulla ultima modifica", enabled && history.isNotEmpty(), ::undo)
+                EditorAction("Salva", { model.saveRoom(plan) }, Modifier.widthIn(min = 70.dp),
+                    enabled, primary = dirty)
+            } else if (!editable) {
+                EditorIcon(Icons.Default.Info, "Dettagli") { panel = Panel.DETAILS }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                Text(room.roomName, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge)
-                Text(status, style = MaterialTheme.typography.labelMedium,
-                    color = if (ui.conflict) colors.error else colors.primary)
-            }
-            if (editable && batch == null) Button({ model.saveRoom(plan) }, enabled = enabled, shape = MaterialTheme.shapes.small) {
-                Text("Salva")
-            } else if (!editable) TextButton({ panel = Panel.DETAILS }) { Text("Dettagli") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (batch == null) OutlinedButton({ panel = Panel.LIST }, Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
-                Text("Elenco")
-            }
-            if (batch == null && plan.furniture.isNotEmpty()) {
-                OutlinedButton({
-                    select(null)
-                    openingsOnly = !openingsOnly
-                }, Modifier.weight(1.35f), contentPadding = PaddingValues(3.dp)) {
-                    Text(if (openingsOnly) "Mostra tutto" else "Solo aperture")
+            if (batch == null) {
+                EditorAction("Elenco", { panel = Panel.LIST }, Modifier.weight(1f), icon = Icons.AutoMirrored.Filled.List)
+                if (plan.furniture.isNotEmpty()) {
+                    val filter = if (openingsOnly) "Solo aperture. Mostra gli arredi" else "Arredi visibili. Mostra solo le aperture"
+                    EditorAction(if (openingsOnly) "Solo aperture" else "Arredi", {
+                        select(null)
+                        openingsOnly = !openingsOnly
+                    }, Modifier.weight(1.1f).semantics { contentDescription = filter },
+                        icon = if (openingsOnly) null else Icons.Default.Check)
                 }
             }
             Box(Modifier.weight(1f)) {
@@ -163,7 +164,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         Surface(Modifier.fillMaxWidth().heightIn(max = inspectorHeight),
             color = colors.surface, shape = MaterialTheme.shapes.large) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) inspector@{
+                verticalArrangement = Arrangement.spacedBy(6.dp)) inspector@{
                 if (batch != null) {
                     BatchControls(group, enabled)
                     return@inspector
@@ -179,134 +180,108 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     currentCheck?.overlap != null -> "Forte sovrapposizione con ${currentCheck.overlap.name} · Apri Verifica."
                     currentCheck?.item?.needsReview == true -> "Controlla la proposta in Verifica."
                     target is PlanElement.Aperture && plan.opening(target).needsReview -> "Controlla la posizione e le eventuali sovrapposizioni."
-                    target is PlanElement.Item && editable -> "Trascina per spostare · La linea bianca indica il retro"
-                    target is PlanElement.Aperture && editable -> "Trascina per spostare · Misure per la precisione"
+                    target is PlanElement.Item && editable -> "Trascina per spostare. La linea bianca indica il retro."
+                    target is PlanElement.Aperture && editable -> "Trascina per spostare. Usa Misure per la precisione."
                     editable && room.syncStatus == "PENDING_SYNC" -> "In attesa del Cloud. Aggiorna stato per verificare."
                     ui.remoteUpdate != null -> ui.remoteUpdate
                     target == null && openingsOnly -> "Arredi nascosti anche in 3D. Salva e Pubblica includono tutti gli arredi."
                     target == null && editable -> "Tocca una parete o un oggetto per modificarlo. Pizzica per ingrandire."
                     else -> null
                 }
-                // Keep the plan stationary while the selection changes.
                 val warning = ui.failed || issue != null || invalid.isNotEmpty() || ui.conflict
-                if (hint != null) Text(hint, color = if (warning) colors.error else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall, minLines = 1)
-                ui.listenerError?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodySmall) }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(target?.let { plan.label(it) } ?: "${number(plan.geometry.areaM2)} m²",
-                            style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val details = when (target) {
-                            null -> plan.objectCounts()
-                            is PlanElement.Wall -> "${number(plan.geometry.length(target.id))} m"
-                            is PlanElement.Item -> plan.item(target).let { "X ${number(it.xM)} · Y ${number(it.yM)} m" }
-                            is PlanElement.Aperture -> "Larghezza ${number(plan.opening(target).widthM)} m"
-                        }
-                        Text(details, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val details = when (target) {
+                    null -> plan.objectCounts()
+                    is PlanElement.Wall -> "${number(plan.geometry.length(target.id))} m"
+                    is PlanElement.Item -> plan.item(target).let {
+                        "X ${number(it.xM)} · Y ${number(it.yM)} m · ${it.angle}°"
                     }
-                    if (editable) {
-                        if (checks.isNotEmpty() && (target == null || currentCheck != null)) {
-                            val count = checks.count { it.uncertain }
-                            FilledTonalButton({ panel = Panel.REVIEW }, enabled = enabled, contentPadding = PaddingValues(8.dp)) {
-                                Text(if (currentCheck != null) "Verifica" else if (count > 0) "Arredi · $count" else "Arredi")
-                            }
-                        }
-                        if (history.isNotEmpty()) TextButton(::undo, enabled = enabled && history.isNotEmpty(), contentPadding = PaddingValues(6.dp)) {
-                            Text("Annulla")
-                        }
-                        if (target != null) {
-                            TextButton({ select(null) }, contentPadding = PaddingValues(6.dp)) { Text("Chiudi") }
-                        }
+                    is PlanElement.Aperture -> "Larghezza ${number(plan.opening(target).widthM)} m"
+                }
+                InspectorHeading(
+                    target?.let { plan.label(it) } ?: "${number(plan.geometry.areaM2)} m²",
+                    details, if (target != null) ({ select(null) }) else null
+                ) {
+                    if (editable && checks.isNotEmpty() && (target == null || currentCheck != null)) {
+                        val count = checks.count { it.uncertain }
+                        val label = if (currentCheck != null) "Verifica" else if (count > 0) "Arredi · $count" else "Arredi"
+                        EditorAction(label, { panel = Panel.REVIEW }, enabled = enabled)
                     }
                 }
                 if (editable) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         when (target) {
-                            is PlanElement.Wall -> {
-                                OpeningButtons(enabled) { kind ->
-                                    val opening = plan.insertOpening(target.id, kind)
-                                    if (opening == null) issue = "Spazio insufficiente. Scegli un’altra parete."
-                                    else change(plan.replace(opening), PlanElement.Aperture(opening.id))
-                                }
+                            is PlanElement.Wall -> OpeningButtons(enabled) { kind ->
+                                val opening = plan.insertOpening(target.id, kind)
+                                if (opening == null) issue = "Spazio insufficiente. Scegli un’altra parete."
+                                else change(plan.replace(opening), PlanElement.Aperture(opening.id))
                             }
                             null -> {
-                                Button({ panel = Panel.ADD }, Modifier.weight(1f), enabled = enabled,
-                                    shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(8.dp)) {
-                                    Text("+ Aggiungi")
-                                }
-                                OutlinedButton({ panel = Panel.DIMENSIONS }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(6.dp)) { Text("Misure") }
+                                EditorAction("Aggiungi", { panel = Panel.ADD }, Modifier.weight(1f),
+                                    enabled, primary = true, icon = Icons.Default.Add)
+                                EditorAction("Misure", { panel = Panel.DIMENSIONS }, Modifier.weight(1f), enabled)
                             }
-                            is PlanElement.Item -> {
-                                val item = plan.item(target)
-                                Button({ panel = Panel.MOVE }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(4.dp)) { Text("Sposta") }
-                                OutlinedButton({
-                                    val rotated = item.turn(plan.geometry)
-                                    if (rotated == null) issue = "Spazio insufficiente per ruotare."
-                                    else change(plan.replace(rotated), target)
-                                }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
-                                    Text("↻ 90°")
+                            is PlanElement.Item, is PlanElement.Aperture -> {
+                                EditorAction("Sposta", { panel = Panel.MOVE }, Modifier.weight(1f), enabled, primary = true)
+                                if (target is PlanElement.Item) {
+                                    RotateAction(enabled) {
+                                        val rotated = plan.item(target).turn(plan.geometry)
+                                        if (rotated == null) issue = "Spazio insufficiente per ruotare."
+                                        else change(plan.replace(rotated), target)
+                                    }
+                                } else if (canMarkPhoto) {
+                                    EditorAction("Da foto", { panel = Panel.PHOTO }, Modifier.weight(1f), enabled)
                                 }
-                                OutlinedButton({
-                                    val copy = plan.duplicateAlongRow(item, removed)
+                                EditorAction("Misure", {
+                                    panel = if (target is PlanElement.Item) Panel.ITEM else Panel.OPENING
+                                }, Modifier.weight(1f), enabled)
+                            }
+                        }
+                        EditorMenu { dismiss ->
+                            if (target is PlanElement.Item) {
+                                EditorMenuItem("Duplica in fila", dismiss, enabled) {
+                                    val copy = plan.duplicateAlongRow(plan.item(target), removed)
                                     if (copy == null) issue = "Serve spazio libero accanto all’arredo per duplicarlo."
                                     else change(plan.replace(copy), PlanElement.Item(copy.id))
-                                }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
-                                    Text("Duplica")
                                 }
-                                FilledTonalButton({ panel = Panel.ITEM }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(4.dp)) { Text("Misure") }
                             }
-                            is PlanElement.Aperture -> {
-                                FilledTonalButton({ panel = Panel.OPENING },
-                                    Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) { Text("Misure") }
-                                if (canMarkPhoto) FilledTonalButton({ panel = Panel.PHOTO }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(4.dp)) { Text("Da foto") }
-                                Button({ panel = Panel.MOVE }, Modifier.weight(1f), enabled = enabled,
-                                    contentPadding = PaddingValues(4.dp)) { Text("Sposta") }
+                            if (target is PlanElement.Wall) {
+                                EditorMenuItem("Aggiungi arredo", dismiss, enabled && plan.furniture.size + removed.size < 512) {
+                                    panel = Panel.ITEM
+                                }
+                            } else if (plan.furniture.isNotEmpty() || plan.openings.isNotEmpty()) {
+                                EditorMenuItem("Seleziona più", dismiss, enabled, action = group.begin)
+                            }
+                            if (target == null && removed.isNotEmpty()) {
+                                EditorMenuItem("Ripristina doppioni", dismiss, enabled) {
+                                    change(plan.copy(furniture = plan.furniture + removed), null, emptyList())
+                                }
+                            } else if (target == null && duplicates.isNotEmpty()) {
+                                EditorMenuItem("Doppioni · ${duplicates.size}", dismiss, enabled) { panel = Panel.DUPLICATES }
+                            }
+                            if (target != null && target !is PlanElement.Wall) {
+                                EditorMenuItem("Elimina", dismiss, enabled, destructive = true) { panel = Panel.DELETE }
+                            }
+                            HorizontalDivider()
+                            EditorMenuItem("Dettagli", dismiss) { panel = Panel.DETAILS }
+                            EditorMenuItem("Pubblica", dismiss,
+                                enabled && invalid.isEmpty() && room.syncStatus == "SYNCED" && !ui.conflict) {
+                                panel = Panel.PUBLISH
                             }
                         }
-                    }
-                    if (target !is PlanElement.Wall && (plan.furniture.isNotEmpty() || plan.openings.isNotEmpty())) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(group.begin, Modifier.weight(1f), enabled = enabled,
-                                contentPadding = PaddingValues(4.dp)) { Text("Seleziona più") }
-                            if (target != null) TextButton({ panel = Panel.DELETE }, Modifier.weight(1f),
-                                enabled = enabled) { Text("Elimina", color = colors.error) }
-                        }
-                    }
-                    if (target is PlanElement.Wall) {
-                        OutlinedButton({ panel = Panel.ITEM }, Modifier.fillMaxWidth(),
-                            enabled = enabled && plan.furniture.size + removed.size < 512) { Text("+ Arredo") }
                     }
                     if (ui.conflict || room.syncStatus == "PENDING_SYNC") {
-                        OutlinedButton({ model.refreshRoom(plan) }, Modifier.fillMaxWidth(), enabled = enabled) {
-                            Text(if (ui.conflict) "Ricarica dal Cloud" else "Aggiorna stato")
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton({ panel = Panel.DETAILS }, Modifier.weight(1f),
-                            contentPadding = PaddingValues(4.dp)) { Text("Dettagli") }
-                        if (target == null && (duplicates.isNotEmpty() || removed.isNotEmpty())) {
-                            if (removed.isNotEmpty()) TextButton({
-                                change(plan.copy(furniture = plan.furniture + removed), null, emptyList())
-                            }, Modifier.weight(1f), enabled = enabled, contentPadding = PaddingValues(4.dp)) {
-                                Text("Ripristina doppioni")
-                            } else TextButton({ panel = Panel.DUPLICATES }, Modifier.weight(1f),
-                                enabled = enabled, contentPadding = PaddingValues(4.dp)) { Text("Doppioni · ${duplicates.size}") }
-                        }
-                        FilledTonalButton({ panel = Panel.PUBLISH }, Modifier.weight(1.2f), shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(4.dp),
-                            enabled = enabled && invalid.isEmpty() && room.syncStatus == "SYNCED" && !ui.conflict) {
-                            Text("Pubblica")
-                        }
+                        EditorAction(if (ui.conflict) "Ricarica dal Cloud" else "Aggiorna stato",
+                            { model.refreshRoom(plan) }, Modifier.fillMaxWidth(), enabled)
                     }
                 } else if (ui.archivedEdit != null) {
                     OutlinedButton({ panel = Panel.ARCHIVE }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
                         Text("Confronta bozza locale")
                     }
                 }
+                if (hint != null) Text(hint, color = if (warning) colors.error else colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.editorMetric, minLines = 2)
+                ui.listenerError?.let { Text(it, color = colors.error, style = MaterialTheme.typography.editorMetric) }
             }
         }
     }

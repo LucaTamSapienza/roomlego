@@ -1,6 +1,16 @@
-# RoomLego Casa · Android RC12
+# RoomLego Casa · Android RC13
 
-These are Android screenshots from a 1080 × 2280 emulator with a synthetic apartment. The furniture and walls in each preview come from the room data. The home, building creation, archive and benchmark screens are from RC12. The floor plan, list, selected room and 3D views are from RC11. The scan, editor and publication examples are from RC10. The camera view uses the Android emulator's virtual scene.
+These are Android screenshots from a 1080 × 2280 emulator with a synthetic apartment. The furniture and walls in each preview come from the room data. The home, building creation, archive and benchmark screens are from RC12. The building actions, room viewer and opening selection are from RC13. The building plan, list, selected room and building overview are from RC11. The scan, editor and publication examples are from RC10. The camera view uses the Android emulator's virtual scene.
+
+## Room navigation
+
+| Building actions | Interactive room | Inspecting a door |
+| --- | --- | --- |
+| ![Four actions for the current building](casa/nativeActions.png) | ![The room fills the canvas behind both rows of controls](casa/nativeRoom.png) | ![Selected door, width and type controls](casa/nativeDoor.png) |
+
+Open **⋯** beside the building name to connect rooms, view saved scans, refresh or run performance tests. Search and trash are at the end of the room list when available. Notification preferences are under account settings.
+
+Choose a room and tap **3D** or **Esplora in 3D**. The room viewer replaces the map in the activity. **Pianta** opens the 2D plan, **Arredi** filters the element list and **Aperture** selects a door or window. On a published room, tap a type to cycle through existing openings. On a draft you own, tapping a type converts the selection. If there are no openings, only an editable draft offers to add one.
 
 ## Browse the building
 
@@ -34,9 +44,9 @@ Choose **Aggiungi stanza** and enter the dimensions or use **Misura con il telef
 
 ## Edit, connect and publish
 
-| Furniture | Door selection | 3D room |
-| --- | --- | --- |
-| ![Six quick choices in the catalog](casa/nativeCatalog.png) | ![An exterior door selected in blue](casa/nativeEntrance.png) | ![Interactive room with opaque controls](casa/nativeRoom.png) |
+| Furniture | Entrance selection |
+| --- | --- |
+| ![Six quick choices in the catalog](casa/nativeCatalog.png) | ![An exterior door selected in blue](casa/nativeEntrance.png) |
 
 Tap an object in a draft, choose **Sposta**, then drag in 2D. An overlap message identifies the other item. **Annulla** restores the previous position. In the layout editor a plus marks a free doorway, a check marks a joint and a house marks the entrance. Tap a door to see its room, side and width.
 
@@ -47,6 +57,11 @@ Tap an object in a draft, choose **Sposta**, then drag in 2D. An overlap message
 **Rivedi e pubblica** shows the edited room. Only **Conferma e pubblica** sends the confirmation to the API. After publication the room can be renamed, but its geometry and furniture are locked.
 
 ## Verification on 2 January 2027
+
+- RC13 passed 190 JVM tests in each of debug and release. Android lint reported 0 errors and 12 warnings per variant.
+- On the Android 15 emulator, using the same synthetic five-room building, the screenshots from **3D** and **Esplora in 3D** were pixel-identical. Checked the menu actions, room search, furniture filter, door and window selection, measurement dialog, draft type change and undo. Also checked the viewer at 1080 × 2280 and 480 dpi. The original translucent strips were reported on Android 9 and did not reproduce on the emulator, even in RC12.
+- For a local startup check, force-stop the demo between launches and run `adb shell am start -S -W -n it.roomlego/.MainActivity` with the building cached. Three debug runs on the same emulator gave a median `TotalTime` of 1317 ms for RC12 (1588, 1317, 1189) and 1193 ms for the RC13 preview changes (1183, 1193, 1208). This measures the first displayed activity frame. The preview finishes asynchronously. These samples do not establish device performance.
+- RC13 decodes the card data off the main thread, draws the miniature on a worker and reuses an in-memory bitmap across selection and sheet resizing. Labels and touch targets use the current projection. The cache holds up to 10 MiB of bitmaps and is replaced on account or server changes.
 
 - RC12 passed 187 JVM tests in both variants. In the demo, two saved scans appeared under their respective buildings. A third copy from another account stayed hidden. Replaying a copy created a draft in its original building and exposed it to the benchmark selector. Creating Campus opened the empty building, and reopening it after restarting Android preserved the building. The local Edge accepted the creator and rejected another user. SQLite and the Firestore emulator covered creation retries.
 

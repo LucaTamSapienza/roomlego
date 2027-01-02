@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc12 (build 31)
+# RoomLego · Android 1.0-rc13 (build 32)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -79,7 +79,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc11 --to-version 1.0-rc12 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc12 --to-version 1.0-rc13 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -397,9 +397,18 @@ sulla stanza pubblicata.
 
 ## Gestire le stanze e provare i collegamenti
 
+In **Edifici** la scheda aspetta i dati locali prima di mostrare la pianta o il numero di membri. Un indicatore segnala il caricamento. La miniatura viene disegnata in background e riutilizzata finché dati, account e server restano gli stessi.
+
+Apri **⋯** accanto al nome dell’edificio per **Collega stanze**, **Scansioni salvate**, **Aggiorna dal Cloud** e **Prestazioni**. Le scansioni e le prove qui riguardano il solo edificio. Con almeno cinque stanze trovi **Cerca stanza** in fondo all’elenco. Il **Cestino** compare lì se hai stanze da ripristinare. Gli avvisi sugli edifici sono nelle impostazioni del profilo.
+
 Le stanze collegate sono raggruppate in cima all’elenco. Una linea blu continua distingue ogni gruppo, a partire dalla stanza con l’ingresso di casa. La ricerca conserva la linea anche se mostra un solo risultato del gruppo. **Riprendi bozza 2D** apre le modifiche locali. Per vedere quali porte comunicano, tocca **↔** sulla pianta.
 
-Tocca una riga o un’etichetta sulla pianta. La stanza selezionata ha un contorno blu e il nome su fondo nero. Apri **Misure** per le dimensioni, **Collegamenti** per lavorare sulla pianta condivisa o **Esplora in 3D** per vedere la stanza pubblicata. Per una proposta usa **Modifica stanza**. La freccia in alto ti riporta all’elenco.
+Tocca una riga o un’etichetta sulla pianta. La stanza selezionata ha un contorno blu e il nome su fondo nero. Apri **Misure** per le dimensioni, **Collegamenti** per lavorare sulla pianta condivisa o **Esplora in 3D** per vedere la stanza pubblicata. Il selettore **3D** nella scheda della stanza apre la stessa vista di **Esplora in 3D**. Se sei ancora nell’elenco, **3D** mostra tutto l’edificio.
+
+Nella vista della stanza usa **Pianta** per aprire il 2D, **Arredi** per l’elenco filtrato o **Aperture** per selezionare una porta o finestra. La misura in nero si riferisce all’apertura blu. **Fine** toglie la selezione.
+
+- Nelle stanze pubblicate e nelle proposte altrui, **Porta** e **Finestra** passano all’elemento successivo di quel tipo. **Misure** mostra larghezza, posizione e parete. La geometria resta in sola lettura.
+- Nelle tue proposte, **Modifica stanza** apre l’editor. **Porta** e **Finestra** cambiano il tipo di apertura. Se non ci sono aperture, scegli la parete su cui aggiungerne una. Scorri il pannello per spostare l’apertura o aprire il menu accanto a **Sposta**. Puoi annullare una modifica con la freccia curva.
 
 Se sei l’autore, tocca **⋯** accanto al nome nella scheda della stanza. Le acquisizioni con lo stesso nome restano distinte.
 

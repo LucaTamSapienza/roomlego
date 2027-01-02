@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc12** · [Casa walkthrough](docs/casa.md) · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
+> **Android 1.0-rc13** · [Casa walkthrough](docs/casa.md) · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,11 +8,15 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc12 · 2 January 2027
+## RoomLego 1.0-rc13 · 2 January 2027
 
 **Edifici** now opens **Scansioni salvate** and **Prestazioni** directly. **Nuovo edificio** creates a private building for the signed-in user and opens it for the first scan. The API accepts retries without resetting the building.
 
-The building card shows an isometric preview drawn from the device cache. Open a building, switch between 2D and 3D and tap a room. Drag the handle to expand the list. A continuous blue line groups connected rooms. Select a room to highlight it on the drawing and see its measurements, connections and 3D view. Owners can rename a room or move it to the trash from the room menu. The chain icon opens the shared layout.
+The building card loads a local plan before choosing the preview or list layout. Previews render in the background and use a 10 MiB in-memory cache per active account and server. The building menu opens a bottom sheet with **Collega stanze**, **Scansioni salvate**, **Aggiorna dal Cloud** and **Prestazioni**.
+
+For a selected room, **3D** and **Esplora in 3D** open the same interactive scene. **Pianta** opens the 2D plan, **Arredi** opens the furniture list and **Aperture** selects an existing door or window with its width. Published rooms support inspection. The author of a draft can change the opening type and undo the change.
+
+Open a building, switch between 2D and 3D and tap a room. Drag the handle to expand the list. A continuous blue line groups connected rooms. Select a room to highlight it on the drawing and see its measurements, connections and 3D view. Owners can rename a room or move it to the trash from the room menu. The chain icon opens the shared layout.
 
 After capture, **Controlla il giro** lets you inspect individual frames before submitting the scan. Use **Conserva una copia** to keep a private copy on this device. The publication screen shows the edited room before confirmation.
 

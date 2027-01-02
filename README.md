@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc8** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
+> **Android 1.0-rc9** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,7 +8,9 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc8 · 2 January 2027
+## RoomLego 1.0-rc9 · 2 January 2027
+
+Starting or cancelling **Video guidato** now keeps the camera preview in place. This fixes a crash when the clock dial appeared.
 
 On the building screen, a blue line joins connected rooms in one card. **Riprendi bozza 2D** opens any local changes.
 

@@ -1,8 +1,14 @@
-# RoomLego 1.0-rc3 sul campo
+# RoomLego 1.0-rc9 sul campo
 
 **Prima di pubblicare** controllate le dimensioni, la porta di collegamento e gli arredi. **Salva** mantiene modificabile la bozza sul dispositivo. **Pubblica** blocca geometria e arredi anche per l'autore. Il nome rimane modificabile.
 
 La [visita guidata offline](../benchmarks/results/rc1/demo.html) usa esempi sintetici. Per esercitarsi aprite il file dal checkout con la cartella delle schermate accanto. Le [schermate della RC3](../benchmarks/results/rc3/README.md) mostrano il nuovo editor. I [risultati della RC2](../benchmarks/results/rc2/README.md) separano le prove di interfaccia e di riconoscimento.
+
+## Controllo dell’anteprima video
+
+Prima del giro avviate una scansione di prova. Toccate **Avvia video senza audio** e attendete il quadrante e **Foto 2 di 16**. Annullate la ripresa, confermate e riavviatela. Ripetete passando prima alle otto foto manuali e poi al video. Ogni volta l’anteprima deve restare attiva e il contatore deve ripartire.
+
+Il 2 gennaio 2027 sull’emulatore Android API 35 con fotocamera virtuale, la RC8 ha riprodotto il crash del Huawei al passaggio al quadrante. La RC9 ha superato i tre avvii. Questo controllo copre l’interfaccia e il ciclo di vita della preview. Per verificare l’intero giro e i tempi dei sensori serve il telefono.
 
 ## Prova breve sul telefono
 

@@ -27,6 +27,9 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,7 +64,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var busy by mutableStateOf(false)
     private var error by mutableStateOf<String?>(null)
     private var provider: ProcessCameraProvider? = null
-    private lateinit var preview: PreviewView
+    private var preview: PreviewView? = null
+    private var viewfinder: Preview? = null
+    private val streaming get() = preview?.previewStreamState?.value == PreviewView.StreamState.STREAMING
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && burst != null) bindCamera()
@@ -71,10 +76,6 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        preview = PreviewView(this).apply {
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FIT_CENTER
-        }
         setContent {
             val ui by model.state.collectAsStateWithLifecycle()
             RoomLegoScreen(ui, model, busy) {
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onDispose {
                         cancelVideo()
                         binding++
+                        viewfinder = null
                         provider?.unbindAll()
                         capture = null
                         analysis = null
@@ -92,12 +94,34 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         error = null
                     }
                 }
-                CaptureScreen(session, preview, pose, field, sensorReady, capture != null || analysis != null,
+                CaptureScreen(session, { CameraFeed(it) }, pose, field, sensorReady, capture != null || analysis != null,
                     busy || ui.busy, error, ::bindCamera, ::shoot, ui.reference, ui.review,
                     ::align, model::repeatShot, model::accept, ::measureClosure, { model.closeTurn(null) },
                     videoMode, guide, ::switchMode, ::startVideo, { cancelVideo() })
             }
         }
+    }
+
+    // Each AndroidView owns its PreviewView. CameraX can also bind before the view is mounted.
+    @Composable
+    private fun CameraFeed(modifier: Modifier) {
+        AndroidView(
+            modifier = modifier,
+            factory = { context ->
+                PreviewView(context).also { view ->
+                    view.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    view.scaleType = PreviewView.ScaleType.FIT_CENTER
+                    preview = view
+                    viewfinder?.setSurfaceProvider(view.surfaceProvider)
+                }
+            },
+            onRelease = { view ->
+                if (preview === view) {
+                    preview = null
+                    viewfinder?.setSurfaceProvider(null)
+                }
+            }
+        )
     }
 
     override fun onResume() {
@@ -152,6 +176,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         capture = null
         analysis = null
         field = null
+        viewfinder = null
         provider?.unbindAll()
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.CAMERA)
@@ -163,8 +188,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             try {
                 val camera = future.get()
                 provider = camera
-                val viewfinder = Preview.Builder().build()
-                viewfinder.surfaceProvider = preview.surfaceProvider
+                val cameraPreview = Preview.Builder().build()
+                viewfinder = cameraPreview
+                preview?.let { cameraPreview.setSurfaceProvider(it.surfaceProvider) }
                 val selector = ResolutionSelector.Builder()
                     .setResolutionStrategy(ResolutionStrategy(
                         if (videoMode) android.util.Size(1280, 960) else android.util.Size(1920, 1440),
@@ -178,7 +204,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     .setResolutionSelector(selector)
                     .setJpegQuality(90)
                     .build()
-                val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, viewfinder, useCase)
+                val bound = camera.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, cameraPreview, useCase)
                 val resolution = when (useCase) {
                     is ImageAnalysis -> useCase.resolutionInfo
                     is ImageCapture -> useCase.resolutionInfo
@@ -216,7 +242,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         val stream = analysis ?: return
         if (busy || model.state.value.busy || session.count != 0) return
         val start = currentPose()
-        if (start == null || preview.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+        if (start == null || !streaming) {
             error = "Attendi la diretta e tieni il telefono verticale."
             return
         }
@@ -268,7 +294,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     private fun measureClosure() {
         val current = currentPose()
-        if (preview.previewStreamState.value != PreviewView.StreamState.STREAMING || current == null) {
+        if (!streaming || current == null) {
             error = "Attendi la diretta e tieni il telefono verticale, oppure salta il controllo."
             return
         }
@@ -277,7 +303,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun align() {
-        if (preview.previewStreamState.value != PreviewView.StreamState.STREAMING) {
+        if (!streaming) {
             error = "Attendi la comparsa dell’immagine in diretta."
             return
         }

@@ -1,4 +1,4 @@
-# Connecting rooms in RoomLego RC8
+# Connecting rooms in RoomLego RC9
 
 The drawing is the door picker. Each marker belongs to a room, even when several doors have the same width or identifier. Selecting an opening highlights its entire span in yellow and opens a card beneath the drawing. The drawing stays in place. The **⋮** menu offers a list for crowded plans and screen reader users.
 

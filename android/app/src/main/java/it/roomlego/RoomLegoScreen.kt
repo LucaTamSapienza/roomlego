@@ -1,7 +1,6 @@
 package it.roomlego
 
 import android.graphics.Bitmap
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,7 +53,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -704,7 +702,7 @@ private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
 
 @Composable
 internal fun CaptureScreen(
-    burst: Burst, preview: PreviewView, pose: Pose?, field: CaptureField?, sensorReady: Boolean,
+    burst: Burst, livePreview: @Composable (Modifier) -> Unit, pose: Pose?, field: CaptureField?, sensorReady: Boolean,
     ready: Boolean, busy: Boolean, error: String?, retry: () -> Unit, shoot: () -> Unit,
     reference: Bitmap?, review: Review?, align: () -> Unit, repeat: () -> Unit, accept: (Review) -> Unit,
     measureClosure: () -> Unit, skipClosure: () -> Unit,
@@ -766,7 +764,7 @@ internal fun CaptureScreen(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Image(reference.asImageBitmap(), "Prima inquadratura", board.weight(1f), contentScale = ContentScale.Fit)
-            AndroidView(factory = { preview }, modifier = board.weight(1f))
+            livePreview(board.weight(1f))
         }
         Text(if (closing) "Completa il giro a destra e ritrova la prima inquadratura."
             else "Torna al punto di partenza e inquadra la stessa parete.")
@@ -779,11 +777,62 @@ internal fun CaptureScreen(
         }
         return
     }
+    val openings = videoMode && !classroom
+    val instruction = when {
+        pose == null -> "Tieni il telefono in verticale."
+        openings && abs(pose.roll) > 5 -> "Raddrizza il telefono."
+        openings -> openingHint(pose.pitch)
+        else -> framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM), height)
+    }
+    if (guide != null) {
+        VideoGuide(guide, pose)
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val title = if (videoMode) "Video guidato" else "Foto ${burst.count + 1} di $FRAME_COUNT"
+            CaptureHeading(title, Modifier.weight(1f))
+            EditorMenu("Opzioni di scansione", enabled = !busy) { dismiss ->
+                Text(burst.name, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
+                if (burst.count == 0) {
+                    EditorMenuItem(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato",
+                        dismiss, action = switchMode)
+                }
+                val lens = "Altezza della lente · ${lensMetres(height)}"
+                if (calibration == null) EditorMenuItem(lens, dismiss) { editHeight = true }
+                else Text(lens, Modifier.padding(12.dp))
+                if (openings && pose != null) {
+                    field?.floorDistance(pose, height)?.let {
+                        Text("Pavimento visibile da circa ${lensMetres(it)}.", Modifier.padding(12.dp))
+                    }
+                }
+                if (videoMode) {
+                    DropdownMenuItem(
+                        text = { Text("Conserva foto e dati dei sensori sul telefono anche dopo l’invio") },
+                        leadingIcon = { Checkbox(archive, null) },
+                        onClick = { archive = !archive },
+                        modifier = Modifier.semantics {
+                            role = Role.Checkbox
+                            toggleableState = androidx.compose.ui.state.ToggleableState(archive)
+                        }
+                    )
+                }
+            }
+        }
+        if (editHeight) LensHeightDialog(height, false, { editHeight = false }) {
+            lensHeight = it ?: 1.45
+            editHeight = false
+        }
+        if (videoMode) {
+            val wall = if (classroom) "la lavagna" else "la parete frontale"
+            Text("Inquadra $wall. Resta fermo fino al primo scatto, poi ruota lentamente a destra sul posto.")
+        } else {
+            Guide(burst, pose)
+        }
+    }
+    // Keep the live surface mounted when the guide replaces the controls.
+    livePreview(board)
     if (guide != null) {
         var cancel by remember { mutableStateOf(false) }
         androidx.activity.compose.BackHandler { cancel = true }
-        VideoGuide(guide, pose)
-        AndroidView(factory = { preview }, modifier = board)
         TextButton({ cancel = true }, modifier = Modifier.fillMaxWidth()) { Text("Annulla ripresa") }
         if (cancel) {
             AlertDialog(
@@ -801,54 +850,6 @@ internal fun CaptureScreen(
         return
     }
 
-    val openings = videoMode && !classroom
-    val instruction = when {
-        pose == null -> "Tieni il telefono in verticale."
-        openings && abs(pose.roll) > 5 -> "Raddrizza il telefono."
-        openings -> openingHint(pose.pitch)
-        else -> framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM), height)
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        val title = if (videoMode) "Video guidato" else "Foto ${burst.count + 1} di $FRAME_COUNT"
-        CaptureHeading(title, Modifier.weight(1f))
-        EditorMenu("Opzioni di scansione", enabled = !busy) { dismiss ->
-            Text(burst.name, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
-            if (burst.count == 0) {
-                EditorMenuItem(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato",
-                    dismiss, action = switchMode)
-            }
-            val lens = "Altezza della lente · ${lensMetres(height)}"
-            if (calibration == null) EditorMenuItem(lens, dismiss) { editHeight = true }
-            else Text(lens, Modifier.padding(12.dp))
-            if (openings && pose != null) {
-                field?.floorDistance(pose, height)?.let {
-                    Text("Pavimento visibile da circa ${lensMetres(it)}.", Modifier.padding(12.dp))
-                }
-            }
-            if (videoMode) {
-                DropdownMenuItem(
-                    text = { Text("Conserva foto e dati dei sensori sul telefono anche dopo l’invio") },
-                    leadingIcon = { Checkbox(archive, null) },
-                    onClick = { archive = !archive },
-                    modifier = Modifier.semantics {
-                        role = Role.Checkbox
-                        toggleableState = androidx.compose.ui.state.ToggleableState(archive)
-                    }
-                )
-            }
-        }
-    }
-    if (editHeight) LensHeightDialog(height, false, { editHeight = false }) {
-        lensHeight = it ?: 1.45
-        editHeight = false
-    }
-    if (videoMode) {
-        val wall = if (classroom) "la lavagna" else "la parete frontale"
-        Text("Inquadra $wall. Resta fermo fino al primo scatto, poi ruota lentamente a destra sul posto.")
-    } else {
-        Guide(burst, pose)
-    }
-    AndroidView(factory = { preview }, modifier = board)
     CaptureTilt(pose, openings, instruction)
     val label = when {
         busy && videoMode -> "Salvataggio…"

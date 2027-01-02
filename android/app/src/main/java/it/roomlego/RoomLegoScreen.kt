@@ -552,25 +552,17 @@ private fun RoomSection(group: RoomGroup, draft: Boolean, row: @Composable (Floo
         return
     }
     val colors = MaterialTheme.colorScheme
-    val accent = if (draft) colors.primary else colors.secondary
-    val tint = if (draft) colors.primaryContainer else colors.secondaryContainer
-    val ink = if (draft) colors.onPrimaryContainer else colors.onSecondaryContainer
-    val count = if (group.total == group.rooms.size) "${group.total}" else "${group.rooms.size} di ${group.total}"
-    val suffix = if (draft) " · Bozza 2D" else ""
+    val connection = if (draft) "Collegata nella bozza 2D" else "Collegata nella planimetria"
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         Column {
-            Text("$count stanze collegate$suffix",
-                Modifier.fillMaxWidth().background(tint).padding(horizontal = 16.dp, vertical = 10.dp)
-                    .semantics { heading() },
-                style = MaterialTheme.typography.titleSmall, color = ink)
             for ((index, room) in group.rooms.withIndex()) key(room.requestId) {
-                val rail = Modifier.drawBehind {
+                val rail = Modifier.semantics { stateDescription = connection }.drawBehind {
                     val x = if (layoutDirection == LayoutDirection.Ltr) 18.dp.toPx() else size.width - 18.dp.toPx()
                     val top = if (index == 0) center.y else 0f
                     val bottom = if (index == group.rooms.lastIndex) center.y else size.height
-                    drawLine(accent, Offset(x, top), Offset(x, bottom), 2.dp.toPx())
+                    drawLine(colors.primary, Offset(x, top), Offset(x, bottom), 2.dp.toPx())
                     drawCircle(colors.surface, 6.dp.toPx(), Offset(x, center.y))
-                    drawCircle(accent, 5.dp.toPx(), Offset(x, center.y), style = Stroke(2.dp.toPx()))
+                    drawCircle(colors.primary, 5.dp.toPx(), Offset(x, center.y), style = Stroke(2.dp.toPx()))
                 }.padding(start = 24.dp)
                 row(room, rail)
             }

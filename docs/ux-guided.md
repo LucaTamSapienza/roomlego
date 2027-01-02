@@ -1,4 +1,4 @@
-# Connecting rooms in RoomLego RC7
+# Connecting rooms in RoomLego RC8
 
 The drawing is the door picker. Each marker belongs to a room, even when several doors have the same width or identifier. Selecting an opening highlights its entire span in yellow and opens a card beneath the drawing. The drawing stays in place. The **⋮** menu offers a list for crowded plans and screen reader users.
 
@@ -14,11 +14,11 @@ The drawing is the door picker. Each marker belongs to a room, even when several
 
 | Saved layout | Local changes | Search |
 | --- | --- | --- |
-| ![Aula and Ingresso joined in one green group](ux-guided/group.png) | ![A third room added to a local draft](ux-guided/draft-group.png) | ![One match in a connected pair](ux-guided/group-search.png) |
+| ![A blue line connects Aula and Ingresso](ux-guided/group.png) | ![A third room added to a local draft](ux-guided/draft-group.png) | ![One match in a connected pair](ux-guided/group-search.png) |
 
-RC7 groups rooms by following the shared doors in both directions. Each connected set appears in one card, starting with the home entrance when available. The vertical line denotes membership. The 2D drawing shows actual adjacency. Each room still has a separate tap target and its own menu for the author. Searching filters the rows after the groups are built. A stale local draft leaves the shared grouping visible.
+RoomLego groups rooms by following the shared doors in both directions. Each connected set appears in one card, starting with the home entrance when available. A blue line connects the rows. If only one member matches a search, a single blue dot remains. Screen readers can announce whether a room belongs to a draft or to the saved plan. The 2D drawing shows actual adjacency. Each room still has a separate tap target and its own menu for the author. Searching filters the rows after the groups are built. A stale local draft leaves the shared grouping visible.
 
-The design trial compared a shared card, separate cards joined by arrows and a shared miniature next to a list. The shared card keeps the existing room thumbnails and actions together. In the synthetic example, joining Studio changes the count from two to three. Detaching Studio returns it to its own card.
+The design trial compared a shared card, separate cards joined by arrows and a shared miniature next to a list. The shared card keeps the existing room thumbnails and actions together. In the synthetic example, joining Studio adds a third row to the group. Detaching Studio returns it to its own card.
 
 ## What kind of door is this?
 

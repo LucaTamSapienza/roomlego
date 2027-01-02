@@ -308,6 +308,8 @@ def health(response: Response):
         pending, rejected = app.state.outbox.counts()
         response.headers["X-RoomLego-Outbox-Pending"] = str(pending)
         response.headers["X-RoomLego-Outbox-Rejected"] = str(rejected)
+        if pending and app.state.outbox.auth_failed:
+            response.headers["X-RoomLego-Outbox-Error"] = "authentication"
     if app.state.assisted is not None:
         response.headers["X-RoomLego-Quality"] = "depth-base"
     return {"status": "ok", "backend": app.state.backend, "mode": app.state.cloud.mode}

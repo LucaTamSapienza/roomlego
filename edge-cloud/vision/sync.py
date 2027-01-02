@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import sqlite3
+import subprocess
 import time
 from contextlib import closing
 from threading import Lock
@@ -9,7 +10,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException
-from google.auth.exceptions import GoogleAuthError
+from google.auth.exceptions import GoogleAuthError, RefreshError
 
 MAX_REJECTIONS = 3
 logger = logging.getLogger(__name__)
@@ -22,13 +23,39 @@ class Rejected(Exception):
         self.status = status
 
 
-def edge_credentials(audience):
+def gcloud_source(account):
+    """Use one explicitly selected local operator only to call IAM generateIdToken."""
+    from google.oauth2.credentials import Credentials
+
+    try:
+        result = subprocess.run(
+            ["gcloud", "auth", "print-access-token", f"--account={account}", "--quiet"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=True,
+        )
+        token = result.stdout.decode("ascii").strip()
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        raise RefreshError("Local gcloud login unavailable") from None
+    if not token or any(char.isspace() for char in token):
+        raise RefreshError("Invalid gcloud response")
+    return Credentials(token=token)
+
+
+def edge_credentials(audience, operator=None):
     principal = os.getenv("EDGE_SERVICE_ACCOUNT")
+    if operator and not principal:
+        raise ValueError("ROOMLEGO_GCLOUD_ACCOUNT requires EDGE_SERVICE_ACCOUNT")
     if principal:
         import google.auth
         from google.auth import impersonated_credentials
 
-        source, _ = google.auth.default()
+        if operator:
+            source = gcloud_source(operator)
+        else:
+            source, _ = google.auth.default()
         target = impersonated_credentials.Credentials(
             source_credentials=source, target_principal=principal, target_scopes=[]
         )
@@ -68,6 +95,7 @@ class Cloud:
         self.client = httpx.Client(timeout=3, trust_env=False)
         self.members = {}
         self.credentials = None
+        self.operator = None
         if not self.demo:
             import firebase_admin
 
@@ -78,7 +106,13 @@ class Cloud:
                 options={"projectId": project, "httpTimeout": 3}
             )
             if self.mode == "edge":
-                self.credentials = edge_credentials(self.url)
+                self.operator = os.getenv("ROOMLEGO_GCLOUD_ACCOUNT")
+                if not self.operator:
+                    self.credentials = edge_credentials(self.url)
+                elif not os.getenv("EDGE_SERVICE_ACCOUNT"):
+                    raise ValueError(
+                        "ROOMLEGO_GCLOUD_ACCOUNT requires EDGE_SERVICE_ACCOUNT"
+                    )
 
     def verify(self, token):
         if self.demo:
@@ -142,6 +176,10 @@ class Cloud:
         if not self.url:
             return False
         token = "demo-edge"
+        # Ask the CLI for fresh source credentials only when renewing the Edge
+        # identity. A failed login must leave the proposal in the retry queue.
+        if self.operator and not (self.credentials and self.credentials.valid):
+            self.credentials = edge_credentials(self.url, self.operator)
         if self.credentials:
             from google.auth.transport.requests import Request
 
@@ -172,6 +210,7 @@ class Outbox:
     def __init__(self, path, cloud):
         self.path = path
         self.cloud = cloud
+        self.auth_failed = False
         self.lock = Lock()
         with closing(sqlite3.connect(path)) as db, db:
             db.execute(
@@ -220,9 +259,12 @@ class Outbox:
             if attempts >= MAX_REJECTIONS:
                 return False
             try:
-                if not self.cloud.put(json.loads(payload), payload):
+                delivered = self.cloud.put(json.loads(payload), payload)
+                self.auth_failed = False
+                if not delivered:
                     return False
             except Rejected as error:
+                self.auth_failed = False
                 # Credentials or permissions can recover. A conflict or invalid
                 # payload cannot be fixed by replaying the same bytes.
                 attempts = (
@@ -233,8 +275,14 @@ class Outbox:
                     (key, error.status, attempts),
                 )
                 return False
-            except (httpx.HTTPError, GoogleAuthError):
-                # The durable payload is retried after network or credential failures.
+            except GoogleAuthError:
+                if not self.auth_failed:
+                    logger.warning(
+                        "Edge authentication failed, check operator login. Proposal queued."
+                    )
+                self.auth_failed = True
+                return False
+            except httpx.HTTPError:
                 return False
             except Exception:  # noqa: BLE001 - isolate SDK failures from the durable queue
                 logger.warning("Outbox delivery failed, retaining proposal")

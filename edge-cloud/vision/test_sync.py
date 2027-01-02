@@ -1,4 +1,5 @@
 import sqlite3
+import subprocess
 from contextlib import closing
 from unittest.mock import Mock
 
@@ -21,6 +22,7 @@ EDGE = "edge@test-project.iam.gserviceaccount.com"
 @pytest.fixture
 def auth_mocks(monkeypatch):
     monkeypatch.delenv("ROOMLEGO_DEMO", raising=False)
+    monkeypatch.delenv("ROOMLEGO_GCLOUD_ACCOUNT", raising=False)
     monkeypatch.delenv("FIREBASE_AUTH_EMULATOR_HOST", raising=False)
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
     monkeypatch.setenv("DEPLOY_MODE", "edge")
@@ -195,6 +197,65 @@ def test_edge_adc_uses_impersonated_id_token_and_refreshes_when_needed(
     token.refresh.assert_called_once()
     headers = httpx.Client.put.call_args.kwargs["headers"]
     assert headers["Authorization"] == "Bearer mock-id-token"
+
+
+def test_local_operator_retries_same_proposal_with_edge_identity(
+    auth_mocks, monkeypatch, tmp_path, caplog
+):
+    account = "operator@example.com"
+    monkeypatch.setenv("ROOMLEGO_GCLOUD_ACCOUNT", account)
+    run = Mock(
+        side_effect=[
+            subprocess.CalledProcessError(1, ["gcloud"], stderr=b"private details"),
+            subprocess.TimeoutExpired(["gcloud"], 10),
+            Mock(stdout=b"source-only"),
+            Mock(stdout=b"new-source"),
+        ]
+    )
+    monkeypatch.setattr("sync.subprocess.run", run)
+    cloud = Cloud()
+    token = impersonated_credentials.IDTokenCredentials.return_value
+    token.valid = False
+
+    def refresh(request):
+        token.valid = True
+        token.token = "edge-only"
+
+    token.refresh.side_effect = refresh
+    monkeypatch.setattr(cloud.client, "put", Mock(return_value=httpx.Response(200)))
+    box = Outbox(tmp_path / "outbox.db", cloud)
+    assert box.submit(proposal("first"), "digest")["sync_status"] == "PENDING_SYNC"
+    box.retry()
+    cloud.client.put.assert_not_called()
+    assert box.auth_failed and box.counts() == (1, 0)
+    assert caplog.text.count("Edge authentication failed") == 1
+    assert "private details" not in caplog.text
+    box.retry()
+    assert not box.auth_failed and box.counts() == (0, 0)
+    assert cloud.client.put.call_count == 1
+    assert (
+        cloud.client.put.call_args.kwargs["headers"]["Authorization"]
+        == "Bearer edge-only"
+    )
+    assert cloud.client.put.call_args.args[0].endswith("/building/proposals/first")
+    assert f"--account={account}" in run.call_args.args[0]
+    source = impersonated_credentials.Credentials.call_args.kwargs["source_credentials"]
+    assert source.token == "source-only"
+    assert box.submit(proposal("second"), "digest")["sync_status"] == "SYNCED"
+    assert run.call_count == 3
+    token.valid = False
+    assert box.submit(proposal("third"), "digest")["sync_status"] == "SYNCED"
+    assert run.call_count == 4
+    google.auth.default.assert_not_called()
+    cloud.client.close()
+
+
+def test_operator_requires_service_account(auth_mocks, monkeypatch):
+    monkeypatch.setenv("ROOMLEGO_GCLOUD_ACCOUNT", "operator@example.com")
+    monkeypatch.delenv("EDGE_SERVICE_ACCOUNT")
+    with pytest.raises(ValueError, match="requires EDGE_SERVICE_ACCOUNT"):
+        Cloud()
+    service_account.IDTokenCredentials.from_service_account_file.assert_not_called()
 
 
 def test_edge_file_fallback(auth_mocks, monkeypatch):

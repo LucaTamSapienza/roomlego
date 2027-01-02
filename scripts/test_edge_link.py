@@ -14,6 +14,17 @@ class EdgeLinkTest(unittest.TestCase):
             with self.assertRaises((ValueError, argparse.ArgumentTypeError)):
                 edge.private_ip(ip)
 
+    @patch.object(edge.http.client, "HTTPSConnection")
+    def test_online_edge_with_expired_login(self, connection):
+        client = connection.return_value
+        response = client.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"mode":"edge","status":"ok"}'
+        response.getheader.return_value = "authentication"
+        with self.assertRaisesRegex(ConnectionError, "accesso Google"):
+            edge.check_health(18443, None)
+        client.close.assert_called_once()
+
     @patch.object(edge, "adb")
     def test_reconnect_explicit_ip(self, adb):
         adb.side_effect = ["List of devices attached", "connected", "my-phone", "package:/base.apk"]

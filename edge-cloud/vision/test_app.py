@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from google.auth.exceptions import RefreshError
 
 from app import LIMIT, app, decode, retry
 from geometry import Detection, fuse, project
@@ -156,6 +157,23 @@ def test_api(demo, monkeypatch):
         assert len(sent) == 1
         meta["room_name"] = "Altra"
         assert submit(client, meta, files).status_code == 409
+
+
+def test_health_reports_login_needed_until_retry_succeeds(demo, monkeypatch):
+    delivery = Mock(side_effect=RefreshError("sensitive details"))
+    monkeypatch.setattr(Cloud, "put", delivery)
+    header = "X-RoomLego-Outbox-Error"
+    with TestClient(app) as client:
+        assert header not in client.get("/health").headers
+        assert submit(client, *burst(6)).json()["sync_status"] == "PENDING_SYNC"
+        health = client.get("/health")
+        assert health.headers[header] == "authentication"
+        assert health.headers["X-RoomLego-Outbox-Pending"] == "1"
+        delivery.side_effect = None
+        delivery.return_value = True
+        app.state.outbox.retry()
+        assert header not in client.get("/health").headers
+        assert delivery.call_args_list[0].args[1] == delivery.call_args.args[1]
 
 
 def test_offline_restart(demo, monkeypatch):

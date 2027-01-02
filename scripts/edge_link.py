@@ -6,13 +6,12 @@ import http.client
 import ipaddress
 import json
 import os
-from pathlib import Path
 import shutil
 import ssl
 import subprocess
 import sys
 import time
-
+from pathlib import Path
 
 SDK = Path(os.environ.get("ANDROID_HOME") or Path.home() / "Library/Android/sdk")
 ADB = shutil.which("adb") or SDK / "platform-tools/adb"
@@ -59,6 +58,8 @@ def check_health(port, context):
         if (response.status != 200 or not isinstance(data, dict)
                 or data.get("status") != "ok" or data.get("mode") != "edge"):
             raise ConnectionError("Il servizio non è un Edge pronto.")
+        if response.getheader("X-RoomLego-Outbox-Error") == "authentication":
+            raise ConnectionError("Edge online. Rinnova l’accesso Google sul Mac per sincronizzare le stanze.")
     finally:
         client.close()
 

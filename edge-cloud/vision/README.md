@@ -27,6 +27,7 @@ Per Compose con API sullo stesso network aggiungere `CLOUD_API_URL=http://api:80
 | `CLOUD_API_URL` | URL base di roomlego-api. Obbligatorio e HTTPS in produzione. |
 | `FIREBASE_PROJECT_ID` | Progetto Firebase richiesto in produzione. |
 | `EDGE_SERVICE_ACCOUNT` | Solo Edge in produzione. Email del service account Edge del progetto per ottenere ID token tramite ADC e impersonificazione. |
+| `ROOMLEGO_GCLOUD_ACCOUNT` | Facoltativo per l’Edge nativo. Indica l’account utente già autenticato in gcloud che può richiedere un ID token del service account Edge. Richiede `EDGE_SERVICE_ACCOUNT`. |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Se manca `EDGE_SERVICE_ACCOUNT`, in produzione Edge indica il file JSON del service account Edge. |
 | `ROOMLEGO_BENCHMARK` | `1` abilita il replay esplicito, obbligatorio per `cloud`. |
 
@@ -48,6 +49,17 @@ gcloud auth login --update-adc --project="$FIREBASE_PROJECT_ID"
 ```
 
 Riavvia i processi Edge attivi dopo il rinnovo. Verifica gli header `X-RoomLego-Outbox-Pending` e `X-RoomLego-Outbox-Rejected` di `GET /health` per ogni indirizzo. I due listener hanno code separate. Una risposta HTTP 200 da sola indica soltanto che il processo risponde. Confronta le proposte in attesa con quelle in Firestore prima di dichiarare riuscita la sincronizzazione.
+
+Se il login della CLI è valido ma le ADC richiedono un nuovo accesso, puoi scegliere esplicitamente l’account operatore della CLI sul Mac. Verifica prima l’account attivo con `gcloud auth list` e la directory SDK in uso. Lancia il servizio dalla radice del progetto con le consuete variabili di configurazione e con `gcloud` nel PATH.
+
+```sh
+export ROOMLEGO_GCLOUD_ACCOUNT="$(gcloud auth list --filter='status:ACTIVE' --format='value(account)')"
+test -n "$ROOMLEGO_GCLOUD_ACCOUNT" && ./scripts/edge-macos.sh
+```
+
+In questa modalità lo script rispetta la directory SDK scelta nella shell. Per ogni rinnovo dell’identità Edge, invoca gcloud per l’account selezionato. L’API riceve solo l’ID token del service account Edge con l’audience dell’API. Il ruolo `roles/iam.serviceAccountOpenIdTokenCreator` sul service account rimane sufficiente. Per tornare alle ADC elimina la variabile con `unset ROOMLEGO_GCLOUD_ACCOUNT` e riavvia l’Edge.
+
+Se l’accesso fallisce durante la consegna, `GET /health` può restituire HTTP 200 con `X-RoomLego-Outbox-Error: authentication`. Controlla il listener che ha ricevuto la scansione. Se serve, rinnova la sessione con `gcloud auth login "$ROOMLEGO_GCLOUD_ACCOUNT"` nella stessa directory SDK. In modalità CLI la coda riprova senza riavvio e conserva la proposta originale. Dopo la consegna, nell’app usa **Aggiorna** sull’edificio.
 
 Per YOLO usa un ambiente dedicato con i pesi già preparati in `weights/` secondo la [procedura di preparazione](#yolo-world-v2-large-e-depth-anything-v2-metric-indoor-small).
 

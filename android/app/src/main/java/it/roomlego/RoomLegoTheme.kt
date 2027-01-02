@@ -18,62 +18,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 private val light = lightColorScheme(
-    primary = Color(0xFF2049D9),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDEE6FF),
-    onPrimaryContainer = Color(0xFF123398),
-    secondary = Color(0xFF006651),
-    secondaryContainer = Color(0xFFCCF5E8),
-    onSecondaryContainer = Color(0xFF075341),
-    tertiary = Color(0xFF8F4409),
-    tertiaryContainer = Color(0xFFFFE8D6),
-    onTertiaryContainer = Color(0xFF703104),
-    background = Color(0xFFF4F6FC),
-    onBackground = Color(0xFF13213B),
-    surface = Color.White,
-    onSurface = Color(0xFF13213B),
-    surfaceVariant = Color(0xFFE6EBF7),
-    onSurfaceVariant = Color(0xFF465471),
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFF1F4FC),
-    surfaceContainerHigh = Color(0xFFEBF0FB),
-    surfaceContainerHighest = Color(0xFFE4EAF9),
-    outline = Color(0xFF667491),
-    outlineVariant = Color(0xFFD6DEEE),
-    error = Color(0xFFB3261E)
+    primary = Color(0xFF090909), onPrimary = Color.White,
+    primaryContainer = Color(0xFFEDEDED), onPrimaryContainer = Color(0xFF101010),
+    secondary = Color(0xFF245BEC), onSecondary = Color.White,
+    secondaryContainer = Color(0xFFE8EFFF), onSecondaryContainer = Color(0xFF10388A),
+    tertiary = Color(0xFF086948), onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFDCFAEF), onTertiaryContainer = Color(0xFF064B33),
+    background = Color.White, onBackground = Color(0xFF090909),
+    surface = Color.White, onSurface = Color(0xFF090909),
+    surfaceVariant = Color(0xFFF1F1F1), onSurfaceVariant = Color(0xFF5C5D60),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFEEEFEc),
+    surfaceContainer = Color(0xFFF3F3F2), surfaceContainerHigh = Color(0xFFF7F7F6),
+    surfaceContainerHighest = Color(0xFFE8E8E7), surfaceTint = Color.Transparent,
+    outline = Color(0xFF747578), outlineVariant = Color(0xFFD4D4D3),
+    error = Color(0xFFB22422), onError = Color.White,
+    errorContainer = Color(0xFFFFEDEB), onErrorContainer = Color(0xFF861A18)
 )
 
 private val dark = darkColorScheme(
-    primary = Color(0xFFB7C7FF),
-    onPrimary = Color(0xFF002578),
-    primaryContainer = Color(0xFF243D85),
-    onPrimaryContainer = Color(0xFFE2E9FF),
-    secondary = Color(0xFF81DCC5),
-    secondaryContainer = Color(0xFF024F43),
-    onSecondaryContainer = Color(0xFFBFF7E9),
-    tertiary = Color(0xFFFFB980),
-    tertiaryContainer = Color(0xFF66330D),
-    onTertiaryContainer = Color(0xFFFFE5D0),
-    background = Color(0xFF0F1628),
-    onBackground = Color(0xFFF1F4FF),
-    surface = Color(0xFF182339),
-    onSurface = Color(0xFFF1F4FF),
-    surfaceVariant = Color(0xFF2B3853),
-    onSurfaceVariant = Color(0xFFBBC9E1),
-    surfaceContainerLowest = Color(0xFF0D1425),
-    surfaceContainerLow = Color(0xFF141D32),
-    surfaceContainer = Color(0xFF1D2841),
-    surfaceContainerHigh = Color(0xFF25334F),
-    surfaceContainerHighest = Color(0xFF2D3C59),
-    outline = Color(0xFF92A3C5),
-    outlineVariant = Color(0xFF394C6C),
-    error = Color(0xFFFFB8AB)
+    primary = Color.White, onPrimary = Color(0xFF101010),
+    primaryContainer = Color(0xFF303030), onPrimaryContainer = Color.White,
+    secondary = Color(0xFF92B6FF), onSecondary = Color(0xFF00153E),
+    secondaryContainer = Color(0xFF233F6E), onSecondaryContainer = Color(0xFFDBE8FF),
+    tertiary = Color(0xFF82DABB), onTertiary = Color(0xFF073525),
+    tertiaryContainer = Color(0xFF0A4736), onTertiaryContainer = Color(0xFFB2F5DA),
+    background = Color(0xFF101010), onBackground = Color.White,
+    surface = Color(0xFF141414), onSurface = Color.White,
+    surfaceVariant = Color(0xFF2D2D2E), onSurfaceVariant = Color(0xFFC9C9C9),
+    surfaceContainerLowest = Color(0xFF0D0D0D), surfaceContainerLow = Color(0xFF212221),
+    surfaceContainer = Color(0xFF292929), surfaceContainerHigh = Color(0xFF323232),
+    surfaceContainerHighest = Color(0xFF3B3B3B), surfaceTint = Color.Transparent,
+    outline = Color(0xFFA8A8A8), outlineVariant = Color(0xFF606060),
+    error = Color(0xFFFFB8AB), errorContainer = Color(0xFF542020),
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
 private val shapes = Shapes(
@@ -84,16 +68,36 @@ private val shapes = Shapes(
     extraLarge = RoundedCornerShape(26.dp)
 )
 
-private val typography = Typography().let {
-    Typography(
-        headlineMedium = it.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.9).sp),
-        headlineSmall = it.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
-        titleLarge = it.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = it.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
-        bodyMedium = it.bodyMedium.copy(lineHeight = 21.sp),
-        labelLarge = it.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+private val figtree = FontFamily(
+    Font(R.font.figtree_400, FontWeight.Normal),
+    Font(R.font.figtree_500, FontWeight.Medium),
+    Font(R.font.figtree_600, FontWeight.SemiBold),
+    Font(R.font.figtree_700, FontWeight.Bold)
+)
+
+private fun type(size: Int, line: Int, weight: FontWeight, tracking: Double) =
+    androidx.compose.ui.text.TextStyle(
+        fontFamily = figtree, fontWeight = weight, fontSize = size.sp,
+        lineHeight = line.sp, letterSpacing = tracking.sp
     )
-}
+
+private val typography = Typography(
+    displayLarge = type(54, 60, FontWeight.Bold, -1.6),
+    displayMedium = type(44, 49, FontWeight.Bold, -1.4),
+    displaySmall = type(38, 42, FontWeight.Bold, -1.25),
+    headlineLarge = type(34, 39, FontWeight.Bold, -1.1),
+    headlineMedium = type(30, 34, FontWeight.Bold, -1.0),
+    headlineSmall = type(27, 31, FontWeight.Bold, -.85),
+    titleLarge = type(21, 25, FontWeight.Bold, -.48),
+    titleMedium = type(18, 22, FontWeight.SemiBold, -.32),
+    titleSmall = type(15, 20, FontWeight.SemiBold, -.22),
+    bodyLarge = type(16, 22, FontWeight.Medium, -.18),
+    bodyMedium = type(15, 20, FontWeight.Medium, -.12),
+    bodySmall = type(13, 17, FontWeight.Medium, 0.0),
+    labelLarge = type(16, 21, FontWeight.SemiBold, -.2),
+    labelMedium = type(14, 18, FontWeight.SemiBold, -.1),
+    labelSmall = type(12, 16, FontWeight.SemiBold, 0.0)
+)
 
 @Composable
 internal fun RoomLegoTheme(content: @Composable (Boolean, (Boolean) -> Unit) -> Unit) {

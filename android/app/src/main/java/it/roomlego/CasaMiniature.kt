@@ -1,6 +1,8 @@
 package it.roomlego
 
 import androidx.core.graphics.createBitmap
+import androidx.core.content.res.ResourcesCompat
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -27,11 +29,14 @@ internal fun CasaMiniature(
     rooms: List<Room3D>,
     modifier: Modifier = Modifier,
     overhead: Boolean = false,
+    selected: String? = null,
     onRoom: ((String) -> Unit)? = null
 ) {
     val callback by rememberUpdatedState(onRoom)
-    val map = remember(rooms, overhead, onRoom != null) {
-        CasaMap(rooms, overhead, onRoom != null)
+    val context = LocalContext.current
+    val face = remember(context) { ResourcesCompat.getFont(context, R.font.figtree_700) ?: Typeface.DEFAULT_BOLD }
+    val map = remember(rooms, overhead, onRoom != null, selected) {
+        CasaMap(rooms, overhead, onRoom != null, selected)
     }
     val touch = if (onRoom == null) Modifier else Modifier.pointerInput(map) {
         detectTapGestures { point -> map.hit(point)?.let { callback?.invoke(it) } }
@@ -52,9 +57,27 @@ internal fun CasaMiniature(
         val surface = AndroidCanvas(image)
         surface.scale(ratio, ratio)
         CasaPainter(surface, camera, density).draw(map.rooms)
+        map.rooms.find { it.plan.roomId == selected }?.let { room ->
+            val g = room.plan.geometry
+            val outline = android.graphics.Path()
+            val corners = listOf(Point(0.0, 0.0), Point(g.widthM, 0.0), Point(g.widthM, g.depthM), Point(0.0, g.depthM))
+            for ((index, corner) in corners.withIndex()) {
+                val point = camera.project(room.placement.world(corner))
+                if (index == 0) outline.moveTo(point.x.toFloat(), point.y.toFloat())
+                else outline.lineTo(point.x.toFloat(), point.y.toFloat())
+            }
+            outline.close()
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            paint.color = 0x24316deb
+            surface.drawPath(outline, paint)
+            paint.color = 0xff316deb.toInt()
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2.dp.toPx()
+            surface.drawPath(outline, paint)
+        }
         val frame = RectF(0f, 0f, width, height)
         val filter = Paint(Paint.FILTER_BITMAP_FLAG)
-        val labels = map.layout(camera, frame, 14.sp.toPx(), 1.dp.toPx())
+        val labels = map.layout(camera, frame, 14.5.sp.toPx(), 1.dp.toPx(), face)
         onDrawBehind {
             val canvas = drawContext.canvas.nativeCanvas
             canvas.drawBitmap(image, null, frame, filter)
@@ -63,7 +86,7 @@ internal fun CasaMiniature(
     }) {}
 }
 
-private class CasaMap(source: List<Room3D>, val overhead: Boolean, val interactive: Boolean) {
+private class CasaMap(source: List<Room3D>, val overhead: Boolean, val interactive: Boolean, val selected: String?) {
     val rooms = source.filter { room ->
         val p = room.placement
         val g = room.plan.geometry
@@ -78,9 +101,12 @@ private class CasaMap(source: List<Room3D>, val overhead: Boolean, val interacti
         labels = null
     }
 
-    fun layout(camera: CasaProjection, frame: RectF, font: Float, dp: Float): CasaLabels? {
+    fun layout(camera: CasaProjection, frame: RectF, font: Float, dp: Float, face: Typeface): CasaLabels? {
         projection = camera
-        labels = if (interactive) CasaLabels(rooms, camera, frame, font, dp) else null
+        val visible = if (selected == null) rooms else rooms.filter { it.plan.roomId == selected }
+        labels = if (interactive && visible.isNotEmpty()) {
+            CasaLabels(visible, camera, frame, font, dp, selected != null, face)
+        } else null
         return labels
     }
 
@@ -91,19 +117,19 @@ private class CasaMap(source: List<Room3D>, val overhead: Boolean, val interacti
 }
 
 private class CasaLabels(
-    rooms: List<Room3D>, camera: CasaProjection, frame: RectF, font: Float, dp: Float
+    rooms: List<Room3D>, camera: CasaProjection, frame: RectF, font: Float, dp: Float, focused: Boolean, face: Typeface
 ) {
     private data class Label(val id: String, val name: String, val box: RectF, val anchor: Point)
 
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xff101111.toInt()
-        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        color = if (focused) android.graphics.Color.WHITE else 0xff101111.toInt()
+        typeface = face
         textAlign = Paint.Align.CENTER
         textSize = font
         letterSpacing = -0.02f
     }
     private val paper = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xfffefefe.toInt()
+        color = if (focused) 0xff090909.toInt() else 0xfffefefe.toInt()
         setShadowLayer(5 * dp, 0f, dp, 0x30000000)
     }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -116,7 +142,7 @@ private class CasaLabels(
 
     init {
         val gap = 4 * dp
-        val padding = 8 * dp
+        val padding = 9 * dp
         val available = RectF(frame).apply { inset(gap, gap) }
         val count = rooms.size
         val columns = ceil(kotlin.math.sqrt(count * frame.width() / frame.height())).toInt()

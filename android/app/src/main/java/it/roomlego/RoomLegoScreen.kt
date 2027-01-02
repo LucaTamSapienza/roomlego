@@ -1,7 +1,6 @@
 package it.roomlego
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,15 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -49,7 +44,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import kotlin.math.abs
@@ -127,6 +121,8 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
     }
 }
 
+private val profileIcon = lineIcon("Profilo", "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0z", 2.05f)
+
 @Composable
 private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, model: RoomModel) {
     val home = ui.page == Page.HOME
@@ -139,7 +135,7 @@ private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, model: Room
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
                     contentColor = MaterialTheme.colorScheme.onSurface
-                )) { Icon(Icons.Default.Person, "Impostazioni") }
+                )) { Icon(profileIcon, "Impostazioni", Modifier.size(22.dp)) }
         } else {
             EditorIcon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro", !blocked, back)
         }
@@ -150,7 +146,12 @@ private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, model: Room
         Page.LAB -> "Prestazioni"
         else -> null
     }
-    if (pageTitle != null) Text(pageTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+    if (pageTitle != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(pageTitle, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+        if (home && ui.demo && ui.uid.isNotEmpty()) {
+            Text("Demo locale", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
@@ -216,27 +217,11 @@ private fun Home(ui: Ui, model: RoomModel) {
         }
         return
     }
-    if (ui.demo) Text("Demo locale", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (ui.buildings.isEmpty()) {
         Text(if (ui.busy) "Caricamento…" else "Nessun edificio condiviso. Tocca Aggiorna per riprovare.")
     }
     for (building in ui.buildings) key(ui.scope, building.buildingId) {
         BuildingCard(building, ui, model)
-    }
-}
-
-@Composable
-internal fun BuildingIcon() {
-    val colors = MaterialTheme.colorScheme
-    Canvas(Modifier.size(52.dp).background(colors.primaryContainer, MaterialTheme.shapes.small).padding(12.dp)) {
-        val unit = size.width / 7f
-        val ink = colors.onPrimaryContainer
-        val stroke = Stroke(1.7.dp.toPx())
-        drawRect(ink, Offset(unit, 0f), Size(5 * unit, size.height), style = stroke)
-        for (row in 1..2) for (column in 2..4 step 2) {
-            drawRect(ink, Offset(column * unit, row * 2 * unit - unit), Size(unit, unit))
-        }
-        drawRect(ink, Offset(3 * unit, 5 * unit), Size(unit, 2 * unit))
     }
 }
 
@@ -471,6 +456,18 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
     val draft = detail.currentLayoutDraft(ui.layoutDraft)
     val plan = draft ?: detail.layout
     val rooms = remember(detail, draft) { detail.previewRooms(draft) }
+    val buildingPanel = rememberSaveableStateHolder()
+    var focusedId by rememberSaveable(detail.buildingId) { mutableStateOf<String?>(null) }
+    val focused = detail.rooms.find { it.requestId == focusedId }
+    val selectRoom: (Floorplan) -> Unit = { focusedId = it.requestId }
+    if (focused != null) {
+        val leave = { focusedId = null }
+        androidx.activity.compose.BackHandler(!ui.busy, onBack = leave)
+        RoomOverview(ui, model, focused, rooms, plan, selectRoom, clearSearch, leave)
+        return
+    }
+    // A deleted room must stay closed even if it is restored from the trash.
+    if (focusedId != null) SideEffect { focusedId = null }
     val layout = if (ui.layoutDraft != null) "Riprendi bozza 2D" else "Planimetria 2D"
     val canSearch = detail.rooms.size > 4
     val term = if (canSearch && searching) query else ""
@@ -479,124 +476,76 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
     val openLayout = { model.go(Page.LAYOUT) }
     val hasDrafts = ui.drafts.isNotEmpty()
     val pending = hasDrafts && !searching
-    CasaSheet(
-        middle = when {
-            pending -> 468.dp
-            detail.rooms.isEmpty() -> 252.dp
-            else -> 312.dp
-        },
-        collapsed = 182.dp,
-        background = {
-            BuildingBoard(rooms, !ui.busy, if (searching) clearSearch else back, newRoom, model::edit)
-        },
-        header = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(detail.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-                    if (rooms.isNotEmpty()) {
-                        val label = when {
-                            !rooms.first().plan.confirmed -> "Proposta · ${areaLabel(rooms.first().plan.geometry.areaM2)}"
-                            draft != null -> "Bozza · ${rooms.summaryLabel()}"
-                            else -> rooms.summaryLabel()
+    buildingPanel.SaveableStateProvider(detail.buildingId) {
+        CasaSheet(
+            middle = when {
+                pending -> 468.dp
+                detail.rooms.isEmpty() -> 252.dp
+                else -> 328.dp
+            },
+            collapsed = 182.dp,
+            background = {
+                BuildingBoard(rooms, !ui.busy, if (searching) clearSearch else back, newRoom, selectRoom)
+            },
+            header = {
+                val label = when {
+                    rooms.isEmpty() -> null
+                    !rooms.first().plan.confirmed -> "Proposta · ${areaLabel(rooms.first().plan.geometry.areaM2)}"
+                    draft != null -> "Bozza · ${rooms.summaryLabel()}"
+                    else -> rooms.summaryLabel()
+                }
+                BuildingHeading(detail.name, label) {
+                    EditorMenu("Azioni edificio", !ui.busy, sheet = true) { dismiss ->
+                        EditorMenuItem(layout, dismiss) { openLayout() }
+                        if (canSearch) EditorMenuItem("Cerca stanza", dismiss) { searching = true }
+                        EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
+                        if (trashCount > 0) EditorMenuItem("Cestino ($trashCount)", dismiss) { panel = BuildingPanel.TRASH }
+                        if (ui.captures.isNotEmpty()) {
+                            EditorMenuItem("Scansioni salvate (${ui.captures.size})", dismiss) { panel = BuildingPanel.ARCHIVE }
                         }
-                        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    }
-                }
-                EditorMenu("Azioni edificio", !ui.busy, sheet = true) { dismiss ->
-                    EditorMenuItem(layout, dismiss) { openLayout() }
-                    if (canSearch) EditorMenuItem("Cerca stanza", dismiss) { searching = true }
-                    EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
-                    if (trashCount > 0) EditorMenuItem("Cestino ($trashCount)", dismiss) { panel = BuildingPanel.TRASH }
-                    if (ui.captures.isNotEmpty()) {
-                        EditorMenuItem("Scansioni salvate (${ui.captures.size})", dismiss) { panel = BuildingPanel.ARCHIVE }
-                    }
-                    if (!ui.demo && model.firebaseReady) {
-                        EditorMenuItem("Notifiche", dismiss) { panel = BuildingPanel.NOTIFICATIONS }
-                    }
-                    EditorMenuItem("Prestazioni", dismiss) { model.go(Page.LAB) }
-                }
-            }
-        },
-        actions = {
-            CasaButton("Aggiungi stanza", newRoom, Modifier.weight(1f), !ui.busy, Icons.Default.Add)
-            if (rooms.isNotEmpty() || ui.layoutDraft != null) LinkButton(layout, !ui.busy, openLayout)
-        }
-    ) {
-        if (ui.busy && !hasDrafts) LinearProgressIndicator(Modifier.fillMaxWidth())
-        ui.message?.let { Feedback(it, ui.failed || ui.conflict) }
-        if (ui.conflict) TextButton(model::refresh, enabled = !ui.busy) { Text("Ricarica dal Cloud") }
-        ui.listenerError?.let { Feedback(it, error = true) }
-        ui.remoteUpdate?.let {
-            Feedback(it)
-            TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
-        }
-        if (pending) Drafts(ui, model)
-        if (detail.rooms.isEmpty()) {
-            if (!hasDrafts && !ui.busy) Text("Scansiona la prima stanza. Qui vedrai la pianta crescere a ogni collegamento.",
-                color = colors.onSurfaceVariant)
-        } else {
-            if (canSearch && searching) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(query, { query = it }, Modifier.weight(1f),
-                        singleLine = true, label = { Text("Cerca una stanza") })
-                    TextButton(clearSearch) { Text("Chiudi") }
-                }
-            }
-            if (groups.isEmpty()) {
-                Text("Nessuna stanza trovata. Prova un altro nome.")
-            }
-            for (group in groups) key(group.rooms.first().requestId) {
-                RoomSection(group, draft != null) { room, rail ->
-                    val status = when {
-                        room.syncStatus == "PENDING_SYNC" -> "Da sincronizzare"
-                        !room.confirmed -> "Proposta"
-                        draft.containsRoom(room) && group.total == 1 -> "In bozza 2D"
-                        room.authorUid != ui.uid -> "Condivisa"
-                        else -> null
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.weight(1f).clickable(enabled = !ui.busy) { model.edit(room) }
-                            .then(rail).heightIn(min = 64.dp).padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            RoomThumbnail(room)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(room.roomName, style = MaterialTheme.typography.titleMedium)
-                                Text(listOfNotNull(areaLabel(room.geometry.areaM2), status).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                            }
+                        if (!ui.demo && model.firebaseReady) {
+                            EditorMenuItem("Notifiche", dismiss) { panel = BuildingPanel.NOTIFICATIONS }
                         }
-                        if (room.authorUid == ui.uid) RoomActions(room, ui, model, clearSearch)
-                        else Text("›", Modifier.padding(end = 14.dp), style = MaterialTheme.typography.titleLarge)
+                        EditorMenuItem("Prestazioni", dismiss) { model.go(Page.LAB) }
                     }
                 }
+            },
+            actions = {
+                CasaButton("Aggiungi stanza", newRoom, Modifier.weight(1f), !ui.busy, Icons.Default.Add)
+                if (rooms.isNotEmpty() || ui.layoutDraft != null) LinkButton(layout, !ui.busy, openLayout)
+            }
+        ) {
+            BuildingFeedback(ui, model, hasDrafts)
+            if (pending) Drafts(ui, model)
+            if (detail.rooms.isEmpty()) {
+                if (!hasDrafts && !ui.busy) Text("Scansiona la prima stanza. Qui vedrai la pianta crescere a ogni collegamento.",
+                    color = colors.onSurfaceVariant)
+            } else {
+                if (canSearch && searching) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(query, { query = it }, Modifier.weight(1f),
+                            singleLine = true, label = { Text("Cerca una stanza") })
+                        TextButton(clearSearch) { Text("Chiudi") }
+                    }
+                }
+                if (groups.isEmpty()) {
+                    Text("Nessuna stanza trovata. Prova un altro nome.")
+                }
+                RoomList(groups, draft, ui.uid, !ui.busy, selectRoom)
             }
         }
     }
 }
 
 @Composable
-private fun RoomSection(group: RoomGroup, draft: Boolean, row: @Composable (Floorplan, Modifier) -> Unit) {
-    if (group.total == 1) {
-        row(group.rooms.single(), Modifier)
-        return
-    }
-    val colors = MaterialTheme.colorScheme
-    val connection = if (draft) "Collegata nella bozza 2D" else "Collegata nella planimetria"
-    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-        Column {
-            for ((index, room) in group.rooms.withIndex()) key(room.requestId) {
-                val rail = Modifier.semantics { stateDescription = connection }.drawBehind {
-                    val x = if (layoutDirection == LayoutDirection.Ltr) 6.dp.toPx() else size.width - 6.dp.toPx()
-                    val top = if (index == 0) center.y else 0f
-                    val bottom = if (index == group.rooms.lastIndex) center.y else size.height
-                    drawLine(colors.secondary, Offset(x, top), Offset(x, bottom), 2.dp.toPx())
-                    drawCircle(colors.surface, 6.dp.toPx(), Offset(x, center.y))
-                    drawCircle(colors.secondary, 5.dp.toPx(), Offset(x, center.y), style = Stroke(2.dp.toPx()))
-                }.padding(start = 21.dp)
-                row(room, rail)
-            }
-        }
+internal fun BuildingFeedback(ui: Ui, model: RoomModel, withDrafts: Boolean = false) {
+    if (ui.busy && !withDrafts) LinearProgressIndicator(Modifier.fillMaxWidth())
+    ui.message?.let { Feedback(it, ui.failed || ui.conflict) }
+    if (ui.conflict) TextButton(model::refresh, enabled = !ui.busy) { Text("Ricarica dal Cloud") }
+    ui.listenerError?.let { Feedback(it, error = true) }
+    ui.remoteUpdate?.let {
+        Feedback(it)
+        TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
     }
 }
 

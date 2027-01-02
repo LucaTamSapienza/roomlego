@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -38,6 +39,9 @@ internal fun List<Room3D>.summaryLabel(): String {
     return "$count · ${areaLabel(sumOf { it.plan.geometry.areaM2 })}"
 }
 
+private val buildingIcon = lineIcon("Edificio",
+    "M3 21h18M5 21V3h11v18m0-12h4v12M8 7h1m3 0h1m-5 4h1m3 0h1m-5 4h1m3 0h1", 2.05f)
+
 @Composable
 internal fun BuildingCard(building: Building, ui: Ui, model: RoomModel) {
     val colors = MaterialTheme.colorScheme
@@ -52,31 +56,30 @@ internal fun BuildingCard(building: Building, ui: Ui, model: RoomModel) {
             emptyList()
         }
     }
-    val preview = rooms.isNotEmpty()
+    val open: () -> Unit = { model.open(building) }
+    if (rooms.isEmpty()) {
+        val members = building.members.size
+        CasaListItem(building.name, if (members == 1) "1 membro" else "$members membri",
+            buildingIcon, !ui.busy, click = open)
+        return
+    }
     Surface(
-        modifier = Modifier.fillMaxWidth(), onClick = { model.open(building) }, enabled = !ui.busy,
-        color = if (preview) colors.surfaceContainer else colors.surface,
-        shape = MaterialTheme.shapes.large
+        modifier = Modifier.fillMaxWidth(), onClick = open, enabled = !ui.busy,
+        color = colors.surfaceContainer, shape = MaterialTheme.shapes.large
     ) {
-        Column {
-            if (preview) {
-                CasaMiniature(rooms, Modifier.fillMaxWidth().height(166.dp)
-                    .padding(start = 54.dp, top = 14.dp, end = 12.dp))
-            }
+        Box {
+            CasaMiniature(rooms, Modifier.align(Alignment.TopEnd).padding(end = 7.dp)
+                .fillMaxWidth(.78f).height(184.dp).rotate(-5f))
+            // Let the card grow downwards for long names and large accessibility fonts.
             Row(
-                Modifier.fillMaxWidth().padding(if (preview) PaddingValues(18.dp, 2.dp, 18.dp, 16.dp)
-                    else PaddingValues(vertical = 10.dp)),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.fillMaxWidth().padding(19.dp, 169.dp, 19.dp, 15.dp),
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (!preview) BuildingIcon()
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(building.name, style = if (preview) MaterialTheme.typography.headlineSmall
-                        else MaterialTheme.typography.titleMedium)
-                    val members = building.members.size
-                    Text(if (preview) rooms.summaryLabel() else if (members == 1) "1 membro" else "$members membri",
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Text(building.name, style = MaterialTheme.typography.headlineSmall)
+                    Text(rooms.summaryLabel(), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-                Box(Modifier.size(48.dp).background(colors.surface, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(46.dp).background(colors.surface, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(23.dp))
                 }
             }
@@ -86,7 +89,8 @@ internal fun BuildingCard(building: Building, ui: Ui, model: RoomModel) {
 
 @Composable
 internal fun BuildingBoard(
-    rooms: List<Room3D>, enabled: Boolean, back: () -> Unit, newRoom: () -> Unit, edit: (Floorplan) -> Unit
+    rooms: List<Room3D>, enabled: Boolean, back: () -> Unit, newRoom: () -> Unit,
+    selectRoom: (Floorplan) -> Unit, selected: String? = null
 ) {
     var is3D by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -102,7 +106,7 @@ internal fun BuildingBoard(
             x += step
         }
     }
-    Box(Modifier.fillMaxSize().padding(top = 68.dp, start = 10.dp, end = 10.dp, bottom = 10.dp),
+    Box(Modifier.fillMaxSize().padding(top = 66.dp, start = 5.dp, end = 5.dp, bottom = 5.dp),
         contentAlignment = Alignment.Center) {
         if (rooms.isEmpty()) {
             Canvas(Modifier.size(236.dp, 184.dp)) {
@@ -131,8 +135,8 @@ internal fun BuildingBoard(
                 Icon(Icons.Default.Add, "Aggiungi la prima stanza", Modifier.size(30.dp))
             }
         } else {
-            CasaMiniature(rooms, Modifier.fillMaxSize(), overhead = !is3D) { id ->
-                if (enabled) rooms.firstOrNull { it.plan.roomId == id }?.let { edit(it.plan) }
+            CasaMiniature(rooms, Modifier.fillMaxSize(), overhead = !is3D, selected = selected) { id ->
+                if (enabled) rooms.firstOrNull { it.plan.roomId == id }?.let { selectRoom(it.plan) }
             }
         }
     }
@@ -145,7 +149,7 @@ internal fun BuildingBoard(
 
 @Composable
 internal fun LinkButton(label: String, enabled: Boolean, onClick: () -> Unit) {
-    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.size(54.dp),
+    Surface(onClick = onClick, enabled = enabled, modifier = Modifier.size(56.dp),
         color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.small) {
         Box(contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.casa_link), label, Modifier.size(24.dp))

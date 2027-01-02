@@ -13,7 +13,8 @@ internal fun RoomActions(room: Floorplan, ui: Ui, model: RoomModel, clearSearch:
     val detail = ui.detail!!
     var action by rememberSaveable(room.requestId) { mutableStateOf<RoomAction?>(null) }
     val close = { action = null }
-    EditorMenu("Azioni per ${room.roomName}", !ui.busy) { dismiss ->
+    EditorMenu("Azioni per ${room.roomName}", !ui.busy, sheet = true) { dismiss ->
+        if (room.confirmed) EditorMenuItem("Pianta della stanza", dismiss) { model.edit(room) }
         EditorMenuItem("Rinomina", dismiss, !ui.busy) { action = RoomAction.RENAME }
         EditorMenuItem("Sposta nel cestino", dismiss, !ui.busy, destructive = true) { action = RoomAction.TRASH }
     }
@@ -50,6 +51,9 @@ internal fun RoomActions(room: Floorplan, ui: Ui, model: RoomModel, clearSearch:
                         close()
                         model.manage(room, RoomAction.TRASH)
                     }, enabled = !ui.busy) { Text("Sposta nel cestino", color = MaterialTheme.colorScheme.error) }
+                }
+                if (block != null && placed && room.syncStatus == "SYNCED") {
+                    TextButton({ close(); model.go(Page.LAYOUT) }, enabled = !ui.busy) { Text("Vedi collegamenti") }
                 }
                 TextButton(close) { Text(if (block == null) "Annulla" else "Chiudi") }
             }

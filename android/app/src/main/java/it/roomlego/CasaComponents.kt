@@ -36,7 +36,7 @@ internal fun CasaButton(
 ) {
     Button(
         onClick = onClick, enabled = enabled,
-        modifier = modifier.heightIn(min = 54.dp),
+        modifier = modifier.heightIn(min = 56.dp),
         shape = RoundedCornerShape(14.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 11.dp)
     ) {
@@ -132,7 +132,12 @@ internal fun CasaSheet(
             drag = ((drag ?: stops[level]) - delta / density.density).coerceIn(small, expanded)
         }
         val scroll = rememberScrollState()
-        LaunchedEffect(level) { if (level != 2) scroll.scrollTo(0) }
+        // Preserve the list position when returning from a room or rotating the phone.
+        var previousLevel by rememberSaveable { mutableIntStateOf(level) }
+        LaunchedEffect(level) {
+            if (previousLevel != level && level != 2) scroll.scrollTo(0)
+            previousLevel = level
+        }
         Box(Modifier.fillMaxWidth().height((maxHeight - display).coerceAtLeast(1.dp)).clip(RoundedCornerShape(0.dp)),
             content = background)
         Surface(
@@ -142,7 +147,7 @@ internal fun CasaSheet(
         ) {
             Column {
                 Box(
-                    Modifier.fillMaxWidth().height(34.dp)
+                    Modifier.fillMaxWidth().height(31.dp)
                         .semantics {
                             contentDescription = "Altezza pannello"
                             stateDescription = listOf("Ridotto", "Intermedio", "Esteso")[level]
@@ -158,10 +163,10 @@ internal fun CasaSheet(
                         .clickable(role = Role.Button, onClickLabel = "Cambia altezza") { level = (level + 1) % 3 },
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.size(44.dp, 5.dp).background(colors.outlineVariant, CircleShape))
+                    Box(Modifier.size(45.dp, 5.dp).background(colors.outlineVariant, CircleShape))
                 }
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp),
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 22.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     header()
@@ -169,7 +174,7 @@ internal fun CasaSheet(
                     Spacer(Modifier.height(6.dp))
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 21.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp), content = actions
                 )

@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc10 (build 29)
+# RoomLego · Android 1.0-rc11 (build 30)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -75,7 +75,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc9 --to-version 1.0-rc10 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc10 --to-version 1.0-rc11 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -393,9 +393,11 @@ sulla stanza pubblicata.
 
 ## Gestire le stanze e provare i collegamenti
 
-Le stanze collegate occupano una sola scheda in cima all’elenco. Una linea blu unisce le stanze della stessa pianta, a partire da quella con l’ingresso di casa. **Riprendi bozza 2D** apre le modifiche locali. Per vedere quali porte comunicano, tocca **↔** sulla pianta.
+Le stanze collegate sono raggruppate in cima all’elenco. Una linea blu continua distingue ogni gruppo, a partire dalla stanza con l’ingresso di casa. La ricerca conserva la linea anche se mostra un solo risultato del gruppo. **Riprendi bozza 2D** apre le modifiche locali. Per vedere quali porte comunicano, tocca **↔** sulla pianta.
 
-Tocca una riga per aprire la stanza o **⋮** per gestirla. Le acquisizioni con lo stesso nome restano distinte. Se la ricerca mostra una sola stanza del gruppo, il punto blu indica che è collegata.
+Tocca una riga o un’etichetta sulla pianta. La stanza selezionata ha un contorno blu e il nome su fondo nero. Apri **Misure** per le dimensioni, **Collegamenti** per lavorare sulla pianta condivisa o **Esplora in 3D** per vedere la stanza pubblicata. Per una proposta usa **Modifica stanza**. La freccia in alto ti riporta all’elenco.
+
+Se sei l’autore, tocca **⋯** accanto al nome nella scheda della stanza. Le acquisizioni con lo stesso nome restano distinte.
 
 - **Rinomina** salva il nome della proposta sul telefono. Per condividerlo, apri la stanza e scegli **Pubblica**. Per una stanza già confermata, la rinomina aggiorna subito il nome condiviso e mantiene i collegamenti.
 - **Sposta nel cestino** richiede conferma. Se la stanza è l’unica della pianta salvata, l’app avvisa che la svuoterà per tutti. Se è collegata, scollegala prima e salva la nuova pianta. **Cestino → Ripristina** recupera la stanza nell’elenco e lascia intatta la pianta corrente. Le copie private delle acquisizioni restano separate.

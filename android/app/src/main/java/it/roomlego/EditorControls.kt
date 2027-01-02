@@ -184,10 +184,11 @@ internal val editorBlue = Color(0xFF245BEC)
 internal val editorPaper = Color(0xFFEDEEEB)
 private val tileColor: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
 
-private fun lineIcon(name: String, data: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-    .addPath(PathParser().parsePathString(data).toNodes(), fill = null, stroke = SolidColor(Color.Black),
-        strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-    .build()
+internal fun lineIcon(name: String, data: String, stroke: Float = 1.9f, mirror: Boolean = false) =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror)
+        .addPath(PathParser().parsePathString(data).toNodes(), fill = null, stroke = SolidColor(Color.Black),
+            strokeLineWidth = stroke, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        .build()
 
 private val menuIcon = lineIcon("Menu", "M5 12H5.5 M12 12H12.5 M19 12H19.5")
 internal val NetworkIcon = lineIcon("Rete", "M2 8Q12 -1 22 8 M5 12Q12 5 19 12 M8 16Q12 12 16 16 M12 20H12.1")

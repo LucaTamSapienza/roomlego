@@ -24,7 +24,7 @@ internal class CasaProjection private constructor(
     private val span = cosine * bounds.width + sine * bounds.depth
     private val depth = tilt * (sine * bounds.width + cosine * bounds.depth)
     private val extra = if (overhead) 0.0 else ((itemHeight ?: rooms.maxOf(::wallHeight)) + .16) * rise
-    val scale = minOf(width / span, height / (depth + extra)) * .91
+    val scale = minOf(width / span, height / (depth + extra)) * if (overhead) .94 else .91
     private val origin = Point(width / 2, height / 2 + (extra - .32 * rise) * scale / 2)
 
     fun wallHeight(room: Room3D): Double {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -51,6 +52,14 @@ import kotlin.math.roundToInt
 
 @Composable
 fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composable () -> Unit) {
+    val images = remember(ui.scope) { CasaImages() }
+    CompositionLocalProvider(LocalCasaImages provides images) {
+        RoomLegoContent(ui, model, shooting, camera)
+    }
+}
+
+@Composable
+private fun RoomLegoContent(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composable () -> Unit) {
     ObserveBuilding(ui, model)
     val blocked = ui.busy || shooting
     var sendingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -61,6 +70,10 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
         if (!ui.busy) sendingId = null
     }
     val formState = rememberSaveableStateHolder()
+    // Back from the room viewer returns to the same room, even when it was outside the layout.
+    val focusedRoom = rememberSaveable(ui.scope, ui.detail?.buildingId, ui.page == Page.EDIT || ui.page == Page.BUILDING) {
+        mutableStateOf<String?>(null)
+    }
     if (ui.page != Page.NEW && ui.page != Page.CAPTURE) {
         LaunchedEffect(ui.page) { formState.removeState("newRoom") }
     }
@@ -83,7 +96,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                         Page.EDIT -> Editor(ui, model, back)
                         Page.LAYOUT -> Builder(ui, model)
                         Page.CAPTURE -> Box(Modifier.fillMaxSize()) { camera() }
-                        Page.BUILDING -> BuildingScreen(ui, model, back, sending != null) { draft ->
+                        Page.BUILDING -> BuildingScreen(ui, model, focusedRoom, back, sending != null) { draft ->
                             sendingId = draft.requestId
                             model.upload(draft)
                         }
@@ -398,14 +411,41 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
             Text(if (account) "Nascondi ID" else "Mostra ID", style = MaterialTheme.typography.labelLarge)
         }
         if (account) Text(ui.uid, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!ui.demo && model.firebaseReady) NotificationSettings(ui, model)
         TextButton(model::logout, enabled = !ui.busy) { Text("Cambia account") }
     }
 }
 
-private enum class BuildingPanel { TRASH, ARCHIVE, NOTIFICATIONS }
+private enum class BuildingPanel { ACTIONS, TRASH, ARCHIVE }
+
+private val cloudRefreshIcon = lineIcon("Aggiorna",
+    "M3 11a9 9 0 0 1 16-5l2 3m0-6v6h-6M21 13a9 9 0 0 1-16 5l-2-3m0 6v-6h6", 2.05f)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BuildingActions(
+    name: String, enabled: Boolean, close: () -> Unit, connect: () -> Unit,
+    scans: () -> Unit, refresh: () -> Unit, lab: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface, dragHandle = null
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp, 21.dp, 22.dp, 16.dp)) {
+            BuildingHeading(name, null) { SheetIcon("Chiudi", Icons.Default.Close, action = close) }
+            CasaListItem("Collega stanze", null, roomsLink, enabled, click = connect)
+            CasaListItem("Scansioni salvate", null, archiveIcon, enabled, divider = true, click = scans)
+            CasaListItem("Aggiorna dal Cloud", null, cloudRefreshIcon, enabled, divider = true, click = refresh)
+            CasaListItem("Prestazioni", null, chartIcon, enabled, divider = true, click = lab)
+        }
+    }
+}
 
 @Composable
-private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: Boolean, upload: (Draft) -> Unit) {
+private fun BuildingScreen(
+    ui: Ui, model: RoomModel, focusedRoom: MutableState<String?>,
+    back: () -> Unit, sending: Boolean, upload: (Draft) -> Unit
+) {
     val published = ui.publishedId?.let { id ->
         ui.detail?.rooms?.find { it.requestId == id && it.confirmed }
     }
@@ -440,13 +480,15 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
             TextButton(close) { Text("Chiudi") }
         }
         BuildingPanel.ARCHIVE -> HomeDialog("Scansioni salvate", close) {
-            CaptureList(ui, model, close = close)
+            if (ui.captures.isEmpty()) Text("Dopo una scansione scegli «Conserva una copia» per ritrovarla qui.")
+            else CaptureList(ui, model, close = close)
             TextButton(close) { Text("Chiudi") }
         }
-        BuildingPanel.NOTIFICATIONS -> HomeDialog("Notifiche", close) {
-            NotificationSettings(ui, model)
-            TextButton(close) { Text("Chiudi") }
-        }
+        BuildingPanel.ACTIONS -> BuildingActions(detail.name, !ui.busy, close,
+            connect = { close(); model.go(Page.LAYOUT) },
+            scans = { panel = BuildingPanel.ARCHIVE },
+            refresh = { close(); model.refresh() },
+            lab = { close(); model.go(Page.LAB) })
         null -> Unit
     }
 
@@ -454,7 +496,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
     val plan = draft ?: detail.layout
     val rooms = remember(detail, draft) { detail.previewRooms(draft) }
     val buildingPanel = rememberSaveableStateHolder()
-    var focusedId by rememberSaveable(detail.buildingId) { mutableStateOf<String?>(null) }
+    var focusedId by focusedRoom
     val focused = detail.rooms.find { it.requestId == focusedId }
     val selectRoom: (Floorplan) -> Unit = { focusedId = it.requestId }
     if (focused != null) {
@@ -492,19 +534,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
                     else -> rooms.summaryLabel()
                 }
                 BuildingHeading(detail.name, label) {
-                    EditorMenu("Azioni edificio", !ui.busy, sheet = true) { dismiss ->
-                        EditorMenuItem(layout, dismiss) { openLayout() }
-                        if (canSearch) EditorMenuItem("Cerca stanza", dismiss) { searching = true }
-                        EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
-                        if (trashCount > 0) EditorMenuItem("Cestino ($trashCount)", dismiss) { panel = BuildingPanel.TRASH }
-                        if (ui.captures.isNotEmpty()) {
-                            EditorMenuItem("Scansioni salvate (${ui.captures.size})", dismiss) { panel = BuildingPanel.ARCHIVE }
-                        }
-                        if (!ui.demo && model.firebaseReady) {
-                            EditorMenuItem("Notifiche", dismiss) { panel = BuildingPanel.NOTIFICATIONS }
-                        }
-                        EditorMenuItem("Prestazioni", dismiss) { model.go(Page.LAB) }
-                    }
+                    SheetIcon("Azioni edificio", menuIcon, !ui.busy) { panel = BuildingPanel.ACTIONS }
                 }
             },
             actions = {
@@ -519,8 +549,10 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
                     color = colors.onSurfaceVariant)
             } else {
                 if (canSearch && searching) {
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { focus.requestFocus() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(query, { query = it }, Modifier.weight(1f),
+                        OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
                             singleLine = true, label = { Text("Cerca una stanza") })
                         TextButton(clearSearch) { Text("Chiudi") }
                     }
@@ -529,6 +561,16 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
                     Text("Nessuna stanza trovata. Prova un altro nome.")
                 }
                 RoomList(groups, draft, ui.uid, !ui.busy, selectRoom)
+            }
+            if ((canSearch && !searching) || trashCount > 0) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    if (canSearch && !searching) TextButton({ searching = true }, enabled = !ui.busy) {
+                        Text("Cerca stanza")
+                    }
+                    if (trashCount > 0) TextButton({ panel = BuildingPanel.TRASH }, enabled = !ui.busy) {
+                        Text("Cestino ($trashCount)")
+                    }
+                }
             }
         }
     }

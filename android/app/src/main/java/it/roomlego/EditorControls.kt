@@ -190,7 +190,7 @@ internal fun lineIcon(name: String, data: String, stroke: Float = 1.9f, mirror: 
             strokeLineWidth = stroke, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
         .build()
 
-private val menuIcon = lineIcon("Menu", "M5 12H5.5 M12 12H12.5 M19 12H19.5")
+internal val menuIcon = lineIcon("Menu", "M5 12H5.5 M12 12H12.5 M19 12H19.5")
 internal val NetworkIcon = lineIcon("Rete", "M2 8Q12 -1 22 8 M5 12Q12 5 19 12 M8 16Q12 12 16 16 M12 20H12.1")
 internal val DoorIcon = lineIcon("Porta", "M3 21H21 M6 21V4H18V21 M6 4L15 2V22L6 21 M12 12H12.5")
 internal val WindowIcon = lineIcon("Finestra", "M3 21H21 M5 21V3H19V21 M12 3V21")
@@ -200,6 +200,7 @@ internal val RotateIcon = lineIcon("Ruota", "M4 10A8.5 8.5 0 1 1 4.5 16 M4 4V10H
 internal val RulerIcon = lineIcon("Misure", "M2 15L15 2L22 9L9 22Z M6 11L9 14 M10 7L13 10 M14 3L17 6")
 internal val EyeIcon = lineIcon("Arredi", "M2 12Q12 -3 22 12Q12 27 2 12Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12")
 internal val SofaIcon = lineIcon("Divano", "M5 10V7Q5 4 8 4H16Q19 4 19 7V10 M12 4V14 M5 18V20 M19 18V20 M4 10Q2 10 2 12V16Q2 18 4 18H20Q22 18 22 16V12Q22 10 20 10Q18 10 18 12V14H6V12Q6 10 4 10Z")
+internal val PencilIcon = lineIcon("Modifica", "M3 21l1-5L17 3a2 2 0 0 1 3 0l1 1a2 2 0 0 1 0 3L8 20zM14 6l4 4M5 15l4 4")
 internal val PlanIcon = lineIcon("Pianta", "M3 3H21V21H3Z M3 13H10 M14 3V11 M14 15V21")
 
 internal fun Modifier.editorGrid() = drawWithCache {
@@ -228,7 +229,7 @@ internal fun SheetHeading(title: String, detail: String? = null, warning: Boolea
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-            Text(title, Modifier.semantics { heading() }, fontSize = 27.sp, lineHeight = 32.sp,
+            Text(title, Modifier.semantics { heading() }, fontSize = 29.sp, lineHeight = 32.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!detail.isNullOrBlank()) Text(detail, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
                 color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

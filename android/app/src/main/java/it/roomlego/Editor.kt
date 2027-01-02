@@ -15,7 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 
-private enum class Panel { ADD, PHOTO, LIST, REVIEW, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, DELETE_BATCH, MOVE, CLEAR, CLEAR_FURNITURE, PUBLISH, EXIT, ARCHIVE, DETAILS }
+private enum class Panel { ADD, ADD_OPENING, PHOTO, LIST, FURNITURE, REVIEW, DIMENSIONS, OPENING, ITEM, DUPLICATES, DELETE, DELETE_BATCH, MOVE, CLEAR, CLEAR_FURNITURE, PUBLISH, EXIT, ARCHIVE, DETAILS }
 
 internal data class EditStep(val plan: Floorplan, val selected: PlanElement?, val removed: List<Furniture>)
 internal fun MutableList<EditStep>.record(step: EditStep) {
@@ -37,7 +37,6 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     // Sync status may change while undo entries are still in memory.
     val plan = draft.copy(syncStatus = room.syncStatus)
     var openingsOnly by rememberSaveable(room.requestId) { mutableStateOf(false) }
-    val visible = plan.visiblePlan(openingsOnly)
     val canMarkPhoto = editable && ui.captures.any { it.id == room.requestId && it.name != null }
     val dirty = plan != room
     var selected by remember { mutableStateOf<PlanElement?>(null) }
@@ -47,6 +46,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     var catalog by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
+    var emptyOpenings by remember(room.requestId) { mutableStateOf(false) }
     val history = remember { mutableStateListOf<EditStep>() }
     var removed by remember { mutableStateOf(emptyList<Furniture>()) }
     val invalid = remember(plan) { plan.invalidTargets() }
@@ -57,6 +57,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     fun select(target: PlanElement?) {
         batch = null
+        emptyOpenings = false
         catalog = false
         moving = false
         if (target is PlanElement.Item) openingsOnly = false
@@ -135,8 +136,11 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         else change(plan.replace(rotated), item)
     }
     fun showOpenings() {
-        select(plan.openings.firstOrNull()?.let { PlanElement.Aperture(it.id) })
-        if (selected == null) panel = Panel.ADD
+        openingsOnly = false
+        select(plan.firstOpening(selected))
+        if (selected == null) {
+            if (enabled) panel = Panel.ADD_OPENING else emptyOpenings = true
+        }
     }
     fun addFurniture(type: String) {
         val shape = plan.geometry
@@ -153,6 +157,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
     val hint = when {
         ui.failed -> ui.message
         issue != null -> issue
+        emptyOpenings -> "Nessuna apertura in questa stanza."
         target in invalid -> "Correggi le misure."
         invalid.isNotEmpty() -> "Correggi gli elementi in rosso per pubblicare."
         ui.conflict -> "Verifica la versione online."
@@ -183,7 +188,18 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         target is PlanElement.Wall -> "${number(plan.geometry.length(target.id))} m"
         else -> "$status · ${field(plan.geometry.areaM2)} m²"
     }
-    var showViewer by rememberSaveable { mutableStateOf(false) }
+    var showViewer by rememberSaveable(room.requestId) { mutableStateOf(ui.openIn3D) }
+    var directEntry by rememberSaveable(room.requestId) { mutableStateOf(ui.openIn3D) }
+    fun openTool(tool: RoomTool) {
+        directEntry = false
+        showViewer = false
+        openingsOnly = false
+        when (tool) {
+            RoomTool.PLAN -> if (!editable) select(null)
+            RoomTool.FURNITURE -> { select(null); panel = Panel.FURNITURE }
+            RoomTool.OPENINGS -> showOpenings()
+        }
+    }
     val edit = if (!editable) null else Edit3D(
         plan, selected, enabled, dirty, history.isNotEmpty(), !openingsOnly,
         message = hint, select = ::select, change = { next, item -> change(next, item) },
@@ -193,7 +209,22 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         modify = { panel = if (selected is PlanElement.Item) Panel.ITEM else Panel.OPENING },
         delete = { panel = Panel.DELETE }, move = { panel = Panel.MOVE }, batch = group
     )
-    CasaSheet(middle = if (catalog) 414.dp else 290.dp, background = {
+    val scene = if (showViewer) remember(plan) { rooms3D(listOf(Placement(plan.roomId)), listOf(plan)) } else emptyList()
+    if (scene.isNotEmpty()) {
+        val leaveViewer = {
+            when {
+                batch != null -> group.finish()
+                directEntry && !dirty && !ui.busy -> back()
+                else -> { directEntry = false; showViewer = false }
+            }
+        }
+        BackHandler(onBack = leaveViewer)
+        Viewer3D(scene, room.roomName, edit, ::openTool, leaveViewer)
+    } else CasaSheet(middle = when {
+        catalog -> 414.dp
+        target is PlanElement.Aperture && !moving && batch == null -> 274.dp
+        else -> 290.dp
+    }, background = {
         Box(Modifier.fillMaxSize().editorGrid()) {
             Box(Modifier.fillMaxSize().padding(top = 65.dp, bottom = 64.dp)) {
                 EditorCanvas(plan, selected, enabled, invalid, if (batch != null) group.toggle else ::select,
@@ -223,28 +254,20 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                 target is PlanElement.Aperture -> SheetIcon("Deseleziona", Icons.Default.Close) { select(null) }
                 target is PlanElement.Item && editable -> SheetIcon("Selezione multipla", MultiIcon, enabled, group.begin)
             }
-            if (!catalog && batch == null && !moving) {
+            if (!catalog && batch == null && !moving && target !is PlanElement.Aperture) {
                 EditorMenu(sheet = true) { dismiss ->
                     if (editable) {
                         if (history.isNotEmpty()) {
                             EditorMenuItem("Annulla ultima modifica", dismiss, enabled, action = ::undo)
                         }
-                        if (target is PlanElement.Item || target is PlanElement.Aperture) {
+                        if (target is PlanElement.Item) {
                             EditorMenuItem("Sposta con precisione", dismiss, enabled) { panel = Panel.MOVE }
-                            EditorMenuItem("Misure", dismiss, enabled) {
-                                panel = if (target is PlanElement.Item) Panel.ITEM else Panel.OPENING
-                            }
-                            if (target is PlanElement.Item) {
-                                EditorMenuItem("Ruota di 90°", dismiss, enabled) {
-                                    rotate(target)
-                                }
-                                EditorMenuItem("Duplica", dismiss, enabled) {
-                                    val copy = plan.duplicateAlongRow(plan.item(target), removed)
-                                    if (copy == null) issue = "Libera spazio accanto all’arredo."
-                                    else change(plan.replace(copy), PlanElement.Item(copy.id))
-                                }
-                            } else if (canMarkPhoto) {
-                                EditorMenuItem("Correggi da foto", dismiss, enabled) { panel = Panel.PHOTO }
+                            EditorMenuItem("Misure", dismiss, enabled) { panel = Panel.ITEM }
+                            EditorMenuItem("Ruota di 90°", dismiss, enabled) { rotate(target) }
+                            EditorMenuItem("Duplica", dismiss, enabled) {
+                                val copy = plan.duplicateAlongRow(plan.item(target), removed)
+                                if (copy == null) issue = "Libera spazio accanto all’arredo."
+                                else change(plan.replace(copy), PlanElement.Item(copy.id))
                             }
                             EditorMenuItem("Elimina", dismiss, enabled, destructive = true) { panel = Panel.DELETE }
                         } else {
@@ -307,32 +330,44 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                         EditorTile("Elenco", Icons.AutoMirrored.Filled.List, enabled, action = group.list)
                         EditorTile("Elimina", Icons.Default.Delete, enabled && !batch.isNullOrEmpty(), action = group.delete)
                     }
+                    target is PlanElement.Aperture -> {
+                        val opening = plan.opening(target)
+                        // Published plans are immutable. These two tiles browse existing openings there.
+                        fun choose(kind: OpeningKind) {
+                            if (editable) {
+                                if (opening.type != kind.wireType) change(plan.replace(opening.asKind(kind)), target)
+                            } else {
+                                val next = plan.nextOpening(target, kind)
+                                if (next != null) select(next)
+                            }
+                        }
+                        val canPick = { kind: OpeningKind ->
+                            enabled || (!editable && !ui.busy && plan.openings.any { it.type == kind.wireType })
+                        }
+                        EditorTile("Porta", DoorIcon, canPick(OpeningKind.DOOR), opening.type == "door") {
+                            choose(OpeningKind.DOOR)
+                        }
+                        EditorTile("Finestra", WindowIcon, canPick(OpeningKind.WINDOW), opening.type == "window") {
+                            choose(OpeningKind.WINDOW)
+                        }
+                        EditorTile("Misure", RulerIcon, !ui.busy) { panel = Panel.OPENING }
+                    }
                     !editable -> {
-                        EditorTile("Pianta", PlanIcon, active = !openingsOnly) { select(null); openingsOnly = false }
-                        EditorTile("Arredi", SofaIcon) { openingsOnly = false; panel = Panel.LIST }
-                        EditorTile("Aperture", DoorIcon, active = openingsOnly) { select(null); openingsOnly = true }
+                        EditorTile("Pianta", PlanIcon, active = !openingsOnly) { openTool(RoomTool.PLAN) }
+                        EditorTile("Arredi", SofaIcon) { openTool(RoomTool.FURNITURE) }
+                        EditorTile("Aperture", DoorIcon, active = openingsOnly) { showOpenings() }
                     }
                     target is PlanElement.Item -> {
                         EditorTile("Sposta", MoveIcon, enabled, moving) { moving = !moving }
                         EditorTile("Ruota 90°", RotateIcon, enabled) { rotate(target) }
                         EditorTile("Elimina", Icons.Default.Delete, enabled) { panel = Panel.DELETE }
                     }
-                    target is PlanElement.Aperture -> {
-                        val opening = plan.opening(target)
-                        EditorTile("Porta", DoorIcon, enabled, opening.type == "door") {
-                            if (opening.type != "door") change(plan.replace(opening.asKind(OpeningKind.DOOR)), target)
-                        }
-                        EditorTile("Finestra", WindowIcon, enabled, opening.kind == OpeningKind.WINDOW) {
-                            if (opening.kind != OpeningKind.WINDOW) change(plan.replace(opening.asKind(OpeningKind.WINDOW)), target)
-                        }
-                        EditorTile("Misure", RulerIcon, enabled) { panel = Panel.OPENING }
-                    }
                     else -> {
                         EditorTile("Aggiungi", Icons.Default.Add, enabled) {
                             if (target is PlanElement.Wall) panel = Panel.ADD else catalog = true
                         }
                         EditorTile("Aperture", DoorIcon, enabled) {
-                            if (target is PlanElement.Wall) panel = Panel.ADD else showOpenings()
+                            if (target is PlanElement.Wall) panel = Panel.ADD_OPENING else showOpenings()
                         }
                         EditorTile("Seleziona", MultiIcon, enabled && (plan.openings.isNotEmpty() || plan.furniture.isNotEmpty()),
                             action = group.begin)
@@ -346,30 +381,34 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
                     EditorAction("Misure dell’arredo", { panel = Panel.ITEM }, Modifier.fillMaxWidth(), enabled, icon = RulerIcon)
                 }
                 if (target is PlanElement.Aperture) {
-                    EditorAction("Sposta", {
-                        openingsOnly = false
-                        moving = !moving
-                    }, Modifier.fillMaxWidth(), enabled, icon = MoveIcon)
-                    EditorAction("Aggiungi apertura", { select(null); panel = Panel.ADD }, Modifier.fillMaxWidth(), enabled)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EditorAction("Sposta", {
+                            openingsOnly = false
+                            moving = !moving
+                        }, Modifier.weight(1f), enabled, icon = MoveIcon)
+                        EditorMenu("Azioni apertura", enabled, sheet = true) { dismiss ->
+                            EditorMenuItem("Sposta con precisione", dismiss) { panel = Panel.MOVE }
+                            if (canMarkPhoto) EditorMenuItem("Correggi da foto", dismiss) { panel = Panel.PHOTO }
+                            EditorMenuItem("Seleziona più elementi", dismiss, action = group.begin)
+                            EditorMenuItem("Elimina", dismiss, destructive = true) { panel = Panel.DELETE }
+                        }
+                    }
+                    EditorAction("Aggiungi apertura", { select(null); panel = Panel.ADD_OPENING }, Modifier.fillMaxWidth(), enabled)
                 }
                 EditorAction("Misure della stanza", { panel = Panel.DIMENSIONS }, Modifier.fillMaxWidth(), enabled, icon = RulerIcon)
             }
         }
     })
-    if (showViewer) {
-        val rooms = remember(plan, visible, editable) {
-            rooms3D(listOf(Placement(plan.roomId)), listOf(if (editable) plan else visible))
-        }
-        if (rooms.isNotEmpty()) ViewerDialog(rooms, room.roomName, edit) { showViewer = false }
-    }
     val close = { panel = null }
     when (panel) {
-        Panel.ADD -> AddPanel(
-            plan, selected as? PlanElement.Wall, close, canAddFurniture = enabled && plan.furniture.size + removed.size < 512,
+        Panel.ADD, Panel.ADD_OPENING -> AddPanel(
+            plan, selected as? PlanElement.Wall, close, openingOnly = panel == Panel.ADD_OPENING,
+            canAddFurniture = enabled && plan.furniture.size + removed.size < 512,
             canMarkPhoto = canMarkPhoto, addFurniture = { panel = Panel.ITEM },
             photo = { panel = Panel.PHOTO }, selectWall = {
+                val adding = panel
                 select(PlanElement.Wall(it))
-                panel = Panel.ADD
+                panel = adding
             },
             addOpening = { wall, kind ->
                 val opening = plan.insertOpening(wall, kind)
@@ -383,9 +422,10 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
             change(plan.replace(it), PlanElement.Aperture(it.id))
             issue = null
         }
-        Panel.LIST -> ElementList(plan, selected, invalid, editable, duplicates.size, close,
+        Panel.LIST, Panel.FURNITURE -> ElementList(plan, selected, invalid, editable, duplicates.size, close,
             { if (it is PlanElement.Item) locateItem(it) else select(it) },
-            { panel = Panel.DUPLICATES }, { panel = Panel.CLEAR }, { panel = Panel.CLEAR_FURNITURE }, group)
+            { panel = Panel.DUPLICATES }, { panel = Panel.CLEAR }, { panel = Panel.CLEAR_FURNITURE }, group,
+            furnitureFirst = panel == Panel.FURNITURE)
         Panel.REVIEW -> FurnitureReviewDialog(
             ui, checks, currentCheck, close,
             inspect = { target ->
@@ -415,8 +455,17 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         Panel.DIMENSIONS -> RoomDimensions(plan, close) { next ->
             change(next, selected, removed.map { it.rebase(plan.geometry, next.geometry) })
         }
-        Panel.OPENING -> OpeningDialog(plan, plan.opening(selected as PlanElement.Aperture), close) {
-            change(plan.replace(it), PlanElement.Aperture(it.id))
+        Panel.OPENING -> (selected as? PlanElement.Aperture)?.let { aperture ->
+            val opening = plan.opening(aperture)
+            if (editable) OpeningDialog(plan, opening, close) {
+                change(plan.replace(it), PlanElement.Aperture(it.id))
+            } else HomeDialog(opening.kind.label, close) {
+                Text("Larghezza  ${number(opening.widthM)} m")
+                Text("Centro a ${number(opening.offsetM)} m dall’inizio della parete")
+                Text(plan.label(PlanElement.Wall(opening.wallId)))
+                Text("Sola lettura", color = colors.onSurfaceVariant)
+                TextButton(close) { Text("Chiudi") }
+            }
         }
         Panel.ITEM -> {
             val current = (selected as? PlanElement.Item)?.let { plan.item(it) }
@@ -521,14 +570,14 @@ private fun Confirm(title: String, description: String, action: String, close: (
 
 @Composable
 private fun AddPanel(
-    plan: Floorplan, wall: PlanElement.Wall?, close: () -> Unit, canAddFurniture: Boolean, canMarkPhoto: Boolean,
+    plan: Floorplan, wall: PlanElement.Wall?, close: () -> Unit, openingOnly: Boolean, canAddFurniture: Boolean, canMarkPhoto: Boolean,
     addFurniture: () -> Unit, photo: () -> Unit, selectWall: (String) -> Unit,
     addOpening: (String, OpeningKind) -> Unit
 ) {
-    EditorPage("Aggiungi", wall?.let(plan::label) ?: plan.roomName, close) {
+    EditorPage(if (openingOnly) "Aggiungi apertura" else "Aggiungi", wall?.let(plan::label) ?: plan.roomName, close) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            EditorAction("Arredo", addFurniture, Modifier.fillMaxWidth(), canAddFurniture)
+            if (!openingOnly) EditorAction("Arredo", addFurniture, Modifier.fillMaxWidth(), canAddFurniture)
             if (canMarkPhoto) EditorAction("Apertura da foto", photo, Modifier.fillMaxWidth())
             if (wall != null) {
                 for (kind in OpeningKind.entries) {

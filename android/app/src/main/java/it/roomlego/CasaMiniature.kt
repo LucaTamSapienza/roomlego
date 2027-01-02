@@ -11,10 +11,20 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +33,25 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
+
+internal data class CasaImageKey(val rooms: List<Room3D>, val overhead: Boolean, val density: Float)
+internal data class CasaImage(val bitmap: Bitmap, val scale: Double)
+
+// Scoped to the active account and server. An eviction must not recycle a bitmap still being drawn.
+internal class CasaImages : LruCache<CasaImageKey, CasaImage>(10 * 1024 * 1024) {
+    override fun sizeOf(key: CasaImageKey, value: CasaImage) = value.bitmap.allocationByteCount
+}
+
+internal val LocalCasaImages = staticCompositionLocalOf { CasaImages() }
+
+private fun CasaImageKey.render(size: IntSize): CasaImage {
+    val ratio = minOf(1f, 1280f / maxOf(size.width, size.height))
+    val image = createBitmap(ceil(size.width * ratio).toInt(), ceil(size.height * ratio).toInt())
+    val camera = CasaProjection(rooms, overhead, image.width.toDouble(), image.height.toDouble())
+    CasaPainter(AndroidCanvas(image), camera, density * ratio).draw(rooms)
+    image.prepareToDraw()
+    return CasaImage(image, camera.scale)
+}
 
 @Composable
 internal fun CasaMiniature(
@@ -41,49 +70,72 @@ internal fun CasaMiniature(
     val touch = if (onRoom == null) Modifier else Modifier.pointerInput(map) {
         detectTapGestures { point -> map.hit(point)?.let { callback?.invoke(it) } }
     }
-    Canvas(modifier.then(touch).drawWithCache {
-        val width = size.width
-        val height = size.height
-        if (width <= 0f || height <= 0f || map.rooms.isEmpty()) {
-            map.clear()
-            return@drawWithCache onDrawBehind {}
+    val images = LocalCasaImages.current
+    val density = LocalDensity.current.density
+    val key = remember(rooms, overhead, density) { CasaImageKey(map.rooms, overhead, density) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var raster by remember(images, key) { mutableStateOf(images.get(key)) }
+    LaunchedEffect(images, key, viewport) {
+        val size = viewport
+        if (size.width <= 0 || size.height <= 0 || key.rooms.isEmpty()) return@LaunchedEffect
+        val current = raster
+        if (current != null) {
+            // While the sheet moves, project the previous image to the new viewport.
+            // Rerender only if a larger scale is actually needed after settling.
+            delay(120)
+            val requested = CasaProjection(key.rooms, overhead, size.width.toDouble(), size.height.toDouble())
+            val scale = requested.scale * minOf(1.0, 1280.0 / maxOf(size.width, size.height))
+            if (scale <= current.scale * 1.08) return@LaunchedEffect
         }
-        // Una sola rasterizzazione per dimensione. Le etichette restano alla risoluzione dello schermo.
-        val ratio = minOf(1f, 1440f / maxOf(width, height))
-        val image = createBitmap(
-            ceil(width * ratio).toInt(), ceil(height * ratio).toInt()
-        )
-        val camera = CasaProjection(map.rooms, overhead, width.toDouble(), height.toDouble())
-        val surface = AndroidCanvas(image)
-        surface.scale(ratio, ratio)
-        CasaPainter(surface, camera, density).draw(map.rooms)
-        map.rooms.find { it.plan.roomId == selected }?.let { room ->
-            val g = room.plan.geometry
-            val outline = android.graphics.Path()
-            val corners = listOf(Point(0.0, 0.0), Point(g.widthM, 0.0), Point(g.widthM, g.depthM), Point(0.0, g.depthM))
-            for ((index, corner) in corners.withIndex()) {
-                val point = camera.project(room.placement.world(corner))
-                if (index == 0) outline.moveTo(point.x.toFloat(), point.y.toFloat())
-                else outline.lineTo(point.x.toFloat(), point.y.toFloat())
+        val rendered = withContext(Dispatchers.Default) { key.render(size) }
+        images.put(key, rendered)
+        raster = rendered
+    }
+    Box(modifier.clipToBounds().onSizeChanged { viewport = it }, contentAlignment = Alignment.Center) {
+        val image = raster
+        if (image == null) {
+            if (map.rooms.isNotEmpty()) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            return@Box
+        }
+        Canvas(Modifier.matchParentSize().then(touch).drawWithCache {
+            val width = size.width
+            val height = size.height
+            if (width <= 0f || height <= 0f) {
+                map.clear()
+                return@drawWithCache onDrawBehind {}
             }
-            outline.close()
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-            paint.color = 0x24316deb
-            surface.drawPath(outline, paint)
-            paint.color = 0xff316deb.toInt()
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2.dp.toPx()
-            surface.drawPath(outline, paint)
-        }
-        val frame = RectF(0f, 0f, width, height)
-        val filter = Paint(Paint.FILTER_BITMAP_FLAG)
-        val labels = map.layout(camera, frame, 14.5.sp.toPx(), 1.dp.toPx(), face)
-        onDrawBehind {
-            val canvas = drawContext.canvas.nativeCanvas
-            canvas.drawBitmap(image, null, frame, filter)
-            labels?.draw(canvas)
-        }
-    }) {}
+            val camera = CasaProjection(map.rooms, overhead, width.toDouble(), height.toDouble())
+            val zoom = (camera.scale / image.scale).toFloat()
+            val dx = (width - image.bitmap.width * zoom) / 2
+            val dy = (height - image.bitmap.height * zoom) / 2
+            val destination = RectF(dx, dy, width - dx, height - dy)
+            val filter = Paint(Paint.FILTER_BITMAP_FLAG)
+            val labels = map.layout(camera, RectF(0f, 0f, width, height), 14.5.sp.toPx(), 1.dp.toPx(), face)
+            onDrawBehind {
+                val canvas = drawContext.canvas.nativeCanvas
+                canvas.drawBitmap(image.bitmap, null, destination, filter)
+                map.rooms.find { it.plan.roomId == selected }?.let { room ->
+                    val g = room.plan.geometry
+                    val outline = android.graphics.Path()
+                    val corners = listOf(Point(0.0, 0.0), Point(g.widthM, 0.0), Point(g.widthM, g.depthM), Point(0.0, g.depthM))
+                    for ((index, corner) in corners.withIndex()) {
+                        val point = camera.project(room.placement.world(corner))
+                        if (index == 0) outline.moveTo(point.x.toFloat(), point.y.toFloat())
+                        else outline.lineTo(point.x.toFloat(), point.y.toFloat())
+                    }
+                    outline.close()
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    paint.color = 0x24316deb
+                    canvas.drawPath(outline, paint)
+                    paint.color = 0xff316deb.toInt()
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 2.dp.toPx()
+                    canvas.drawPath(outline, paint)
+                }
+                labels?.draw(canvas)
+            }
+        }) {}
+    }
 }
 
 private class CasaMap(source: List<Room3D>, val overhead: Boolean, val interactive: Boolean, val selected: String?) {

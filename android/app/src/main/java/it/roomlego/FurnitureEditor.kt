@@ -55,15 +55,15 @@ internal fun Floorplan.description(target: PlanElement): String = when (target) 
 internal fun ElementList(
     plan: Floorplan, selected: PlanElement?, invalid: Set<PlanElement>, editable: Boolean, duplicates: Int,
     close: () -> Unit, select: (PlanElement) -> Unit, review: () -> Unit, clear: () -> Unit,
-    clearFurniture: () -> Unit, batch: BatchActions
+    clearFurniture: () -> Unit, batch: BatchActions, furnitureFirst: Boolean = false
 ) {
     val chosen = batch.items
     val multiple = chosen != null
     val targets = remember(plan, multiple) {
         if (multiple) plan.targets().filterNot { it is PlanElement.Wall } else plan.targets()
     }
-    var section by remember(multiple) { mutableIntStateOf(0) }
     val sections = if (multiple) listOf("Tutti", "Aperture", "Arredi") else listOf("Tutti", "Pareti", "Aperture", "Arredi")
+    var section by remember(multiple, furnitureFirst) { mutableIntStateOf(if (furnitureFirst) sections.lastIndex else 0) }
     val filtered = remember(targets, section) {
         when (sections[section]) {
             "Pareti" -> targets.filterIsInstance<PlanElement.Wall>()

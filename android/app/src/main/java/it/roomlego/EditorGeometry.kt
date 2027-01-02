@@ -252,3 +252,17 @@ internal fun Floorplan.duplicateAlongRow(current: Furniture, hidden: List<Furnit
     }
     return null
 }
+
+internal fun Floorplan.firstOpening(current: PlanElement?): PlanElement.Aperture? {
+    if (current is PlanElement.Aperture && openings.any { it.id == current.id }) return current
+    return (openings.firstOrNull { it.type == "door" } ?: openings.firstOrNull())?.let {
+        PlanElement.Aperture(it.id)
+    }
+}
+
+internal fun Floorplan.nextOpening(current: PlanElement.Aperture, kind: OpeningKind): PlanElement.Aperture? {
+    val matching = openings.filter { it.type == kind.wireType }
+    if (matching.isEmpty()) return null
+    val next = (matching.indexOfFirst { it.id == current.id } + 1) % matching.size
+    return PlanElement.Aperture(matching[next].id)
+}

@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CancellationException
 
 /** Never invent a relative position for rooms the user has not linked yet. */
 internal fun Detail.previewRooms(draft: Layout?): List<Room3D> {
@@ -42,25 +41,17 @@ internal fun List<Room3D>.summaryLabel(): String {
 private val buildingIcon = lineIcon("Edificio",
     "M3 21h18M5 21V3h11v18m0-12h4v12M8 7h1m3 0h1m-5 4h1m3 0h1m-5 4h1m3 0h1", 2.05f)
 
+internal data class HomeCard(val building: Building, val rooms: List<Room3D>, val empty: Boolean)
+
 @Composable
-internal fun BuildingCard(building: Building, ui: Ui, model: RoomModel) {
+internal fun BuildingCard(card: HomeCard, ui: Ui, model: RoomModel) {
     val colors = MaterialTheme.colorScheme
-    val snapshot by produceState<RoomModel.CachedBuilding?>(null, ui.scope, building) {
-        value = try {
-            model.cachedBuilding(ui.scope, building)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // A missing/unreadable snapshot must not make the building list unusable.
-            null
-        }
-    }
-    val rooms = remember(snapshot) { snapshot?.let { it.detail.previewRooms(it.draft) }.orEmpty() }
+    val (building, rooms, empty) = card
     val open: () -> Unit = { model.open(building) }
     if (rooms.isEmpty()) {
         val members = building.members.size
         val label = when {
-            snapshot?.downloaded == true && snapshot?.detail?.rooms?.isEmpty() == true -> "Nessuna stanza"
+            empty -> "Nessuna stanza"
             members == 1 -> "1 membro"
             else -> "$members membri"
         }
@@ -94,7 +85,7 @@ internal fun BuildingCard(building: Building, ui: Ui, model: RoomModel) {
 @Composable
 internal fun BuildingBoard(
     rooms: List<Room3D>, enabled: Boolean, back: () -> Unit, newRoom: () -> Unit,
-    selectRoom: (Floorplan) -> Unit, selected: String? = null
+    selectRoom: (Floorplan) -> Unit, selected: String? = null, explore: (() -> Unit)? = null
 ) {
     var is3D by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -147,7 +138,11 @@ internal fun BuildingBoard(
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween) {
         CasaCircle("Indietro", Icons.AutoMirrored.Filled.ArrowBack, back, enabled = enabled)
-        if (rooms.isNotEmpty()) CasaModes(is3D, { is3D = false }, { is3D = true })
+        if (rooms.isNotEmpty()) CasaModes(is3D, { is3D = false }, {
+            if (enabled) {
+                if (explore == null) is3D = true else explore()
+            }
+        })
     }
 }
 

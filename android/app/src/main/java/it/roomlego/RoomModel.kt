@@ -36,6 +36,7 @@ data class Ui(
     val drafts: List<Draft> = emptyList(),
     val captures: List<SavedCapture> = emptyList(),
     val selected: String? = null,
+    val openIn3D: Boolean = false,
     val layout: Layout? = null,
     val burst: Burst? = null,
     val reference: Bitmap? = null,
@@ -322,7 +323,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (ui.busy) return
         ui.review?.shot?.file?.delete()
         val detail = ui.detail
-        update(ui.copy(page = page, reviewDraftId = null, publishedId = null, checkedServers = emptyMap(),
+        update(ui.copy(page = page, openIn3D = false, reviewDraftId = null, publishedId = null, checkedServers = emptyMap(),
             message = null, failed = false, conflict = false, burst = null, selected = null,
             review = null, reference = null,
             detail = if (page == Page.HOME) null else detail,
@@ -364,8 +365,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(message = message))
     }
 
-    fun edit(room: Floorplan) {
-        if (!ui.busy) update(ui.copy(page = Page.EDIT, selected = room.requestId,
+    fun edit(room: Floorplan, in3D: Boolean = false) {
+        if (!ui.busy) update(ui.copy(page = Page.EDIT, selected = room.requestId, openIn3D = in3D,
             message = null, failed = false, conflict = false))
     }
 
@@ -644,7 +645,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         }
         val detail = ui.detail!!.withRoom(room)
         storage.received(snapshot(detail), draft.requestId)
-        update(ui.copy(detail = detail, drafts = ui.drafts - draft, page = Page.EDIT, selected = room.requestId, reviewDraftId = null,
+        update(ui.copy(detail = detail, drafts = ui.drafts - draft, page = Page.EDIT, selected = room.requestId, openIn3D = false, reviewDraftId = null,
             message = if (room.syncStatus == "PENDING_SYNC") "Proposta salvata. L’Edge riproverà a inviare il JSON."
                 else "Proposta sincronizzata. Verifica la stanza prima di pubblicare."))
         val removed = withContext(Dispatchers.IO) { folder(draft).deleteRecursively() }

@@ -35,6 +35,26 @@ class CasaMiniatureTest {
     }
 
     @Test
+    fun aCenteredCachedBitmapStaysAlignedWithHitTestingWhileThePanelMoves() {
+        val rooms = listOf(room("A", -1.0, 3.0, 90), room("B", 2.0, -4.0, 0))
+        for (overhead in listOf(true, false)) {
+            val source = CasaProjection(rooms, overhead, 1080.0, 1280.0)
+            for (height in listOf(220.0, 900.0, 1470.0)) {
+                val target = CasaProjection(rooms, overhead, 920.0, height)
+                val zoom = target.scale / source.scale
+                for (room in rooms) {
+                    val floor = room.placement.world(Point(1.0, 0.8))
+                    val original = source.project(floor)
+                    val scaled = Point(460 + (original.x - 540) * zoom, height / 2 + (original.y - 640) * zoom)
+                    assertEquals(target.project(floor).x, scaled.x, 1e-6)
+                    assertEquals(target.project(floor).y, scaled.y, 1e-6)
+                    assertEquals(room.plan.roomId, target.hit(rooms, scaled))
+                }
+            }
+        }
+    }
+
+    @Test
     fun tallBackWallIsSelectableAboveTheProjectedFloor() {
         val rooms = listOf(room("A", 10.0, 3.0, 0))
         val camera = CasaProjection(rooms, false, 300.0, 300.0)

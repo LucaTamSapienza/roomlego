@@ -4,6 +4,7 @@ import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -94,6 +95,13 @@ internal class PreparedScene(val scene: Scene3D) {
 internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Renderer {
     @Volatile var view = View3D()
     @Volatile var background = 0xE9EDF5
+    @Volatile var gridStep = 0f
+    private var grid: FloatBuffer? = null
+    private var gridSpacing = 0f
+    private var viewportWidth = 0
+    private var viewportHeight = 0
+    private var pointSize = -1
+    private val identity = FloatArray(16).apply { android.opengl.Matrix.setIdentityM(this, 0) }
     @Volatile var frame: PreparedScene? = null
     @Volatile var selection: Set<PlanElement> = emptySet()
     private var active: PreparedScene? = null
@@ -110,6 +118,7 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         val program = glCreateProgram()
         val vertex = shader(GL_VERTEX_SHADER, """
             uniform mat4 projection;
+            uniform float pointSize;
             attribute vec3 position;
             attribute vec4 color;
             attribute float selected;
@@ -119,6 +128,7 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
                 vec3 cobalt = vec3(32.0, 73.0, 217.0) / 255.0;
                 vec3 highlight = mix(cobalt, vec3(0.38, 0.52, 1.0), color.a);
                 shade = mix(color.rgb, highlight, selected);
+                gl_PointSize = pointSize;
                 gl_Position = projection * vec4(position, 1.0);
             }
         """.trimIndent())
@@ -138,6 +148,7 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         glDeleteShader(fragment)
         glUseProgram(program)
         matrix = glGetUniformLocation(program, "projection")
+        pointSize = glGetUniformLocation(program, "pointSize")
         glEnableVertexAttribArray(0)
         glEnableVertexAttribArray(1)
         glGenBuffers(1, selectionBuffer, 0)
@@ -197,7 +208,42 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         glViewport(0, 0, width, height)
+        viewportWidth = width
+        viewportHeight = height
+        grid = null
         aspect = width.coerceAtLeast(1).toFloat() / height.coerceAtLeast(1)
+    }
+
+    // One point per dot, behind the scene. No translucent Android overlay over the furniture.
+    private fun drawGrid() {
+        val step = gridStep
+        if (step < 1f || viewportWidth == 0 || viewportHeight == 0) return
+        if (grid == null || gridSpacing != step) {
+            val xCount = (viewportWidth / (2 * step)).toInt()
+            val yCount = (viewportHeight / (2 * step)).toInt()
+            val bytes = (2 * xCount + 1) * (2 * yCount + 1) * 2 * Float.SIZE_BYTES
+            val points = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            for (y in -yCount..yCount) for (x in -xCount..xCount) {
+                points.put(2 * x * step / viewportWidth).put(2 * y * step / viewportHeight)
+            }
+            points.rewind()
+            grid = points
+            gridSpacing = step
+        }
+        val points = grid ?: return
+        glDisable(GL_DEPTH_TEST)
+        glBindBuffer(GL_ARRAY_BUFFER, 0)
+        glDisableVertexAttribArray(1)
+        glDisableVertexAttribArray(2)
+        glVertexAttrib1f(2, 0f)
+        glVertexAttrib4f(1, .847f, .851f, .839f, 1f)
+        glUniformMatrix4fv(matrix, 1, false, identity, 0)
+        glUniform1f(pointSize, maxOf(1f, step * .07f))
+        glVertexAttribPointer(0, 2, GL_FLOAT, false, 0, points)
+        glDrawArrays(GL_POINTS, 0, points.capacity() / 2)
+        glEnableVertexAttribArray(1)
+        if (!uploadedSelection.isNullOrEmpty()) glEnableVertexAttribArray(2)
+        glEnable(GL_DEPTH_TEST)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -211,6 +257,7 @@ internal class Renderer3D(private val failed: () -> Unit) : GLSurfaceView.Render
         val selected = selection
         updateSelection(next, selected)
         if (matrix < 0) return
+        drawGrid()
         val scene = next.scene
         val meshes = next.meshes
         val current = view

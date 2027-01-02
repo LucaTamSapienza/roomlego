@@ -91,7 +91,7 @@ internal fun RoomList(
 
 @Composable
 internal fun CasaListItem(
-    title: String, subtitle: String, icon: ImageVector, enabled: Boolean,
+    title: String, subtitle: String?, icon: ImageVector, enabled: Boolean,
     divider: Boolean = false, room: Boolean = false, state: String? = null, click: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -118,7 +118,7 @@ internal fun CasaListItem(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, lineHeight = 21.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = (-.37).sp)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, lineHeight = 17.sp,
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, lineHeight = 17.sp,
                 color = if (light) Color(0xFF626362) else colors.onSurfaceVariant)
         }
         Icon(chevron, null, Modifier.size(20.dp), tint = if (light) Color(0xFF555555) else colors.onSurfaceVariant)

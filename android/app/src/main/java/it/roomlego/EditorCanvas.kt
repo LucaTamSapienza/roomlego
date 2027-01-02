@@ -316,7 +316,14 @@ private fun DrawScope.drawEditorPlan(
                     "W3" -> Offset(0f, 1f)
                     else -> Offset(-1f, 0f)
                 }
-                val center = (from + to) / 2f + normal * 28.dp.toPx()
+                val mid = (from + to) / 2f
+                val clearance = (if (normal.x == 0f) height else width) / 2 + 12.dp.toPx()
+                val outside = mid + normal * clearance
+                // On a side wall the chip may not fit between the opening and the screen edge.
+                val center = if (outside.x < width / 2 || outside.x > size.width - width / 2 ||
+                    outside.y < height / 2 || outside.y > size.height - height / 2) {
+                    mid - normal * clearance
+                } else outside
                 val x = center.x.coerceIn(width / 2, maxOf(width / 2, size.width - width / 2))
                 val y = center.y.coerceIn(height / 2, maxOf(height / 2, size.height - height / 2))
                 drawRoundRect(Color.Black, Offset(x - width / 2, y - height / 2), Size(width, height),

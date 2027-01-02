@@ -12,10 +12,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import java.util.UUID
+import androidx.compose.ui.Alignment
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-private val archiveIcon = lineIcon("Archivio", "M3 8h18V3H3zM5 8v13h14V8m-9 4h4", 2.05f)
-private val chartIcon = lineIcon("Prestazioni", "M4 21V11h3v10zM11 21V4h3v17zM18 21v-7h3v7z", 2.05f)
+internal val archiveIcon = lineIcon("Archivio", "M3 8h18V3H3zM5 8v13h14V8m-9 4h4", 2.05f)
+internal val chartIcon = lineIcon("Prestazioni", "M4 21V11h3v10zM11 21V4h3v17zM18 21v-7h3v7z", 2.05f)
 
 internal fun savedCountLabel(count: Int) = when (count) {
     0 -> "Nessuna copia su questo telefono"
@@ -24,7 +27,12 @@ internal fun savedCountLabel(count: Int) = when (count) {
 }
 
 @Composable
-internal fun HomeBuildings(ui: Ui, model: RoomModel) = key(ui.scope) {
+internal fun HomeBuildings(ui: Ui, model: RoomModel) {
+    key(ui.scope) { BuildingList(ui, model) }
+}
+
+@Composable
+private fun BuildingList(ui: Ui, model: RoomModel) {
     var archives by remember { mutableStateOf<Map<Building, List<SavedCapture>>?>(null) }
     var unavailable by remember { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
@@ -44,8 +52,32 @@ internal fun HomeBuildings(ui: Ui, model: RoomModel) = key(ui.scope) {
     if (ui.buildings.isEmpty() && !ui.busy) {
         Text("Crea il tuo primo edificio per iniziare.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    for (building in ui.buildings) key(building.buildingId) {
-        BuildingCard(building, ui, model)
+    // Resolve the card shapes together. A pending local read is not an empty building.
+    val cards by produceState<List<HomeCard>?>(null, ui.buildings) {
+        value = withContext(Dispatchers.IO) {
+            ui.buildings.map { building ->
+                try {
+                    val snapshot = model.cachedBuilding(ui.scope, building)
+                    HomeCard(building, snapshot.detail.previewRooms(snapshot.draft),
+                        snapshot.downloaded && snapshot.detail.rooms.isEmpty())
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    HomeCard(building, emptyList(), false)
+                }
+            }
+        }
+    }
+    if (ui.buildings.isEmpty() && ui.busy) return
+    val ready = cards
+    if (ready == null || ready.map { it.building } != ui.buildings) {
+        if (!ui.busy) Box(Modifier.fillMaxWidth().height(238.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+        }
+        return
+    }
+    for (card in ready) key(card.building.buildingId) {
+        BuildingCard(card, ui, model)
     }
     val saved = archives
     val summary = when {

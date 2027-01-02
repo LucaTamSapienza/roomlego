@@ -67,12 +67,16 @@ internal fun EditorView3D(
 @Composable
 internal fun ViewerDialog(rooms: List<Room3D>, title: String, edit: Edit3D?, close: () -> Unit) {
     EditorWindow(close = { if (edit?.batch?.items != null) edit.batch.finish() else close() }) {
-        Viewer3D(rooms, title, edit, close)
+        Viewer3D(rooms, title, edit, null, close)
     }
 }
 
+internal enum class RoomTool { PLAN, FURNITURE, OPENINGS }
+
 @Composable
-private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: () -> Unit) {
+internal fun Viewer3D(
+    rooms: List<Room3D>, title: String, edit: Edit3D?, openTool: ((RoomTool) -> Unit)?, close: () -> Unit
+) {
     var failed by remember { mutableStateOf(false) }
     val renderer = remember { Renderer3D { failed = true } }
     val prepared by produceState<PreparedScene?>(null, rooms) {
@@ -91,7 +95,7 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
                 ready == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-                else -> ViewerBoard(renderer, ready, rooms, edit, title, close)
+                else -> ViewerBoard(renderer, ready, rooms, edit, title, openTool, close)
             }
         }
     }
@@ -99,7 +103,8 @@ private fun Viewer3D(rooms: List<Room3D>, title: String, edit: Edit3D?, close: (
 
 @Composable
 private fun ColumnScope.ViewerBoard(
-    renderer: Renderer3D, ready: PreparedScene, rooms: List<Room3D>, edit: Edit3D?, title: String, close: () -> Unit
+    renderer: Renderer3D, ready: PreparedScene, rooms: List<Room3D>, edit: Edit3D?, title: String,
+    openTool: ((RoomTool) -> Unit)?, close: () -> Unit
 ) {
     var view by remember { mutableStateOf(View3D(furniture = edit?.initialFurniture ?: true)) }
     val touch = remember(edit?.plan) { Touch3D() }
@@ -124,6 +129,7 @@ private fun ColumnScope.ViewerBoard(
     val dimensions = current?.geometry?.let { "${field(it.widthM)} × ${field(it.depthM)} m" }
         ?: "${selected.size} stanze"
     val leave = { if (edit != null && multiple) edit.batch.finish() else close() }
+    val toPlan = { if (openTool != null) openTool(RoomTool.PLAN) else close() }
     val target = edit?.selected
     val header = when {
         multiple -> "${edit?.batch?.items?.size} selezionati"
@@ -142,15 +148,16 @@ private fun ColumnScope.ViewerBoard(
         target is PlanElement.Aperture -> "Larghezza ${number(edit.plan.opening(target).widthM)} m"
         target is PlanElement.Wall -> "${number(edit.plan.geometry.length(target.id))} m"
         edit?.dirty == true -> "Da salvare · ${field(area)} m²"
-        else -> "${field(area)} m² · $dimensions"
+        else -> "${areaLabel(area)} · $dimensions"
     }
     fun toggleFurniture() {
         if (view.furniture && target is PlanElement.Item) edit?.select(null)
         view = view.copy(furniture = !view.furniture)
     }
     CasaSheet(middle = 306.dp, background = {
-        Box(Modifier.fillMaxSize()) {
-            SceneCanvas(renderer, ready, view, rooms, Modifier.fillMaxSize().padding(top = 65.dp, bottom = 64.dp),
+        // The GL surface covers the entire board, including both rows of floating controls.
+        Box(Modifier.fillMaxSize().background(editorPaper)) {
+            SceneCanvas(renderer, ready, view, rooms, Modifier.fillMaxSize(),
                 edit, touch, onAspect = { ratio ->
                     val initial = aspect == 0f
                     aspect = ratio
@@ -159,7 +166,7 @@ private fun ColumnScope.ViewerBoard(
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 CasaCircle("Indietro", Icons.AutoMirrored.Filled.ArrowBack, leave)
-                CasaModes(true, close, { frame(view.copy(mode = ViewMode3D.PERSPECTIVE)) })
+                CasaModes(true, toPlan, { frame(view.copy(mode = ViewMode3D.PERSPECTIVE)) })
             }
             Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -178,6 +185,7 @@ private fun ColumnScope.ViewerBoard(
                 if (edit != null && !multiple) {
                     EditorMenuItem("Annulla ultima modifica", dismiss, edit.enabled && edit.canUndo, action = edit.undo)
                     EditorMenuItem("Salva bozza", dismiss, edit.enabled && edit.dirty, action = edit.save)
+                    EditorMenuItem("Aggiungi", dismiss, edit.enabled, action = edit.add)
                     EditorMenuItem("Elenco", dismiss, action = edit.list)
                     if (target is PlanElement.Item || target is PlanElement.Aperture) {
                         EditorMenuItem("Misure", dismiss, edit.enabled, action = edit.modify)
@@ -204,8 +212,8 @@ private fun ColumnScope.ViewerBoard(
         when {
             edit != null && multiple -> CasaButton("Fine", edit.batch.finish, Modifier.weight(1f), icon = Icons.Default.Check)
             edit != null && target != null -> CasaButton("Fine", { edit.select(null) }, Modifier.weight(1f), icon = Icons.Default.Check)
-            edit != null -> CasaButton("Modifica stanza", close, Modifier.weight(1f), icon = Icons.Default.Edit)
-            else -> CasaButton("Torna alla pianta", close, Modifier.weight(1f), icon = PlanIcon)
+            edit != null -> CasaButton("Modifica stanza", toPlan, Modifier.weight(1f), icon = PencilIcon)
+            else -> CasaButton("Torna alla pianta", toPlan, Modifier.weight(1f), icon = PlanIcon)
         }
     }, content = {
         if (edit != null && (target != null || multiple)) {
@@ -213,21 +221,20 @@ private fun ColumnScope.ViewerBoard(
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EditorTile("Pianta", PlanIcon, active = view.mode == ViewMode3D.TOP && view.furniture) {
-                    frame(view.copy(mode = ViewMode3D.TOP, furniture = true))
+                    if (openTool != null) openTool(RoomTool.PLAN)
+                    else frame(view.copy(mode = ViewMode3D.TOP, furniture = true))
                 }
                 EditorTile("Arredi", SofaIcon, hasFurniture) {
-                    frame(view.copy(mode = ViewMode3D.PERSPECTIVE, furniture = true))
+                    if (openTool != null) openTool(RoomTool.FURNITURE)
+                    else frame(view.copy(mode = ViewMode3D.PERSPECTIVE, furniture = true))
                 }
-                EditorTile("Aperture", DoorIcon, active = !view.furniture) {
-                    frame(view.copy(mode = ViewMode3D.TOP, furniture = false))
+                EditorTile("Aperture", DoorIcon, active = openTool == null && !view.furniture) {
+                    if (openTool != null) openTool(RoomTool.OPENINGS)
+                    else frame(view.copy(mode = ViewMode3D.TOP, furniture = false))
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(Modifier.padding(top = 7.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .10f))
             if (rooms.size > 1) RoomMenu(rooms, view.room) { frame(view.copy(room = it)) }
-            if (edit != null) {
-                EditorAction("Aggiungi", edit.add, Modifier.fillMaxWidth(), edit.enabled, icon = Icons.Default.Add)
-                EditorAction("Elenco", edit.list, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Filled.List)
-            }
         }
     })
 }
@@ -264,12 +271,16 @@ private fun SceneCanvas(
 ) {
     var surface by remember { mutableStateOf<GLSurfaceView?>(null) }
     val background = editorPaper.toArgb()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val grid = with(density) { 17.dp.toPx() }
+    val controls = with(density) { 128.dp.toPx() }
     val onMove by rememberUpdatedState(move)
     val onTap by rememberUpdatedState { w: Float, h: Float, p: Offset, radius: Float ->
         if (edit != null) touch.tap(edit, ready.scene, view, w, h, p.x, p.y, radius)
     }
     Box(modifier.onSizeChanged { size ->
-        if (size.width > 0 && size.height > 0) onAspect(size.width.toFloat() / size.height)
+        // Keep the familiar initial orientation using the space between the floating controls.
+        if (size.width > 0 && size.height > 0) onAspect(size.width / (size.height - controls).coerceAtLeast(1f))
     }) {
         AndroidView(
             factory = { context ->
@@ -285,6 +296,7 @@ private fun SceneCanvas(
                 renderer.view = view
                 renderer.selection = edit?.batch?.items ?: setOfNotNull(edit?.selected)
                 renderer.background = background
+                renderer.gridStep = grid
                 gl.requestRender()
             },
             modifier = Modifier.fillMaxSize().pointerInput(edit != null) {

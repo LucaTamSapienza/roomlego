@@ -10,6 +10,32 @@ class EditorGeometryTest {
     private val plan = Floorplan("request", "room", "building", "Studio", "author", shape,
         listOf(door), furniture = listOf(desk))
 
+    @Test fun openingsPreferADoorAndRetainTheChosenWindow() {
+        val window = door.copy(id = "B", type = "window", wallId = "W3")
+        val room = plan.copy(openings = listOf(window, door))
+        assertEquals(PlanElement.Aperture("A"), room.firstOpening(null))
+        val selected = PlanElement.Aperture("B")
+        assertEquals(selected, room.firstOpening(selected))
+        assertEquals(selected, plan.copy(openings = listOf(window)).firstOpening(null))
+        assertNull(plan.copy(openings = emptyList()).firstOpening(selected))
+    }
+
+    @Test fun browseExistingDoorsAndWindowsWithoutConvertingOrDroppingProfiles() {
+        val a = PlanElement.Aperture("A")
+        val b = PlanElement.Aperture("B")
+        val c = PlanElement.Aperture("C")
+        val passage = door.copy(id = "B", wallId = "W1", profile = "passage")
+        val window = door.copy(id = "C", wallId = "W4", type = "window")
+        val room = plan.copy(confirmed = true, openings = listOf(door, window, passage))
+        assertEquals(b, room.nextOpening(a, OpeningKind.DOOR))
+        assertEquals(a, room.nextOpening(b, OpeningKind.DOOR))
+        assertEquals(c, room.nextOpening(b, OpeningKind.WINDOW))
+        assertEquals(a, room.nextOpening(c, OpeningKind.DOOR))
+        assertNull(plan.nextOpening(a, OpeningKind.WINDOW))
+        assertEquals(OpeningKind.PASSAGE, room.opening(b).kind)
+        assertEquals(plan.furniture, room.furniture)
+    }
+
     @Test fun onlyOpeningsHidesDeskWithoutRemovingItFromTheEditedRoom() {
         val shown = plan.visiblePlan(true)
         assertTrue(shown.furniture.isEmpty())

@@ -36,7 +36,7 @@ internal fun Layout?.neighborNames(room: Floorplan, plans: List<Floorplan>): Lis
     return plans.filter { it.confirmed && it.roomId in ids }.map { it.roomName }
 }
 
-private val roomsLink = lineIcon("Collegamenti",
+internal val roomsLink = lineIcon("Collegamenti",
     "m10 7 3-3a5 5 0 0 1 7 7l-4 4M14 17l-3 3a5 5 0 0 1-7-7l4-4M8 16l8-8", 2.05f)
 
 @Composable
@@ -57,11 +57,12 @@ internal fun RoomOverview(
         else -> "Pubblicata"
     }
     val g = room.geometry
-    var showViewer by rememberSaveable(room.requestId) { mutableStateOf(false) }
+    val explore = { model.edit(room, in3D = true) }
     var measures by rememberSaveable(room.requestId) { mutableStateOf(false) }
     val openPlan = { model.edit(room) }
     CasaSheet(middle = 306.dp, collapsed = 182.dp, background = {
-        BuildingBoard(board, enabled, back, { model.go(Page.NEW) }, selectRoom, room.roomId)
+        BuildingBoard(board, enabled, back, { model.go(Page.NEW) }, selectRoom, room.roomId,
+            explore = explore.takeIf { single.isNotEmpty() })
     }, header = {
         BuildingHeading(room.roomName, "${areaLabel(g.areaM2)} · $status") {
             if (owner) key(room.requestId) { RoomActions(room, ui, model, clearSearch) }
@@ -69,7 +70,7 @@ internal fun RoomOverview(
         }
     }, actions = {
         if (room.confirmed && single.isNotEmpty()) {
-            CasaButton("Esplora in 3D", { showViewer = true }, Modifier.weight(1f), enabled, CubeIcon)
+            CasaButton("Esplora in 3D", explore, Modifier.weight(1f), enabled, CubeIcon)
         } else {
             CasaButton(if (owner && !room.confirmed) "Modifica stanza" else "Pianta della stanza",
                 openPlan, Modifier.weight(1f), enabled, PlanIcon)
@@ -91,7 +92,6 @@ internal fun RoomOverview(
                 enabled, divider = true, click = openPlan)
         }
     }
-    if (showViewer && single.isNotEmpty()) ViewerDialog(single, room.roomName, null) { showViewer = false }
     if (measures) HomeDialog("Misure", { measures = false }) {
         Text(room.roomName, style = MaterialTheme.typography.titleMedium)
         Text("Larghezza  ${number(g.widthM)} m")

@@ -132,7 +132,8 @@ class Cloud:
             raise HTTPException(503) from None
 
     def authorize(self, uid, token, building):
-        if self.demo:
+        # Only the pre-seeded demo apartment has fixed offline membership.
+        if self.demo and (building == "bldg_casa_demo" or not self.url):
             if building != "bldg_casa_demo" or uid not in ("luca", "giovanni"):
                 raise HTTPException(403)
             return

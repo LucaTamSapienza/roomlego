@@ -16,6 +16,18 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+class BuildingCreate(Model):
+    request_id: Id
+    name: Name
+
+    @model_validator(mode="after")
+    def normalize(self):
+        if not self.name.isprintable():
+            raise ValueError("Nome edificio non valido")
+        self.name = self.name.strip()
+        return self
+
+
 class Wall(Model):
     id: WallId
     start: list[Coordinate] = Field(alias="from", min_length=2, max_length=2)

@@ -26,6 +26,19 @@ class SQLite:
                 (DEMO["building_id"], json.dumps(data)),
             )
 
+    def create_building(self, building):
+        key = building["building_id"]
+        data = dict(building, layout=None, rooms={}, proposals={})
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "INSERT OR IGNORE INTO buildings VALUES (?, ?)", (key, json.dumps(data))
+            )
+            row = db.execute(
+                "SELECT data FROM buildings WHERE id = ?", (key,)
+            ).fetchone()
+            stored = json.loads(row[0])
+            return {k: stored[k] for k in DEMO}
+
     def list_buildings(self, uid):
         with closing(sqlite3.connect(self.path)) as db:
             buildings = [
@@ -55,6 +68,19 @@ class Firestore:
     def __init__(self, project):
         self.client = firestore.Client(project=project)
         self.buildings = self.client.collection("buildings")
+
+    def create_building(self, building):
+        ref = self.buildings.document(building["building_id"])
+
+        @firestore.transactional
+        def create(tx):
+            stored = ref.get(transaction=tx).to_dict()
+            if stored is not None:
+                return {k: stored[k] for k in DEMO}
+            tx.create(ref, dict(building, layout=None))
+            return building
+
+        return create(self.client.transaction())
 
     def list_buildings(self, uid):
         query = self.buildings.where(

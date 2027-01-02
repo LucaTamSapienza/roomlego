@@ -2,6 +2,8 @@
 
 FastAPI su Python 3.11. Le planimetrie in modalità assistita seguono [le specifiche §3](../../docs/technical-spec.md). L’API riceve solo JSON. Vision gestisce gli scatti e l’outbox.
 
+Per creare un edificio il client genera un UUID per ogni nuova richiesta e lo riutilizza se perde la risposta. A parità di utente, identificatore e nome, la ripetizione restituisce lo stesso edificio senza azzerare stanze o pianta. Riutilizzare l’identificatore con un nome diverso restituisce 409. Il server assegna l’ID dell’edificio. Il nome accetta da 1 a 128 caratteri stampabili e deve contenere almeno un carattere diverso da uno spazio.
+
 ## Demo locale con Compose
 
 Dalla radice del repository, con Docker Compose v2 o successivo.
@@ -38,6 +40,7 @@ I test usano database temporanei e dati sintetici. Verificano accessi, conferme,
 | Metodo e percorso | Corpo | Risposta |
 |---|---|---|
 | GET /v1/buildings | — | Oggetto con array `buildings` di riepiloghi `building_id`, `name`, `members` |
+| POST /v1/buildings | `{"name":"Università","request_id":"4d7b6e42-3cb6-41f1-9ae0-c729e8de0e49"}` | Riepilogo del nuovo edificio privato, con il solo utente autenticato in `members` |
 | GET /v1/buildings/{b} | — | Riepilogo con `rooms`, `trash` dell’autore e `layout` inizialmente nullo |
 | PATCH /v1/buildings/{b}/rooms/{r} | `request_id`, `base_version`, `base_revision`, `action` e parametri dell’azione | `room` aggiornata e `cleared_layout` se la pianta è stata svuotata |
 | PUT /v1/buildings/{b}/proposals/{request_id} | RoomFloorplan | Proposta diretta con `sync_status=SYNCED` |

@@ -211,3 +211,23 @@ def test_auth_membership_transactions_and_rules(firebase):
         == 200
     )
     assert len(client.get(url, headers=bearer(tokens[0])).json()["rooms"]) == 2
+
+
+def test_created_building_is_private_and_idempotent(firebase):
+    client, _, _, members, tokens = firebase
+    url = "/v1/buildings"
+    owner = bearer(tokens[0])
+    body = {"name": "Casa", "request_id": uuid4().hex}
+    saved = client.post(url, json=body, headers=owner).json()
+    key = saved["building_id"]
+    ref = main.storage().buildings.document(key)
+    try:
+        assert saved["members"] == [members[0]]
+        assert saved in client.get(url, headers=owner).json()["buildings"]
+        assert client.get(f"{url}/{key}", headers=bearer(tokens[1])).status_code == 403
+        assert client.get(f"{url}/{key}", headers=owner).json()["rooms"] == []
+        ref.update({"layout": {"version": 3}})
+        assert client.post(url, json=body, headers=owner).json() == saved
+        assert ref.get().to_dict()["layout"] == {"version": 3}
+    finally:
+        ref.delete()

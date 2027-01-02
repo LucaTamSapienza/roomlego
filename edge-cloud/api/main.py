@@ -2,6 +2,7 @@ import os
 from functools import lru_cache
 from threading import Lock
 from typing import Annotated
+from uuid import NAMESPACE_URL, uuid5
 
 import firebase_admin
 import requests
@@ -12,7 +13,14 @@ from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token
 from layout import validate_layout
-from models import Confirmation, Id, LayoutUpdate, RoomChange, RoomFloorplan
+from models import (
+    BuildingCreate,
+    Confirmation,
+    Id,
+    LayoutUpdate,
+    RoomChange,
+    RoomFloorplan,
+)
 from store import Firestore, SQLite
 
 app = FastAPI(title="roomlego-api")
@@ -113,6 +121,17 @@ def health():
 @app.get("/v1/buildings")
 def buildings(uid: str = Depends(user)):
     return {"buildings": storage().list_buildings(uid)}
+
+
+@app.post("/v1/buildings")
+def create_building(body: BuildingCreate, uid: str = Depends(user)):
+    # The same request after a lost response must return the original building.
+    key = uuid5(NAMESPACE_URL, f"roomlego/building/{uid}/{body.request_id}")
+    building = {"building_id": f"bldg_{key.hex}", "name": body.name, "members": [uid]}
+    saved = storage().create_building(building)
+    if saved != building:
+        raise HTTPException(409, "Richiesta di creazione già utilizzata")
+    return saved
 
 
 @app.get("/v1/buildings/{b}")

@@ -12,7 +12,6 @@ from firebase_admin import auth
 from google.auth import impersonated_credentials
 from google.auth.transport.requests import Request
 from google.oauth2 import service_account
-
 from sync import Cloud, Outbox
 
 API = "https://api.example"
@@ -369,3 +368,18 @@ def test_legacy_outbox_and_unexpected_failure(tmp_path, caplog):
         b'{"a":1}',
     ]
     assert "private details" not in caplog.text
+
+
+def test_demo_checks_new_building_membership_with_api(membership_cloud):
+    cloud, handler = membership_cloud
+    cloud.demo = True
+    handler.return_value = httpx.Response(200, json={"members": ["luca"]})
+    cloud.authorize("luca", "demo-luca", "bldg_new")
+    assert handler.call_args.args[0].url == f"{API}/v1/buildings/bldg_new"
+    with pytest.raises(HTTPException) as denied:
+        cloud.authorize("giovanni", "demo-giovanni", "bldg_new")
+    assert denied.value.status_code == 403
+    cloud.url = ""
+    with pytest.raises(HTTPException) as offline:
+        cloud.authorize("luca", "demo-luca", "bldg_new")
+    assert offline.value.status_code == 403

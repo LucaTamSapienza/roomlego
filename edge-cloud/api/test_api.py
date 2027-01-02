@@ -486,3 +486,54 @@ def test_adjustment_cannot_move_a_door_off_the_wall_into_a_window_or_break_align
         body["layout"]["rooms"][1]["origin_y_m"] = y
         assert client.put(URL + "/layout", json=body).status_code == 422
     assert client.get(URL).json()["layout"] is None
+
+
+def test_create_private_building_and_retry(client):
+    url = "/v1/buildings"
+    body = {"name": "  Università  ", "request_id": "create-1"}
+    first = client.post(url, json=body)
+    assert first.status_code == 200
+    saved = first.json()
+    key = saved["building_id"]
+    assert key.startswith("bldg_")
+    assert saved == {"building_id": key, "name": "Università", "members": ["luca"]}
+    assert client.get(f"{url}/{key}").json() == dict(
+        saved, rooms=[], trash=[], layout=None
+    )
+    other = headers("giovanni")
+    assert client.get(f"{url}/{key}", headers=other).status_code == 403
+    assert saved not in client.get(url, headers=other).json()["buildings"]
+    assert client.post(url, json=body, headers=other).json()["building_id"] != key
+    assert client.post(url, json=dict(body, name="Altro")).status_code == 409
+    assert client.post(url, json=body).json() == saved
+    assert client.get(url).json()["buildings"].count(saved) == 1
+    assert client.get(URL).json()["members"] == ["luca", "giovanni"]
+
+
+def test_create_parallel_retries(client):
+    def create(_):
+        return client.post(
+            "/v1/buildings", json={"request_id": "save", "name": "B"}
+        ).json()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(create, range(6)))
+    assert results == [results[0]] * 6
+    assert client.get("/v1/buildings").json()["buildings"].count(results[0]) == 1
+
+
+def test_create_rejects_bad_names_and_member_injection(client):
+    url = "/v1/buildings"
+    body = {"name": "Università", "request_id": "save"}
+    assert client.post(url, headers=headers("edge"), json=body).status_code == 401
+    for changes in (
+        {"members": ["giovanni"]},
+        {"building_id": B},
+        {"request_id": "../"},
+        {"name": " "},
+        {"name": "x" * 129},
+        {"name": "a\nb"},
+        {"name": 3},
+    ):
+        assert client.post(url, json=dict(body, **changes)).status_code == 422
+    assert len(client.get(url).json()["buildings"]) == 1

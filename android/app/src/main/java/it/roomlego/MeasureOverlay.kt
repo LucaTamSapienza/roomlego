@@ -22,7 +22,7 @@ import java.util.Locale
 import kotlin.math.min
 
 private val marker = Color(0xFF61D9B6)
-private val outline = Color(0xE613213B)
+private val outline = Color(0xE6111111)
 
 @Composable
 internal fun RulerOverlay(
@@ -81,18 +81,17 @@ internal fun RulerOverlay(
             val start = screen(line.start)
             val end = screen(line.end)
             val dash = if (line.preview) PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(),5.dp.toPx())) else null
-            drawLine(outline, start, end, 5.dp.toPx(), pathEffect = dash)
-            drawLine(if (line.preview) Color.White else marker, start, end, 3.dp.toPx(), pathEffect = dash)
+            drawLine(outline.copy(alpha = .25f), start, end, 4.dp.toPx(), pathEffect = dash)
+            drawLine(Color.White, start, end, 3.dp.toPx(), pathEffect = dash)
             if ((end - start).getDistance() > 84.dp.toPx()) {
                 badge(String.format(Locale.ITALY, "%.2f m", line.metres), (start + end)/2f)
             }
         }
-        drawing.points.forEachIndexed { index, p ->
+        drawing.points.forEach { p ->
             if (p != null) {
                 val pos = screen(p)
-                drawCircle(outline, 9.dp.toPx(), pos)
-                drawCircle(marker, 6.dp.toPx(), pos)
-                badge((index+1).toString(), pos - Offset(0f,26.dp.toPx()))
+                drawCircle(Color.White, 10.dp.toPx(), pos)
+                drawCircle(outline, 7.dp.toPx(), pos)
             }
         }
         if (projection != null) {

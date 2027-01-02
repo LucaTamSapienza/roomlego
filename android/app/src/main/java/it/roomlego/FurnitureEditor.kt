@@ -13,6 +13,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -109,14 +113,14 @@ internal fun ElementList(
                         Modifier.clickable { select(target) }.semantics { this.selected = active }
                     }
                     Surface(click.fillMaxWidth(), shape = MaterialTheme.shapes.small,
-                        color = if (active) colors.primaryContainer else colors.surfaceContainer,
-                        contentColor = if (active) colors.onPrimaryContainer else colors.onSurface) {
+                        color = if (active) Color(0xFFE1EBFF) else Color(0xFFF1F1F1),
+                        contentColor = if (active) editorBlue else colors.onSurface) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (multiple) Checkbox(active, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(plan.label(target), style = MaterialTheme.typography.titleMedium)
                                 Text(plan.description(target), style = MaterialTheme.typography.editorMetric,
-                                    color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                                    color = if (active) editorBlue else colors.onSurfaceVariant)
                                 if (warning != null) Text(warning, color = colors.error, style = MaterialTheme.typography.editorAction)
                             }
                             if (!multiple) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
@@ -126,8 +130,8 @@ internal fun ElementList(
             }
         }
         if (multiple || editable && targets.any { it !is PlanElement.Wall }) {
-            EditorAction(if (multiple) "Fine" else "Seleziona più",
-                if (multiple) close else batch.begin, Modifier.fillMaxWidth().padding(bottom = 12.dp), primary = true)
+            CasaButton(if (multiple) "Fine" else "Seleziona più",
+                if (multiple) close else batch.begin, Modifier.fillMaxWidth().padding(bottom = 12.dp))
         }
     }
 }
@@ -208,7 +212,7 @@ private fun MeasureForm(
     EditorPage(title, subtitle, close) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-        EditorAction("Applica", apply, Modifier.fillMaxWidth().padding(bottom = 12.dp), valid, primary = true)
+        CasaButton("Applica", apply, Modifier.fillMaxWidth().padding(bottom = 12.dp), valid)
     }
 }
 
@@ -319,6 +323,45 @@ internal fun OpeningDialog(plan: Floorplan, current: Opening, close: () -> Unit,
 }
 
 @Composable
+internal fun QuickCatalog(enabled: Boolean, choose: (String) -> Unit, opening: () -> Unit) {
+    val items = listOf("sofa" to "Divano", "coffee_table" to "Tavolino", "armchair" to "Poltrona",
+        "plant" to "Pianta", "floor_lamp" to "Lampada", null to "Porta")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in items.chunked(3)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((id, name) in row) {
+                    Surface(onClick = { if (id == null) opening() else choose(id) },
+                        enabled = id == null || enabled, modifier = Modifier.weight(1f).heightIn(min = 100.dp),
+                        shape = RoundedCornerShape(15.dp), color = Color(0xFFF1F1F1),
+                        contentColor = if (enabled || id == null) Color.Black else Color.Gray) {
+                        Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            if (id == null) Icon(DoorIcon, null, Modifier.size(44.dp))
+                            else CatalogSymbol(id, Modifier.size(width = 72.dp, height = 52.dp))
+                            Spacer(Modifier.height(6.dp))
+                            Text(name, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogSymbol(id: String, modifier: Modifier) {
+    val spec = furnitureCatalog.getValue(id)
+    Canvas(modifier) {
+        val scale = minOf(size.width / spec.width, size.height / spec.depth)
+        val width = (scale * spec.width).toFloat().coerceAtLeast(3.dp.toPx())
+        val depth = (scale * spec.depth).toFloat().coerceAtLeast(3.dp.toPx())
+        drawContext.canvas.nativeCanvas.withTranslation((size.width - width) / 2, (size.height - depth) / 2) {
+            drawFurnitureSymbol(id, width, depth, 1.dp.toPx())
+        }
+    }
+}
+
+@Composable
 internal fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
     var group by remember { mutableStateOf(FurnitureGroup.CLASSROOM) }
     var query by remember { mutableStateOf("") }
@@ -357,20 +400,11 @@ internal fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
                 items(entries, key = { it }) { id ->
                     val spec = furnitureCatalog.getValue(id)
                     Surface(onClick = { choose(id) }, shape = MaterialTheme.shapes.medium,
-                        color = colors.surfaceContainer) {
+                        color = Color(0xFFF1F1F1)) {
                         Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Canvas(Modifier.size(width = 84.dp, height = 58.dp)) {
-                                val scale = minOf(size.width / spec.width, size.height / spec.depth)
-                                val width = (scale * spec.width).toFloat().coerceAtLeast(3.dp.toPx())
-                                val depth = (scale * spec.depth).toFloat().coerceAtLeast(3.dp.toPx())
-                                drawContext.canvas.nativeCanvas.withTranslation(
-                                    (size.width - width) / 2, (size.height - depth) / 2
-                                ) {
-                                    drawFurnitureSymbol(id, width, depth, 1.dp.toPx())
-                                }
-                            }
+                            CatalogSymbol(id, Modifier.size(width = 84.dp, height = 58.dp))
                             Text(spec.name, style = MaterialTheme.typography.editorAction, textAlign = TextAlign.Center)
                             Text("${field(spec.width)} × ${field(spec.depth)} × ${field(spec.height)} m",
                                 style = MaterialTheme.typography.editorMetric, color = colors.onSurfaceVariant,

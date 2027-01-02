@@ -17,6 +17,9 @@ import com.google.ar.core.Pose as ArPose
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +63,18 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
             if (width in 0.5..100.0 && depth in 0.5..100.0) fill(metres(width), metres(depth))
         }
     }
-    TextButton({ explain = true }, Modifier.fillMaxWidth()) { Text("Misura con il telefono") }
+    val colors = MaterialTheme.colorScheme
+    Button(
+        { explain = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = MaterialTheme.shapes.small,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = colors.onSurface.copy(alpha = .07f), contentColor = colors.onSurface
+        )
+    ) {
+        Icon(scanRulerIcon, null)
+        Spacer(Modifier.width(10.dp))
+        Text("Misura con il telefono", style = MaterialTheme.typography.titleMedium)
+    }
     if (explain) AlertDialog(
         onDismissRequest = { explain = false },
         title = { Text("Segna i quattro angoli") },
@@ -143,7 +157,7 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
         setContent {
             RoomLegoTheme { _, _ ->
                 Surface(Modifier.fillMaxSize()) {
-                    Column(Modifier.safeDrawingPadding()) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         val s = state
                         val error = failure
                         val haptic = LocalHapticFeedback.current
@@ -154,90 +168,104 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                             previousCount = s.count
                         }
                         var reset by remember { mutableStateOf(false) }
-                        if (error == null) {
-                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton({ finish() }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                        Text("‹ Indietro")
+                        val undo = { action.set(Action.Undo) }
+                        val result = s.result
+                        val title = when {
+                            error != null -> "Misura non disponibile"
+                            s.count == 4 -> "Misure della stanza"
+                            s.count == 0 -> "Segna il primo angolo"
+                            else -> "Segna il prossimo angolo"
+                        }
+                        CasaSheet(
+                            middle = 250.dp, collapsed = 168.dp,
+                            background = {
+                                if (error == null) {
+                                    AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
+                                    ScanShade()
+                                    RulerOverlay(s.drawing, s.ready, s.projection, mark)
+                                    if (s.drawing.points.any { it == null }) {
+                                        RulerMap(s.drawing.floor,
+                                            Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 16.dp))
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(names.getOrNull(s.count) ?: "Misure della stanza",
-                                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                                        style = MaterialTheme.typography.titleMedium)
-                                    EditorMenu("Opzioni di misura") { dismiss ->
-                                        if (s.count == 0) {
+                                }
+                                ScanToolbar("${s.count} di 4 punti", { finish() }) {
+                                    if (s.count == 0 || error != null) {
+                                        ScanMenu("Opzioni di misura", enabled = error == null) { dismiss ->
                                             val height = s.lensHeight?.let { " · ${lensMetres(it)}" }.orEmpty()
                                             EditorMenuItem("Altezza della lente$height", dismiss) { editHeight = true }
-                                        } else {
-                                            EditorMenuItem("Annulla ultimo punto", dismiss) { action.set(Action.Undo) }
-                                            if (s.count > 1) {
-                                                EditorMenuItem("Azzera misure", dismiss, destructive = true) { reset = true }
-                                            }
                                         }
+                                    } else {
+                                        CasaCircle("Annulla ultimo punto", scanUndoIcon, undo)
                                     }
                                 }
-                                CaptureProgress(s.count, 4)
-                            }
-                            if (reset) {
-                                AlertDialog(
-                                    onDismissRequest = { reset = false },
-                                    title = { Text("Azzera misure") },
-                                    text = { Text("Perderai i ${s.count} punti segnati e dovrai ricominciare.") },
-                                    confirmButton = {
-                                        TextButton({ reset = false; action.set(Action.Reset) }) {
-                                            Text("Azzera", color = MaterialTheme.colorScheme.error)
-                                        }
-                                    },
-                                    dismissButton = { TextButton({ reset = false }) { Text("Annulla") } }
-                                )
-                            }
-                            if (editHeight && s.count == 0) {
-                                LensHeightDialog(s.lensHeight ?: 1.45, true, { editHeight = false }) {
-                                    action.set(Action.Height(it))
-                                    editHeight = false
+                            },
+                            header = {
+                                CaptureHeading(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                            },
+                            actions = {
+                                if (error != null) {
+                                    CasaButton("Inserisci le misure a mano", { finish() }, Modifier.weight(1f))
+                                } else {
+                                    if (s.count > 0) CasaCircle("Annulla ultimo punto", scanUndoIcon, undo)
+                                    when {
+                                        result != null -> CasaButton("Usa misure", {
+                                            setResult(RESULT_OK, Intent().putExtra(WIDTH, result.width)
+                                                .putExtra(DEPTH, result.depth))
+                                            finish()
+                                        }, Modifier.weight(1f), icon = Icons.Default.Check)
+                                        s.count < 4 -> CasaButton("Segna punto", {
+                                            s.projection?.let { mark(centreAim, it) }
+                                        }, Modifier.weight(1f), enabled = s.ready, icon = Icons.Default.Add)
+                                        else -> CasaButton("Azzera misure", { reset = true }, Modifier.weight(1f))
+                                    }
                                 }
                             }
-                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                                AndroidView(factory = { preview }, modifier = Modifier.fillMaxSize())
-                                RulerOverlay(s.drawing, s.ready, s.projection, mark)
-                                RulerMap(s.drawing.floor, Modifier.align(Alignment.TopEnd).padding(10.dp))
+                        ) {
+                            val colors = MaterialTheme.colorScheme
+                            if (error != null) {
+                                Text(error, style = MaterialTheme.typography.bodyLarge, color = colors.error)
+                            } else {
+                                Text(s.message, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                                CaptureProgress(s.count, 4)
                                 val length = s.drawing.liveLength ?: s.drawing.floor.takeIf { it.size >= 2 }?.let {
                                     it[it.lastIndex - 1].distance(it.last())
                                 }
-                                if (length != null && s.count < 4) {
-                                    Surface(Modifier.align(Alignment.BottomCenter).padding(8.dp),
-                                        color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.large) {
+                                Row(Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween) {
+                                    val next = names.getOrNull(s.count) ?: "Stima"
+                                    Text(next, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                    if (result != null) {
+                                        Text("${number(result.width * result.depth)} m²",
+                                            style = MaterialTheme.typography.bodySmall)
+                                    } else if (length != null && s.count < 4) {
                                         val label = if (s.drawing.liveLength != null) "Al mirino" else "Ultimo lato"
-                                        Text("$label · ${metres(length)} m", Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                                        Text("$label · ${metres(length)} m", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                if (s.count > 1 && (s.count < 4 || result != null)) {
+                                    TextButton({ reset = true }, contentPadding = PaddingValues(0.dp)) {
+                                        Text("Azzera misure")
                                     }
                                 }
                             }
                         }
-                        Column(
-                            Modifier.fillMaxWidth().heightIn(max = captureHeight()).verticalScroll(rememberScrollState())
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (error != null) {
-                                Text(error, style = MaterialTheme.typography.titleMedium)
-                                Button({ finish() }, Modifier.fillMaxWidth()) { Text("Inserisci le misure a mano") }
-                            } else {
-                                val result = s.result
-                                Text(s.message, style = if (result != null) MaterialTheme.typography.titleMedium
-                                    else MaterialTheme.typography.bodyMedium)
-                                val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                                if (result != null) {
-                                    Button({
-                                        setResult(RESULT_OK, Intent().putExtra(WIDTH, result.width).putExtra(DEPTH, result.depth))
-                                        finish()
-                                    }, button) { Text("Usa queste misure") }
-                                } else if (s.count < 4) {
-                                    Button({
-                                        s.projection?.let { mark(centreAim, it) }
-                                    }, button, enabled = s.ready) { Text("Segna con il mirino") }
-                                } else {
-                                    Button({ action.set(Action.Undo) }, button) { Text("Annulla ultimo punto") }
-                                }
+                        if (reset) {
+                            AlertDialog(
+                                onDismissRequest = { reset = false },
+                                title = { Text("Azzera misure") },
+                                text = { Text("Perderai i ${s.count} punti segnati e dovrai ricominciare.") },
+                                confirmButton = {
+                                    TextButton({ reset = false; action.set(Action.Reset) }) {
+                                        Text("Azzera", color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                dismissButton = { TextButton({ reset = false }) { Text("Annulla") } }
+                            )
+                        }
+                        if (editHeight && s.count == 0) {
+                            LensHeightDialog(s.lensHeight ?: 1.45, true, { editHeight = false }) {
+                                action.set(Action.Height(it))
+                                editHeight = false
                             }
                         }
                     }
@@ -412,7 +440,7 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
             cursor == null -> "Tocca l’angolo a terra oppure punta il mirino più in basso."
             !ready -> "Punto già segnato. Sposta il mirino o tocca il prossimo angolo."
             lensHeight != null -> "Lente a ${lensMetres(requireNotNull(lensHeight))}. Tocca l’angolo a terra o usa il mirino."
-            else -> "Fermati e tocca l’angolo a terra oppure centralo nel mirino."
+            else -> "Mira al punto in cui la parete tocca il pavimento. Da fermo, tocca l’angolo o usa il mirino."
         }
         return MeasureState(points.size, ready, lensHeight = lensHeight,
             projection = FloorProjection(inverse, y, points.size, now),

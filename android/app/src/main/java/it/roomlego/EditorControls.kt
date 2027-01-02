@@ -7,6 +7,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -97,10 +105,10 @@ internal fun EditorAction(
     label: String, action: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, primary: Boolean = false, icon: ImageVector? = null
 ) {
-    val colors = MaterialTheme.colorScheme
-    Button(action, modifier.heightIn(min = 48.dp), enabled = enabled, shape = MaterialTheme.shapes.small,
-        colors = if (primary) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
-            containerColor = colors.surfaceVariant, contentColor = colors.onSurface
+    Button(action, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(14.dp),
+        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White)
+        else ButtonDefaults.buttonColors(
+            containerColor = Color(0xFFF1F1F1), contentColor = Color.Black
         ), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
         if (icon != null && LocalDensity.current.fontScale <= 1.25f) {
             Icon(icon, null, Modifier.size(18.dp))
@@ -112,12 +120,14 @@ internal fun EditorAction(
 
 @Composable
 internal fun EditorMenu(
-    label: String = "Altre azioni", enabled: Boolean = true,
+    label: String = "Altre azioni", enabled: Boolean = true, floating: Boolean = false, sheet: Boolean = false,
     content: @Composable ColumnScope.(() -> Unit) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        EditorIcon(Icons.Default.MoreVert, label, enabled) { open = true }
+        if (floating) CasaCircle(label, menuIcon, { open = true }, enabled = enabled)
+        else if (sheet) SheetIcon(label, menuIcon, enabled) { open = true }
+        else EditorIcon(Icons.Default.MoreVert, label, enabled) { open = true }
         DropdownMenu(open, { open = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             content { open = false }
         }
@@ -134,31 +144,6 @@ internal fun EditorMenuItem(
             color = if (destructive && enabled) MaterialTheme.colorScheme.error else Color.Unspecified) },
         onClick = { dismiss(); action() }, enabled = enabled
     )
-}
-
-@Composable
-internal fun InspectorHeading(
-    plan: Floorplan, target: PlanElement?, clear: (() -> Unit)? = null, hint: String? = null,
-    warning: Boolean = false,
-    actions: @Composable RowScope.() -> Unit = {}
-) {
-    val title = target?.let { plan.label(it) } ?: "${number(plan.geometry.areaM2)} m²"
-    val details = hint ?: when (target) {
-        null -> plan.objectCounts()
-        is PlanElement.Wall -> "${number(plan.geometry.length(target.id))} m"
-        is PlanElement.Item -> plan.item(target).let { "X ${number(it.xM)} · Y ${number(it.yM)} m · ${it.angle}°" }
-        is PlanElement.Aperture -> "Larghezza ${number(plan.opening(target).widthM)} m"
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            Text(details, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = MaterialTheme.typography.editorMetric,
-                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        actions()
-        if (clear != null) EditorIcon(Icons.Default.Close, "Deseleziona", action = clear)
-    }
 }
 
 @Composable
@@ -191,6 +176,98 @@ internal fun EditorPage(
                 EditorHeader(title, subtitle, "Chiudi", close, close = true, actions = actions)
                 content()
             }
+        }
+    }
+}
+
+internal val editorBlue = Color(0xFF245BEC)
+internal val editorPaper = Color(0xFFEDEEEB)
+private val tileColor = Color(0xFFF1F1F1)
+
+private fun lineIcon(name: String, data: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+    .addPath(PathParser().parsePathString(data).toNodes(), fill = null, stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.9f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+    .build()
+
+private val menuIcon = lineIcon("Menu", "M5 12H5.5 M12 12H12.5 M19 12H19.5")
+internal val DoorIcon = lineIcon("Porta", "M3 21H21 M6 21V4H18V21 M6 4L15 2V22L6 21 M12 12H12.5")
+internal val WindowIcon = lineIcon("Finestra", "M3 21H21 M5 21V3H19V21 M12 3V21")
+internal val MultiIcon = lineIcon("Seleziona", "M8 8H21V21H8Z M3 16V3H16 M11 14L14 17L18 12")
+internal val MoveIcon = lineIcon("Sposta", "M2 12H22 M12 2V22 M5 9L2 12L5 15 M19 9L22 12L19 15 M9 5L12 2L15 5 M9 19L12 22L15 19")
+internal val RotateIcon = lineIcon("Ruota", "M4 10A8.5 8.5 0 1 1 4.5 16 M4 4V10H10")
+internal val RulerIcon = lineIcon("Misure", "M2 15L15 2L22 9L9 22Z M6 11L9 14 M10 7L13 10 M14 3L17 6")
+internal val EyeIcon = lineIcon("Arredi", "M2 12Q12 -3 22 12Q12 27 2 12Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12")
+internal val SofaIcon = lineIcon("Divano", "M5 10V7Q5 4 8 4H16Q19 4 19 7V10 M12 4V14 M5 18V20 M19 18V20 M4 10Q2 10 2 12V16Q2 18 4 18H20Q22 18 22 16V12Q22 10 20 10Q18 10 18 12V14H6V12Q6 10 4 10Z")
+internal val PlanIcon = lineIcon("Pianta", "M3 3H21V21H3Z M3 13H10 M14 3V11 M14 15V21")
+
+internal fun Modifier.editorGrid() = drawWithCache {
+    val step = 17.dp.toPx()
+    val area = size
+    val points = buildList {
+        var y = area.height / 2 % step
+        while (y < area.height) {
+            var x = area.width / 2 % step
+            while (x < area.width) {
+                add(Offset(x, y))
+                x += step
+            }
+            y += step
+        }
+    }
+    onDrawBehind {
+        drawRect(editorPaper)
+        drawPoints(points, PointMode.Points, Color(0xFFD8D9D6), 1.2.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+@Composable
+internal fun SheetHeading(title: String, detail: String? = null, warning: Boolean = false,
+                          actions: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+            Text(title, Modifier.semantics { heading() }, fontSize = 27.sp, lineHeight = 32.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!detail.isNullOrBlank()) Text(detail, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
+                color = if (warning) MaterialTheme.colorScheme.error else Color(0xFF595A5C),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        actions()
+    }
+}
+
+@Composable
+internal fun SheetIcon(label: String, icon: ImageVector, enabled: Boolean = true, action: () -> Unit) {
+    IconButton(action, Modifier.size(48.dp).background(tileColor, CircleShape), enabled = enabled) {
+        Icon(icon, label, Modifier.size(22.dp))
+    }
+}
+
+@Composable
+internal fun RowScope.EditorTile(label: String, icon: ImageVector, enabled: Boolean = true,
+                                 active: Boolean = false, action: () -> Unit) {
+    Surface(action, Modifier.weight(1f).heightIn(min = 76.dp), enabled = enabled, shape = RoundedCornerShape(15.dp),
+        color = if (active) Color.Black else tileColor,
+        contentColor = when { active -> Color.White; enabled -> Color.Black; else -> Color.Gray }) {
+        Column(Modifier.padding(horizontal = 3.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Icon(icon, null, Modifier.size(24.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 16.sp, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+internal fun EditorPill(label: String, icon: ImageVector, modifier: Modifier = Modifier,
+                        active: Boolean = false, enabled: Boolean = true, action: () -> Unit) {
+    Surface(action, modifier.heightIn(min = 46.dp), shape = CircleShape, shadowElevation = 3.dp,
+        enabled = enabled, color = if (active) Color.Black else Color.White,
+        contentColor = if (active) Color.White else Color.Black) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(icon, null, Modifier.size(18.dp))
+            Text(label, style = MaterialTheme.typography.editorAction)
         }
     }
 }

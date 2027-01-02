@@ -4,11 +4,7 @@ import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ColorScheme
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.PointMode
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -20,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
@@ -36,10 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.withSave
 import kotlin.math.min
-
-private val door = Color(0xFF168657)
-private val window = Color(0xFF147BB0)
-private val windowDark = Color(0xFF69C7F5)
 
 private class Projection(val scale: Double, val origin: Offset) {
     fun point(p: Point) = origin + Offset((p.x * scale).toFloat(), (p.y * scale).toFloat())
@@ -85,7 +78,7 @@ internal fun EditorCanvas(
     }
     var viewport by remember { mutableStateOf(Size.Zero) }
     val pad = with(LocalDensity.current) {
-        val margin = 38.dp.toPx()
+        val margin = 34.dp.toPx()
         if (viewport == Size.Zero) margin else min(margin, viewport.minDimension / 5f)
     }
     LaunchedEffect(moveMode) {
@@ -110,25 +103,7 @@ internal fun EditorCanvas(
     }
     Canvas(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
         .onSizeChanged { viewport = Size(it.width.toFloat(), it.height.toFloat()) }
-        .drawWithCache {
-            val step = 16.dp.toPx()
-            val area = size
-            val dots = buildList {
-                var y = area.height / 2 % step
-                while (y < area.height) {
-                    var x = area.width / 2 % step
-                    while (x < area.width) {
-                        add(Offset(x, y))
-                        x += step
-                    }
-                    y += step
-                }
-            }
-            onDrawBehind {
-                drawRect(colors.surfaceContainerHigh)
-                drawPoints(dots, PointMode.Points, colors.outlineVariant, 1.5.dp.toPx(), StrokeCap.Round)
-            }
-        }
+        .editorGrid()
         .semantics {
             contentDescription = if (moveMode) description else "$description. Per selezionare un elemento usa Elenco."
         }
@@ -208,13 +183,13 @@ private fun DrawScope.drawEditorPlan(
     plan: Floorplan, map: Projection, selected: Set<PlanElement>, invalid: Set<PlanElement>, labels: Boolean,
     colors: ColorScheme
 ) {
-    val ink = colors.onSurface
-    val focus = colors.primary
+    val ink = Color(0xFF252623)
+    val focus = editorBlue
     val danger = colors.error
-    val lightPaper = colors.surface.luminance() > .5f
+    val paper = Color(0xFFFCFBF8)
     val g = plan.geometry
     val corner = map.point(Point(g.widthM, g.depthM))
-    drawRect(colors.surface, map.origin, Size(corner.x - map.origin.x, corner.y - map.origin.y))
+    drawRect(paper, map.origin, Size(corner.x - map.origin.x, corner.y - map.origin.y))
     val native = drawContext.canvas.nativeCanvas
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ink.toArgb()
@@ -223,32 +198,33 @@ private fun DrawScope.drawEditorPlan(
         isFakeBoldText = true
         fontFeatureSettings = "tnum"
     }
-    for ((wall, name) in directions) {
+    for (wall in directions.keys) {
         val from = map.point(g.onWall(wall, 0.0))
         val to = map.point(g.onWall(wall, g.length(wall)))
         val active = PlanElement.Wall(wall) in selected
-        drawLine(if (active) focus else ink, from, to, if (active) 8.dp.toPx() else 4.dp.toPx())
-        if (labels) {
-            val mid = (from + to) / 2f
+        drawLine(if (active) focus else ink, from, to, if (active) 8.dp.toPx() else 6.dp.toPx())
+        if (labels && (wall == "W1" || wall == "W2" || active)) {
             val vertical = wall == "W2" || wall == "W4"
-            val direction = if (wall == "W1" || wall == "W4") -1 else 1
-            val gap = min(23.dp.toPx(), size.minDimension / 8f) * direction
-            val normal = if (vertical) Offset(direction.toFloat(), 0f) else Offset(0f, direction.toFloat())
-            val guide = normal * 9.dp.toPx()
-            val tick = normal * 3.dp.toPx()
-            val ruler = if (active) focus else colors.outline
-            drawLine(ruler, from + guide, to + guide, 1.dp.toPx())
-            for (end in listOf(from, to)) {
-                drawLine(ruler, end + guide - tick, end + guide + tick, 1.5.dp.toPx())
+            val direction = if (wall == "W1" || wall == "W4") -1f else 1f
+            val normal = if (vertical) Offset(direction, 0f) else Offset(0f, direction)
+            val guide = normal * min(23.dp.toPx(), size.minDimension / 7f)
+            val tick = normal * 7.dp.toPx()
+            val ruler = if (active) focus else Color(0xFFACADA9)
+            val mid = (from + to) / 2f + guide
+            text.color = if (active) focus.toArgb() else Color(0xFF575855).toArgb()
+            val label = "${number(g.length(wall))} m"
+            val half = text.measureText(label) / 2
+            val span = (to - from).getDistance()
+            if (span > 2 * half + 20.dp.toPx()) {
+                val gap = (to - from) * ((half + 10.dp.toPx()) / span)
+                drawLine(ruler, from + guide, mid - gap, 1.dp.toPx())
+                drawLine(ruler, mid + gap, to + guide, 1.dp.toPx())
+                for (end in listOf(from, to)) drawLine(ruler, end + guide - tick, end + guide + tick, 1.dp.toPx())
             }
-            text.color = if (active) focus.toArgb() else ink.toArgb()
-            val label = "$name · ${number(g.length(wall))} m"
-            val available = if (vertical) size.height else size.width
             native.withSave {
-                translate(mid.x + (if (vertical) gap else 0f), mid.y + (if (vertical) 0f else gap))
+                translate(mid.x, mid.y)
                 if (vertical) rotate(-90f)
-                drawText(if (text.measureText(label) <= available - 16.dp.toPx()) label else name,
-                    0f, -(text.ascent() + text.descent()) / 2, text)
+                drawText(label, 0f, -(text.ascent() + text.descent()) / 2, text)
             }
         }
     }
@@ -269,8 +245,12 @@ private fun DrawScope.drawEditorPlan(
         val mid = (start + end) / 2f
         native.drawFurniture(item, placement, mid.x, mid.y, map.scale.toFloat(), 1.dp.toPx())
         if (active) {
-            drawRect(focus.copy(alpha = .30f), start, box)
-            drawRect(Color.White, start, box, style = Stroke(5.dp.toPx()))
+            val gap = Offset(4.dp.toPx(), 4.dp.toPx())
+            val outer = Size(box.width + 2 * gap.x, box.height + 2 * gap.y)
+            val radius = CornerRadius(8.dp.toPx())
+            drawRoundRect(focus.copy(alpha = .18f), start - gap, outer, radius)
+            drawRoundRect(Color.White, start - gap, outer, radius, style = Stroke(5.dp.toPx()))
+            drawRoundRect(outline, start - gap, outer, radius, style = Stroke(2.5.dp.toPx()))
         }
         if (active || target in invalid || item.needsReview) {
             drawRect(outline, start, box, style = Stroke(if (active) 3.dp.toPx() else 1.5.dp.toPx()))
@@ -290,18 +270,16 @@ private fun DrawScope.drawEditorPlan(
         val color = when {
             target in invalid -> danger
             active -> focus
-            opening.type == "door" -> if (lightPaper) door else colors.secondary
-            else -> if (lightPaper) window else windowDark
+            else -> Color(0xFF5F615E)
         }
-        if (active) {
-            drawLine(Color.White, from, to, 16.dp.toPx())
-            drawLine(color, from, to, 12.dp.toPx())
-        }
-        drawLine(color, from, to, 7.dp.toPx())
+        drawLine(paper, from, to, 8.dp.toPx())
         if (opening.kind == OpeningKind.WINDOW) {
-            drawLine(Color.White, from, to, 2.dp.toPx())
+            val edge = if (from.x == to.x) Offset(4.dp.toPx(), 0f) else Offset(0f, 4.dp.toPx())
+            for (shift in listOf(-edge, Offset.Zero, edge)) {
+                drawLine(color, from + shift, to + shift, 1.dp.toPx())
+            }
         } else if (opening.kind != OpeningKind.DOOR) {
-            drawLine(Color.White, from, to, 5.dp.toPx())
+            drawLine(paper, from, to, 5.dp.toPx())
             val path = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()))
             drawLine(color, from, to, 1.5.dp.toPx(), pathEffect = path)
             if (opening.kind == OpeningKind.ARCH) {
@@ -325,7 +303,28 @@ private fun DrawScope.drawEditorPlan(
             }
         }
         val tick = if (from.x == to.x) Offset(6.dp.toPx(), 0f) else Offset(0f, 6.dp.toPx())
-        for (point in listOf(from, to)) drawLine(color, point - tick, point + tick, 3.dp.toPx())
+        for (point in listOf(from, to)) drawLine(color, point - tick, point + tick, 1.5.dp.toPx())
+        if (active) {
+            drawLine(color, from, to, 8.dp.toPx())
+            if (selected.size == 1) {
+                val label = "${number(opening.widthM)} m"
+                val width = text.measureText(label) + 32.dp.toPx()
+                val height = 30.dp.toPx()
+                val normal = when (wall) {
+                    "W1" -> Offset(0f, -1f)
+                    "W2" -> Offset(1f, 0f)
+                    "W3" -> Offset(0f, 1f)
+                    else -> Offset(-1f, 0f)
+                }
+                val center = (from + to) / 2f + normal * 28.dp.toPx()
+                val x = center.x.coerceIn(width / 2, maxOf(width / 2, size.width - width / 2))
+                val y = center.y.coerceIn(height / 2, maxOf(height / 2, size.height - height / 2))
+                drawRoundRect(Color.Black, Offset(x - width / 2, y - height / 2), Size(width, height),
+                    CornerRadius(height / 2))
+                text.color = Color.White.toArgb()
+                native.drawText(label, x, y - (text.ascent() + text.descent()) / 2, text)
+            }
+        }
         if (target in invalid) drawCircle(color, 6.dp.toPx(), (from + to) / 2f)
     }
     // Keep the orientation visible when an opening crosses the back of a selected item.

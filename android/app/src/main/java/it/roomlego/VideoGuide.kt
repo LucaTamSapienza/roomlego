@@ -2,39 +2,30 @@ package it.roomlego
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
-private val targetColor = Color(0xFF81DCC5)
-private val markerColor = Color(0xFFB7C7FF)
-private val warningColor = Color(0xFFFFB980)
+private val targetColor = Color(0xFF61DEAE)
 
-@Composable
-internal fun VideoGuide(guide: SweepGuide, pose: Pose?) {
-    val cue = guide.cue()
-    val degrees = abs(guide.delta).roundToInt()
-    val instruction = when (cue) {
+internal fun SweepGuide.instruction(): String {
+    val degrees = abs(delta).roundToInt()
+    return when (cue()) {
         SweepCue.LEVEL -> "Raddrizza il telefono"
         SweepCue.DOWN -> "Punta più in basso"
         SweepCue.UP -> "Punta più in alto"
@@ -47,120 +38,89 @@ internal fun VideoGuide(guide: SweepGuide, pose: Pose?) {
         SweepCue.WALL -> "Pochi dettagli. Resta fermo"
         SweepCue.CONTINUE -> "Continua lentamente a destra"
     }
-    val color = when (cue) {
-        SweepCue.HOLD, SweepCue.WALL -> targetColor
-        SweepCue.LEFT, SweepCue.RIGHT, SweepCue.CONTINUE -> markerColor
-        else -> warningColor
-    }
-    val angle = videoAngle(guide.target).toString().removeSuffix(".0").replace('.', ',')
-    val pitch = pose?.pitch?.roundToInt()?.let { "$it°" } ?: "—"
+}
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = Color(0xFF0F1628),
-        contentColor = Color.White
-    ) {
-        BoxWithConstraints(Modifier.padding(10.dp)) {
-            val stacked = maxWidth < 235.dp * LocalDensity.current.fontScale
-            val dialSize = if (stacked) 76.dp else 96.dp
-            FlowRow(
-                maxItemsInEachRow = if (stacked) 1 else 2,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Canvas(Modifier.size(dialSize).align(Alignment.CenterVertically)) {
-                    drawDial(guide, cue, color)
-                }
-                Column(Modifier.weight(1f).align(Alignment.CenterVertically),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Foto ${guide.target + 1} di $VIDEO_FRAME_COUNT",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
-                    Text(instruction, color = color, style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    Text("Obiettivo $angle° ±${videoTolerance(guide.holding)}° · Inclinazione $pitch",
-                        color = Color(0xFFBBC9E1),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-                }
-            }
-        }
+internal fun SweepGuide.advice(): String = when (cue()) {
+    SweepCue.LEFT, SweepCue.RIGHT -> "Segui la freccia e fermati sul verde."
+    SweepCue.CONTINUE -> "Ruota sul posto senza cambiare altezza."
+    SweepCue.HOLD, SweepCue.WALL -> "Aspetta lo scatto automatico prima di ruotare."
+    SweepCue.LEVEL -> "Tieni il telefono in verticale."
+    SweepCue.UP, SweepCue.DOWN -> "Riprendi l’inclinazione della prima foto."
+    SweepCue.SLOW -> "Riparti lentamente quando compare la freccia."
+    SweepCue.DARK, SweepCue.BRIGHT -> "Mantieni la stessa inquadratura."
+}
+
+@Composable
+internal fun VideoGuide(guide: SweepGuide, modifier: Modifier) {
+    Canvas(modifier.shadow(6.dp, CircleShape).background(Color(0xED111111), CircleShape)) {
+        drawDial(guide)
     }
 }
 
-private fun DrawScope.drawDial(guide: SweepGuide, cue: SweepCue, color: Color) {
+private fun DrawScope.drawDial(guide: SweepGuide) {
     val radius = size.minDimension / 2
-    fun point(degrees: Double, distance: Float): Offset {
-        val radians = Math.toRadians(degrees)
-        return center + Offset(sin(radians).toFloat(), -cos(radians).toFloat()) * distance
-    }
-
-    val target = videoAngle(guide.target)
+    val unit = radius / 60f
+    val track = 51 * unit
     val tolerance = videoTolerance(guide.holding)
-    val track = radius - 5.dp.toPx()
-    drawCircle(Color(0xFF394C6C), track, style = Stroke(1.dp.toPx()))
-    drawArc(
-        color = targetColor,
-        startAngle = (target - tolerance - 90).toFloat(),
-        sweepAngle = 2f * tolerance,
-        useCenter = false,
-        topLeft = center - Offset(track, track),
-        size = Size(track * 2, track * 2),
-        style = Stroke(9.dp.toPx())
-    )
-    repeat(VIDEO_FRAME_COUNT) { index ->
-        val angle = videoAngle(index)
-        val tick = when {
-            index == guide.target -> Color.White
-            index < guide.target -> targetColor
-            else -> Color(0xFF92A3C5)
+    repeat(48) { index ->
+        val major = index % 4 == 0
+        rotate(index * 7.5f) {
+            val length = if (major) 9 else 4
+            drawLine(
+                if (index < 3 * guide.target) Color.White else Color(0xFF909191),
+                center - Offset(0f, track), center - Offset(0f, track - length * unit),
+                (if (major) 2.5f else 1.6f) * unit, StrokeCap.Round
+            )
         }
-        val length = if (index % 4 == 0) 9.dp else 6.dp
-        drawLine(tick, point(angle, track - length.toPx()), point(angle, track + 3.dp.toPx()),
-            strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
     }
-
-    // Separate radii keep the live marker and the tolerance band visible at alignment.
-    val heading = guide.dialHeading
-    val marker = point(heading, radius * .57f)
-    drawLine(markerColor, marker, point(heading, radius * .79f), 2.dp.toPx())
-    drawCircle(markerColor, 6.dp.toPx(), marker)
-    drawCircle(Color.White, 3.dp.toPx(), marker)
+    // The dot follows the phone. The green sector is the actual acceptance window.
+    drawArc(
+        targetColor, (guide.delta - tolerance - 90).toFloat(), 2f * tolerance, false,
+        center - Offset(track, track), Size(2 * track, 2 * track),
+        style = Stroke(6 * unit, cap = StrokeCap.Round)
+    )
+    drawCircle(Color.White, 5 * unit, center - Offset(0f, 47 * unit))
 
     guide.pauseProgress?.let { fraction ->
-        val ring = radius * .34f
-        drawCircle(Color(0xFF394C6C), ring, style = Stroke(3.dp.toPx()))
+        val ring = 32 * unit
         drawArc(targetColor, -90f, fraction * 360f, false, center - Offset(ring, ring),
-            Size(ring * 2, ring * 2), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+            Size(2 * ring, 2 * ring), style = Stroke(3 * unit, cap = StrokeCap.Round))
     }
 
-    val unit = radius * .15f
-    val stroke = 3.dp.toPx()
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
-        drawLine(color, center + Offset(x1, y1) * unit, center + Offset(x2, y2) * unit,
-            stroke, StrokeCap.Round)
-    }
+    val stroke = Stroke(4 * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val cue = guide.cue()
     when (cue) {
-        SweepCue.HOLD, SweepCue.WALL -> {
-            line(-.4f, -1f, -.4f, 1f)
-            line(.4f, -1f, .4f, 1f)
-        }
-        SweepCue.LEFT, SweepCue.RIGHT, SweepCue.CONTINUE, SweepCue.UP, SweepCue.DOWN -> {
-            val direction = when (cue) {
-                SweepCue.LEFT -> 180f
-                SweepCue.UP -> -90f
-                SweepCue.DOWN -> 90f
-                else -> 0f
+        SweepCue.LEFT, SweepCue.RIGHT, SweepCue.CONTINUE -> {
+            val arrow = Path().apply {
+                moveTo(center.x - 17 * unit, center.y + 9 * unit)
+                cubicTo(center.x - 17 * unit, center.y - 16 * unit, center.x + 6 * unit,
+                    center.y - 16 * unit, center.x + 18 * unit, center.y - 5 * unit)
+                moveTo(center.x + 18 * unit, center.y - 18 * unit)
+                lineTo(center.x + 18 * unit, center.y - 4 * unit)
+                lineTo(center.x + 4 * unit, center.y - 4 * unit)
             }
-            rotate(direction) {
-                line(-1.1f, 0f, 1.1f, 0f)
-                line(.15f, -.95f, 1.1f, 0f)
-                line(.15f, .95f, 1.1f, 0f)
+            scale(scaleX = if (cue == SweepCue.LEFT) -1f else 1f, scaleY = 1f) {
+                drawPath(arrow, Color.White, style = stroke)
+            }
+        }
+        SweepCue.UP, SweepCue.DOWN -> rotate(if (cue == SweepCue.UP) 0f else 180f) {
+            drawLine(Color.White, center + Offset(0f, 15 * unit), center - Offset(0f, 15 * unit),
+                stroke.width, StrokeCap.Round)
+            drawLine(Color.White, center - Offset(0f, 15 * unit), center - Offset(11 * unit, 4 * unit),
+                stroke.width, StrokeCap.Round)
+            drawLine(Color.White, center - Offset(0f, 15 * unit), center + Offset(11 * unit, -4 * unit),
+                stroke.width, StrokeCap.Round)
+        }
+        SweepCue.HOLD, SweepCue.WALL -> {
+            for (x in listOf(-7, 7)) {
+                drawLine(Color.White, center + Offset(x * unit, -12 * unit),
+                    center + Offset(x * unit, 12 * unit), stroke.width, StrokeCap.Round)
             }
         }
         else -> {
-            line(0f, -1f, 0f, .25f)
-            drawCircle(color, stroke / 2, center + Offset(0f, unit))
+            drawLine(Color.White, center - Offset(0f, 14 * unit), center + Offset(0f, 4 * unit),
+                stroke.width, StrokeCap.Round)
+            drawCircle(Color.White, 2.5f * unit, center + Offset(0f, 13 * unit))
         }
     }
 }

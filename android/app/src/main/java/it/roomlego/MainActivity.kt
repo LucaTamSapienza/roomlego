@@ -95,7 +95,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     }
                 }
                 CaptureScreen(session, { CameraFeed(it) }, pose, field, sensorReady, capture != null || analysis != null,
-                    busy || ui.busy, error, ::bindCamera, ::shoot, ui.reference, ui.review,
+                    busy || ui.busy, error ?: ui.message, ::bindCamera, ::shoot, ui.reference, ui.review,
                     ::align, model::repeatShot, model::accept, ::measureClosure, { model.closeTurn(null) },
                     videoMode, guide, ::switchMode, ::startVideo, { cancelVideo() })
             }

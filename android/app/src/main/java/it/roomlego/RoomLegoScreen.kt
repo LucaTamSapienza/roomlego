@@ -465,7 +465,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (
                     }
                 }
                 Box(Modifier.background(colors.surfaceContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    EditorMenu("Azioni edificio", !ui.busy) { dismiss ->
+                    EditorMenu("Azioni edificio", !ui.busy, sheet = true) { dismiss ->
                         EditorMenuItem(layout, dismiss) { openLayout() }
                         if (canSearch) EditorMenuItem("Cerca stanza", dismiss) { searching = true }
                         EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
@@ -700,158 +700,210 @@ internal fun CaptureScreen(
     videoMode: Boolean, guide: SweepGuide?, switchMode: () -> Unit,
     startVideo: (Boolean) -> Unit, stopVideo: () -> Unit
 ) {
-    val closing = burst.count in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT)
-    val calibration = burst.metadata.calibration
+    val count = burst.count
+    val closing = count == FRAME_COUNT || count == VIDEO_FRAME_COUNT
+    val metadata = burst.metadata
+    val room = metadata.declaredDimensionsM
+    val calibration = metadata.calibration
+    val offCenter = calibration != null && (calibration.xM != room.width / 2 || calibration.yM != room.depth / 2)
     val classroom = calibration?.classroom == true
-    val colors = MaterialTheme.colorScheme
-    val board = Modifier.fillMaxWidth().height(captureHeight(video = guide != null))
-        .clip(MaterialTheme.shapes.medium).background(Color.Black)
-    val action = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    val openings = videoMode && !classroom
     var archive by rememberSaveable(burst.id) { mutableStateOf(false) }
     var lensHeight by rememberSaveable(burst.id) { mutableDoubleStateOf(1.45) }
     var editHeight by remember(burst) { mutableStateOf(false) }
     val height = calibration?.cameraHeightM ?: lensHeight
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    var cancel by remember(guide != null) { mutableStateOf(false) }
+    val exit: () -> Unit = {
+        when {
+            guide != null -> cancel = true
+            review != null -> repeat()
+            else -> dispatcher?.onBackPressed()
+        }
+    }
+    androidx.activity.compose.BackHandler(guide != null || review != null && !busy, exit)
 
-    if (closing) {
-        CaptureHeading("${burst.count} foto salvate")
-        if (reference == null || !sensorReady || !ready) {
-            if (reference != null && error != null) {
-                Text(error, color = colors.error)
-                Button(retry, enabled = !busy, modifier = action) { Text("Riprova") }
-            }
-            TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text("Salta il controllo")
-            }
-            return
-        }
+    val tag = when {
+        closing -> "$count foto salvate"
+        guide != null -> "${guide.target} / $VIDEO_FRAME_COUNT"
+        videoMode -> "Video guidato"
+        else -> "Foto ${count + 1} / $FRAME_COUNT"
     }
-    if (review != null) {
-        androidx.activity.compose.BackHandler(!busy) { repeat() }
-        CaptureHeading("Foto poco nitida")
-        CaptureProgress(burst.count, FRAME_COUNT)
-        Image(review.image.asImageBitmap(), "Scatto da controllare", board, contentScale = ContentScale.Fit)
-        Text("Controlla i dettagli della foto ${burst.count + 1} di $FRAME_COUNT.")
-        Button(repeat, enabled = !busy, modifier = action) { Text("Ripeti lo scatto") }
-        TextButton({ accept(review) }, Modifier.fillMaxWidth(), enabled = !busy) {
-            Text("Usa comunque")
-        }
-        return
+    val title = when {
+        review != null -> "Foto poco nitida"
+        closing -> "Controlla il giro"
+        reference != null -> "Ritrova la prima parete"
+        !sensorReady -> "Sensore indisponibile"
+        !ready -> if (error == null) "Apertura fotocamera…" else "Fotocamera indisponibile"
+        guide != null -> guide.instruction()
+        videoMode -> if (offCenter) "Inizia dal punto scelto" else "Inizia dal centro"
+        else -> manualHeading(burst, pose, classroom)
     }
-    if (!sensorReady) {
-        Text("Sensore di rotazione indisponibile. Torna indietro e riprova.", color = colors.error)
-        return
-    }
-    if (error != null) Text(error, color = colors.error)
-    if (!ready) {
-        if (error == null) Text("Apertura della fotocamera…")
-        else Button(retry, enabled = !busy, modifier = action) { Text("Riprova") }
-        return
-    }
-    if (reference != null) {
-        if (!closing) CaptureHeading("Ritrova la prima parete")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Prima foto", Modifier.weight(1f))
-            Text("In diretta", Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Image(reference.asImageBitmap(), "Prima inquadratura", board.weight(1f), contentScale = ContentScale.Fit)
-            livePreview(board.weight(1f))
-        }
-        Text(if (closing) "Completa il giro a destra e ritrova la prima inquadratura."
-            else "Torna al punto di partenza e inquadra la stessa parete.")
-        if (pose == null) Text("Tieni il telefono in verticale.")
-        Button(if (closing) measureClosure else align, enabled = pose != null && !busy, modifier = action) {
-            Text(if (closing) "Misura lo scarto" else "Allinea e continua")
-        }
-        if (closing) TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Salta il controllo")
-        }
-        return
-    }
-    val openings = videoMode && !classroom
     val instruction = when {
+        review != null -> "Controlla i dettagli della foto ${count + 1} di $FRAME_COUNT."
+        closing && reference == null -> "Prima inquadratura non disponibile."
+        closing -> "Completa il giro a destra e ritrova la prima inquadratura."
+        reference != null -> "Torna al punto di partenza e inquadra la stessa parete."
+        !sensorReady || !ready -> null
+        guide != null -> guide.advice()
+        videoMode -> if (classroom) "Inquadra la lavagna. Il primo scatto è automatico."
+            else "Inquadra la parete intera. Il primo scatto è automatico."
+        else -> "Per ogni scatto, ruota a destra di 45°."
+    }
+    val hint = when {
+        review != null || !ready || !sensorReady -> null
         pose == null -> "Tieni il telefono in verticale."
+        guide != null || reference != null || closing -> null
         openings && abs(pose.roll) > 5 -> "Raddrizza il telefono."
         openings -> openingHint(pose.pitch)
-        else -> framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM), height)
+        else -> framingHint(pose, field, floorTarget(room), height)
     }
-    if (guide != null) {
-        VideoGuide(guide, pose)
-    } else {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val title = if (videoMode) "Video guidato" else "Foto ${burst.count + 1} di $FRAME_COUNT"
-            CaptureHeading(title, Modifier.weight(1f))
-            EditorMenu("Opzioni di scansione", enabled = !busy) { dismiss ->
-                Text(burst.name, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
-                if (burst.count == 0) {
-                    EditorMenuItem(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato",
-                        dismiss, action = switchMode)
+    val canShoot = ready && sensorReady && pose != null && !busy
+    val canSwitch = !busy && count == 0 && guide == null && review == null
+    val canUseCamera = ready && sensorReady && review == null && !closing && reference == null
+    val retryCamera = !ready && error != null && review == null
+    CasaSheet(
+        middle = if (guide != null || reference != null || review != null) 262.dp else 250.dp,
+        collapsed = 168.dp,
+        background = {
+            // Keep the PreviewView in one slot throughout binding, recording and cancellation.
+            Row(Modifier.fillMaxSize().background(Color.Black)) {
+                if (reference != null && ready && sensorReady) {
+                    Image(reference.asImageBitmap(), "Prima inquadratura", Modifier.weight(1f).fillMaxHeight(),
+                        contentScale = ContentScale.Fit)
                 }
-                val lens = "Altezza della lente · ${lensMetres(height)}"
-                if (calibration == null) EditorMenuItem(lens, dismiss) { editHeight = true }
-                else Text(lens, Modifier.padding(12.dp))
-                if (openings && pose != null) {
-                    field?.floorDistance(pose, height)?.let {
-                        Text("Pavimento visibile da circa ${lensMetres(it)}.", Modifier.padding(12.dp))
+                livePreview(Modifier.weight(1f).fillMaxHeight())
+            }
+            if (review != null) {
+                Image(review.image.asImageBitmap(), "Scatto da controllare", Modifier.fillMaxSize().background(Color.Black),
+                    contentScale = ContentScale.Fit)
+            }
+            ScanShade()
+            if (canUseCamera) {
+                ScanReticle()
+                if (guide != null) {
+                    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        val diameter = minOf(118.dp, maxHeight * .3f, maxWidth * .4f)
+                        if (diameter >= 46.dp) {
+                            VideoGuide(guide, Modifier.padding(bottom = 20.dp).size(diameter))
+                        }
                     }
                 }
-                if (videoMode) {
-                    DropdownMenuItem(
-                        text = { Text("Conserva foto e dati dei sensori sul telefono anche dopo l’invio") },
-                        leadingIcon = { Checkbox(archive, null) },
-                        onClick = { archive = !archive },
-                        modifier = Modifier.semantics {
-                            role = Role.Checkbox
-                            toggleableState = androidx.compose.ui.state.ToggleableState(archive)
+            } else if (reference != null && ready && sensorReady) {
+                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 16.dp)) {
+                    for (label in listOf("Prima foto", "In diretta")) {
+                        Text(label, Modifier.weight(1f), color = Color.White,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            ScanToolbar(tag, exit, enabled = !busy || guide != null, recording = guide != null) {
+                ScanMenu("Opzioni di scansione", enabled = !busy || guide != null) { dismiss ->
+                    Text(burst.name, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
+                    if (canSwitch) {
+                        EditorMenuItem(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato",
+                            dismiss, action = switchMode)
+                    }
+                    val lens = "Altezza della lente · ${lensMetres(height)}"
+                    if (calibration == null && canUseCamera && guide == null) {
+                        EditorMenuItem(lens, dismiss) { editHeight = true }
+                    } else Text(lens, Modifier.padding(12.dp))
+                    if (openings && pose != null) {
+                        field?.floorDistance(pose, height)?.let {
+                            Text("Pavimento visibile da circa ${lensMetres(it)}.", Modifier.padding(12.dp))
                         }
-                    )
+                    }
+                    if (guide != null) {
+                        EditorMenuItem("Annulla ripresa", dismiss, destructive = true) { cancel = true }
+                    } else if (videoMode && canSwitch) {
+                        DropdownMenuItem(
+                            text = { Text("Conserva foto e dati dei sensori sul telefono anche dopo l’invio") },
+                            leadingIcon = { Checkbox(archive, null) },
+                            onClick = { archive = !archive },
+                            modifier = Modifier.semantics {
+                                role = Role.Checkbox
+                                toggleableState = androidx.compose.ui.state.ToggleableState(archive)
+                            }
+                        )
+                    }
+                }
+            }
+        },
+        header = {
+            CaptureHeading(title, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        },
+        actions = {
+            val button = Modifier.weight(1f)
+            when {
+                review != null -> CasaButton("Ripeti lo scatto", repeat, button, !busy, Icons.Default.Refresh)
+                retryCamera -> CasaButton("Riprova", retry, button, !busy, Icons.Default.Refresh)
+                closing && (reference == null || !ready || !sensorReady) ->
+                    CasaButton("Salta il controllo", skipClosure, button, !busy)
+                reference != null -> CasaButton(if (closing) "Misura lo scarto" else "Allinea e continua",
+                    if (closing) measureClosure else align, button, canShoot)
+                guide != null -> CasaButton("Annulla ripresa", { cancel = true }, button)
+                !sensorReady -> CasaButton("Indietro", exit, button, !busy, Icons.AutoMirrored.Filled.ArrowBack)
+                else -> {
+                    val label = when {
+                        busy && videoMode -> "Salvataggio…"
+                        busy -> "Controllo nitidezza…"
+                        videoMode -> "Avvia video"
+                        else -> "Scatta"
+                    }
+                    CasaButton(label, { if (videoMode) startVideo(archive) else shoot() }, button,
+                        canShoot && !closing, if (videoMode) scanVideoIcon else scanCameraIcon)
                 }
             }
         }
-        if (editHeight) LensHeightDialog(height, false, { editHeight = false }) {
+    ) {
+        val colors = MaterialTheme.colorScheme
+        val body = MaterialTheme.typography.bodyLarge
+        if (error != null) {
+            Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }, color = colors.error)
+        }
+        if (!sensorReady && review == null) {
+            Text("Sensore di rotazione indisponibile. Torna indietro e riprova.", color = colors.error)
+        }
+        if (instruction != null) Text(instruction, style = body, color = colors.onSurfaceVariant)
+        if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        if (guide != null || (!videoMode && !closing && reference == null && ready)) {
+            Column {
+                CaptureProgress(guide?.target ?: count + 1, if (guide != null) VIDEO_FRAME_COUNT else FRAME_COUNT)
+                CaptureTilt(pose, if (guide != null) "Scatto automatico" else "${count + 1} di $FRAME_COUNT scatti")
+            }
+        }
+        if (review != null) {
+            TextButton({ accept(review) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Usa comunque") }
+        } else if (closing && reference != null && (ready && sensorReady || retryCamera)) {
+            TextButton(skipClosure, Modifier.fillMaxWidth(), enabled = !busy) { Text("Salta il controllo") }
+        } else if (canSwitch && videoMode && ready && sensorReady) {
+            TextButton(switchMode, contentPadding = PaddingValues(0.dp)) {
+                Text("Usa 8 foto manuali", color = colors.onSurface,
+                    textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+            }
+        }
+    }
+
+    if (editHeight && guide == null) {
+        LensHeightDialog(height, false, { editHeight = false }) {
             lensHeight = it ?: 1.45
             editHeight = false
         }
-        if (videoMode) {
-            val wall = if (classroom) "la lavagna" else "la parete frontale"
-            Text("Inquadra $wall. Resta fermo fino al primo scatto, poi ruota lentamente a destra sul posto.")
-        } else {
-            Guide(burst, pose)
-        }
     }
-    // Keep the live surface mounted when the guide replaces the controls.
-    livePreview(board)
-    if (guide != null) {
-        var cancel by remember { mutableStateOf(false) }
-        androidx.activity.compose.BackHandler { cancel = true }
-        TextButton({ cancel = true }, modifier = Modifier.fillMaxWidth()) { Text("Annulla ripresa") }
-        if (cancel) {
-            AlertDialog(
-                onDismissRequest = { cancel = false },
-                title = { Text("Annullare la ripresa?") },
-                text = { Text("Perderai le foto di questo giro.") },
-                confirmButton = {
-                    TextButton({ cancel = false; stopVideo() }) {
-                        Text("Annulla ripresa", color = colors.error)
-                    }
-                },
-                dismissButton = { TextButton({ cancel = false }) { Text("Continua") } }
-            )
-        }
-        return
+    if (cancel && guide != null) {
+        AlertDialog(
+            onDismissRequest = { cancel = false },
+            title = { Text("Annullare la ripresa?") },
+            text = { Text("Perderai le foto di questo giro.") },
+            confirmButton = {
+                TextButton({ cancel = false; stopVideo() }) {
+                    Text("Annulla ripresa", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton({ cancel = false }) { Text("Continua") } }
+        )
     }
-
-    CaptureTilt(pose, openings, instruction)
-    val label = when {
-        busy && videoMode -> "Salvataggio…"
-        busy -> "Controllo nitidezza…"
-        videoMode -> "Avvia video senza audio"
-        else -> "Scatta foto"
-    }
-    Button(
-        onClick = { if (videoMode) startVideo(archive) else shoot() },
-        enabled = pose != null && !busy, modifier = action, shape = MaterialTheme.shapes.medium
-    ) { Text(label) }
 }
 
 @Composable
@@ -873,7 +925,7 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     }
     val invalidSize = (width.isNotBlank() && w == null) || (depth.isNotBlank() && d == null)
     val colors = MaterialTheme.colorScheme
-    val action = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    val action = Modifier.fillMaxWidth()
     val nameFocus = remember { FocusRequester() }
     val widthFocus = remember { FocusRequester() }
     val depthFocus = remember { FocusRequester() }
@@ -894,74 +946,71 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         return true
     }
 
+    var classroom by rememberSaveable { mutableStateOf(false) }
     if (calibrate) {
         androidx.activity.compose.BackHandler { calibrate = false }
         CaptureHeading("Posizione e altezza")
-        TextButton({ calibrate = false }) { Text("Usa impostazioni standard") }
-        val calibration = calibrationForm(room)
-        Button(
-            onClick = {
-                focus.clearFocus()
-                start(name.trim(), room!!.width, room.depth, false, calibration)
-            },
-            enabled = nameError == null && name.isNotBlank() && calibration != null && room != null,
-            modifier = action, shape = MaterialTheme.shapes.medium
-        ) { Text("Apri fotocamera") }
-        return
-    }
-
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        CaptureHeading("Nuova stanza", Modifier.weight(1f))
-        EditorMenu("Opzioni della stanza") { dismiss ->
-            EditorMenuItem("Regola posizione e altezza", dismiss) {
-                if (validate()) calibrate = true
-            }
+    } else {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Nuova stanza", Modifier.weight(1f).semantics { heading() },
+                style = MaterialTheme.typography.headlineMedium)
             if (canUseTestImages) {
-                EditorMenuItem("Genera 8 immagini di test", dismiss,
-                    enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)
-                ) {
-                    focus.clearFocus()
-                    val title = name.trim().ifEmpty { "Stanza" }
-                    start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
+                EditorMenu("Opzioni della stanza") { dismiss ->
+                    EditorMenuItem("Genera 8 immagini di test", dismiss,
+                        enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)
+                    ) {
+                        focus.clearFocus()
+                        val title = name.trim().ifEmpty { "Stanza" }
+                        start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
+                    }
+                    Text("Misure predefinite 4 × 3 m.", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 }
-                Text("Misure predefinite 4 × 3 m.", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
-    }
-    OutlinedTextField(
-        value = name, onValueChange = { name = it }, label = { Text("Nome della stanza") },
-        singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), isError = nameError != null,
-        supportingText = if (nameError != null) { { Text(nameError) } } else null,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-    )
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth < 310.dp * LocalDensity.current.fontScale
-        FlowRow(
-            maxItemsInEachRow = if (stacked) 1 else 2,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Dimension("Larghezza", width, Modifier.weight(1f).focusRequester(widthFocus)) { width = it }
-            Dimension("Profondità", depth, Modifier.weight(1f).focusRequester(depthFocus)) { depth = it }
+        RoomField("Nome", name, Modifier.fillMaxWidth().focusRequester(nameFocus), nameError != null,
+            isDimension = false) { name = it }
+        if (nameError != null) Text(nameError, color = colors.error)
+        Text("Dimensioni", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge)
+        MeasureButton { measuredWidth, measuredDepth ->
+            focus.clearFocus()
+            width = measuredWidth
+            depth = measuredDepth
         }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 310.dp * LocalDensity.current.fontScale
+            FlowRow(
+                maxItemsInEachRow = if (stacked) 1 else 2,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Dimension("Larghezza", width, Modifier.weight(1f).focusRequester(widthFocus)) { width = it }
+                Dimension("Profondità", depth, Modifier.weight(1f).focusRequester(depthFocus)) { depth = it }
+            }
+        }
+        when {
+            invalidSize -> Text("Inserisci misure maggiori di zero e fino a 100 m.", color = colors.error)
+            submitted && room == null -> Text("Inserisci larghezza e profondità o misura con il telefono.", color = colors.error)
+            room != null -> Text("Superficie stimata · ${number(room.width * room.depth).removeSuffix(",00")} m²",
+                color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        }
+        HorizontalDivider(Modifier.padding(top = 4.dp))
     }
-    when {
-        invalidSize -> Text("Inserisci misure maggiori di zero e fino a 100 m.", color = colors.error)
-        submitted && room == null -> Text("Inserisci larghezza e profondità o misura con il telefono.", color = colors.error)
-        room != null -> Text("${number(room.width * room.depth)} m²", color = colors.onSurfaceVariant)
+    val calibration = calibrationForm(room, calibrate, classroom, onClassroom = { classroom = it }) {
+        if (validate()) calibrate = true
     }
-    Button(
-        onClick = {
-            if (validate() && room != null) start(name.trim(), room.width, room.depth, false, null)
-        },
-        modifier = action, shape = MaterialTheme.shapes.medium
-    ) { Text("Apri fotocamera") }
-    MeasureButton { measuredWidth, measuredDepth ->
-        focus.clearFocus()
-        width = measuredWidth
-        depth = measuredDepth
-        calibrate = false
+    if (calibrate) {
+        CasaButton("Applica", {
+            focus.clearFocus()
+            calibrate = false
+        }, action, enabled = calibration != null)
+    } else {
+        CasaButton("Apri fotocamera", {
+            if (validate() && room != null && calibration != null) {
+                val standard = Calibration(1.45, room.width / 2, room.depth / 2)
+                start(name.trim(), room.width, room.depth, false, calibration.takeUnless { it == standard })
+            }
+        }, action.padding(top = 12.dp), enabled = room == null || calibration != null, icon = scanCameraIcon)
     }
 }
 
@@ -970,28 +1019,41 @@ fun meters(value: String) = value.trim().replace(',', '.').toDoubleOrNull()
 
 @Composable
 fun Dimension(label: String, value: String, modifier: Modifier, update: (String) -> Unit) {
-    OutlinedTextField(
-        value = value, onValueChange = update, label = { Text(label) },
-        suffix = { Text("m") }, singleLine = true, modifier = modifier,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        isError = value.isNotEmpty() && meters(value) == null
-    )
+    RoomField(label, value, modifier, value.isNotEmpty() && meters(value) == null, isDimension = true, update)
 }
 
 @Composable
-private fun Guide(burst: Burst, pose: Pose?) {
-    val target = targetAngle(burst.count)
-    val angle = burst.origin?.let { pose?.relativeTo(it) } ?: 0.0
-    val delta = correction(target, angle)
-    val instruction = when {
-        burst.count == 0 && burst.metadata.calibration?.classroom == true -> "Punta verso la lavagna"
-        burst.count == 0 -> "Punta verso la parete frontale"
+private fun RoomField(
+    label: String, value: String, modifier: Modifier, error: Boolean, isDimension: Boolean,
+    update: (String) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val background = colors.onSurface.copy(alpha = .06f)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        TextField(
+            value, update, Modifier.fillMaxWidth(), singleLine = true, isError = error,
+            suffix = if (isDimension) { { Text("m") } } else null,
+            shape = MaterialTheme.shapes.small,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = background, unfocusedContainerColor = background,
+                errorContainerColor = background, unfocusedIndicatorColor = Color.Transparent
+            ),
+            keyboardOptions = if (isDimension) KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                else KeyboardOptions(imeAction = ImeAction.Next)
+        )
+    }
+}
+
+private fun manualHeading(burst: Burst, pose: Pose?, classroom: Boolean): String {
+    if (burst.count == 0 && classroom) return "Inquadra la lavagna"
+    val origin = burst.origin
+    if (burst.count == 0 || pose == null || origin == null) return "Inquadra la parete"
+    val delta = correction(targetAngle(burst.count), pose.relativeTo(origin))
+    return when {
         abs(delta) <= 3 -> "Mantieni la posizione"
         delta > 0 -> "Ruota a destra di ${delta.roundToInt()}°"
         else -> "Ruota a sinistra di ${(-delta).roundToInt()}°"
-    }
-    CaptureProgress(burst.count, FRAME_COUNT)
-    if (pose != null) {
-        Text(instruction, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
     }
 }

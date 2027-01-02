@@ -5,17 +5,21 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalDensity
 
 private enum class Picker { DOORS, ROOMS, DETACH, FIRST, RESET, ALIGN }
 
@@ -84,9 +88,10 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
     val join = preview
     val alignment = adjustment
     val overview = !choosingEntrance && destination == null && alignment == null
+    val base = join ?: layout
     val showing = when {
-        alignment != null -> if (before) layout else alignment.layout
-        join != null -> join
+        alignment != null && !before -> alignment.layout
+        join != null || alignment != null -> base
         destination != null -> detail.emptyLayout().first(destination)
         else -> layout
     }
@@ -108,217 +113,222 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
         model.changeLayout(it)
     }
     val detached = placed.filter { layout.canDetach(it.roomId) }
+    val options = remember(join, adjustments, joint, plans) {
+        when {
+            join != null -> join.alignments(plans).filter { it.link == join.connections.lastOrNull() }
+            joint != null -> adjustments.filter { it.link == joint }
+            else -> adjustments
+        }
+    }
     val chooseAlignment = {
-        if (adjustments.size == 1) adjustment = adjustments.first() else dialog = Picker.ALIGN
+        if (options.size == 1) adjustment = options.first() else dialog = Picker.ALIGN
+        before = false
+        error = null
     }
     BackHandler { if (!ui.busy) back() }
+    val isEntrance = selected != null && layout.entrance == selected.ref
+    val canJoin = !choosingEntrance && matches.isNotEmpty()
+    val entrance = free.find { it.ref == layout.entrance }
+    val location = selected?.let { door ->
+        showing.rooms.find { it.roomId == door.room.roomId }?.let(door::location)
+    }
+    val feedback = error ?: ui.message?.takeIf { ui.failed } ?: ui.listenerError ?: ui.remoteUpdate
     val title = when {
-        alignment != null -> "Allinea pareti"
-        join != null -> "Anteprima"
-        destination != null -> "Porta in comune"
-        choosingEntrance -> "Ingresso di casa"
-        else -> "Planimetria"
+        stale -> "Planimetria"
+        !hasPlan -> if (plans.isEmpty()) "Pubblica una stanza" else "Prima stanza"
+        alignment != null -> "Allinea le pareti"
+        join != null -> "Verifica il collegamento"
+        joint != null -> "Porta in comune"
+        destination != null -> "Collega a ${destination.roomName}"
+        choosingEntrance || isEntrance -> "Ingresso di casa"
+        changed && selected == null -> "Bozza sul telefono"
+        else -> "Collega le stanze"
     }
     val subtitle = when {
-        !hasPlan -> detail.name
-        destination != null && join == null -> destination.roomName
-        else -> number(showing.totalAreaM2) + " m² · " +
-            if (showing.rooms.size == 1) "1 stanza" else "${showing.rooms.size} stanze"
+        stale -> if (missing) "Una stanza non è più disponibile." else "La pianta condivisa è cambiata."
+        !hasPlan -> if (plans.isEmpty()) "Pubblica una stanza per iniziare." else "Scegli da dove iniziare"
+        alignment != null && before -> "Scarto · ${alignment.label()}"
+        alignment != null -> if (alignment.reset) "Posizione originale" else "Pareti allineate"
+        join != null -> "${start!!.room.roomName} ↔ ${second!!.room.roomName}"
+        joint != null -> joint.caption(visible)
+        destination != null -> "${start!!.room.roomName} · ${location ?: "Scegli l’altra porta"}"
+        selected != null -> "${selected.room.roomName} · $location"
+        choosingEntrance -> "Tocca la porta che dà sull’esterno"
+        changed -> "Salva per condividerla con gli altri membri."
+        ui.message?.startsWith("Planimetria salvata") == true -> "Planimetria salvata"
+        doors.isNotEmpty() -> "Scegli una porta sulla pianta"
+        else -> "Nessuna porta libera"
     }
-    EditorHeader(title, subtitle, "Indietro", back, enabled = !ui.busy) {
-        if (hasPlan && (overview || join != null || alignment != null)) {
-            EditorView3D(showing.rooms, visible, detail.name, null, !ui.busy)
-        }
-        val hasActions = doors.isNotEmpty() || (overview && (adjustments.isNotEmpty() ||
-            detached.isNotEmpty() || (placed.size == 1 && available.isNotEmpty())))
-        if (join == null && alignment == null && (changed || (enabled && hasActions))) EditorMenu("Opzioni planimetria", !ui.busy) { dismiss ->
-            if (enabled && doors.isNotEmpty()) {
-                EditorMenuItem("Elenco porte", dismiss) { dialog = Picker.DOORS }
-            }
-            if (enabled && overview) {
-                if (free.isNotEmpty()) EditorMenuItem("Ingresso di casa", dismiss) {
-                    choosingEntrance = true
-                    first = doors.find { it.ref == layout.entrance }
-                }
-                if (adjustments.isNotEmpty()) EditorMenuItem("Allinea pareti", dismiss) {
-                    first = null
-                    chooseAlignment()
-                }
-                if (placed.size == 1 && available.isNotEmpty()) EditorMenuItem("Cambia stanza iniziale", dismiss) {
-                    dialog = Picker.FIRST
-                }
-                if (detached.isNotEmpty()) EditorMenuItem("Scollega stanza", dismiss) {
-                    dialog = Picker.DETACH
-                }
-                val last = layout.connections.lastOrNull()
-                if (changed && last != null && last !in detail.layout?.connections.orEmpty() &&
-                    layout.canDetach(last.toRoomId)) {
-                    EditorMenuItem("Annulla ultimo collegamento", dismiss) {
-                        commit(layout.detach(last.toRoomId, plans))
-                    }
-                }
-            }
-            if (changed) EditorMenuItem("Ripristina ultima versione", dismiss, destructive = true) {
-                dialog = Picker.RESET
-            }
-        }
+    val markLabel = if (layout.entrance == null) "Imposta come ingresso" else "Sposta qui l’ingresso"
+    val mark = { if (selected != null) commit(layout.withEntrance(selected)) }
+    val canPreview = destination != null && selected != null && start != null && start.fits(selected)
+    val chooseRoom = {
+        if (matches.size == 1) other = matches.first() else dialog = Picker.ROOMS
+        error = null
     }
-    if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (!hasPlan && !stale) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(if (plans.isEmpty()) "Pubblica una stanza per iniziare." else "Quale stanza vuoi posare per prima?",
-                style = MaterialTheme.typography.titleLarge)
-            if (plans.isEmpty()) TextButton(exit) { Text("Torna alle stanze") }
-            for (room in plans) PlanRoomChoice(room, enabled) { commit(layout.first(room)) }
-            if (detail.rooms.any { !it.confirmed && it.authorUid == ui.uid })
-                Text("Per aggiungere una bozza, aprila e scegli Pubblica.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (ui.failed) Text(ui.message.orEmpty(), color = MaterialTheme.colorScheme.error)
-        }
-        return
+    val pickEntrance = {
+        choosingEntrance = true
+        first = entrance
+        error = null
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Reserve the same space while picking. The door under a finger must not move.
-        val panelHeight = minOf(maxHeight * 0.48f, 160.dp + 40.dp * LocalDensity.current.fontScale)
-        val panelScroll = rememberScrollState()
-        LaunchedEffect(selected, alignment, join, destination, error, ui.failed) { panelScroll.scrollTo(0) }
-        Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val suggestion = options.firstOrNull { !it.reset }
+    val clearPick = {
+        if (destination != null) second = null else first = null
+        error = null
+    }
+    CasaSheet(middle = 306.dp, background = {
+        Box(Modifier.fillMaxSize().editorGrid()) {
             if (hasPlan) {
                 val picking = enabled && join == null && alignment == null
                 val highlight = alignment?.link?.anchor ?: join?.connections?.lastOrNull()?.anchor
                 val markers = if (picking) doors else showing.joints(visible).filter { it.ref == highlight }
-                Plan(showing.rooms, visible, Modifier.fillMaxWidth().weight(1f), showing.connections,
-                    doors = markers, selected = highlight ?: selected?.ref,
-                    entrance = showing.entrance, onPick = if (picking) pick else null)
+                Box(Modifier.fillMaxSize().padding(top = 72.dp, bottom = 16.dp)) {
+                    ConnectionMap(showing, visible, markers, highlight ?: selected?.ref, alignment, if (picking) pick else null)
+                }
             }
-            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface) {
-                val size = if (hasPlan) Modifier.height(panelHeight) else Modifier.heightIn(max = this@BoxWithConstraints.maxHeight)
-                Column(size.verticalScroll(panelScroll).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
-                    val feedback = error ?: ui.message?.takeIf { ui.failed } ?: ui.listenerError ?: ui.remoteUpdate
-                    if (!feedback.isNullOrBlank()) Text(feedback, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                    when {
-                        stale -> {
-                            Text(if (missing) "Una stanza non è più disponibile." else "La pianta condivisa è cambiata.")
-                            if (ui.conflict || !changed) PrimaryPlanAction("Aggiorna edificio", !ui.busy, model::refresh)
-                            else PrimaryPlanAction("Ripristina ultima versione", !ui.busy) { dialog = Picker.RESET }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                CasaCircle("Indietro", Icons.AutoMirrored.Filled.ArrowBack, back, enabled = !ui.busy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (alignment != null) {
+                        EditorPill("Ripristina", UndoIcon, enabled = enabled && !before) { before = true }
+                    } else {
+                        if (hasPlan && (overview || join != null)) {
+                            EditorView3D(showing.rooms, visible, detail.name, null, !ui.busy)
                         }
-                        alignment != null -> {
-                            PlanCaption(alignment.room, alignment.label())
-                            TextButton({ before = !before }) {
-                                Text(if (before) "Mostra modifica" else "Mostra originale")
-                            }
-                            PrimaryPlanAction(if (alignment.reset) "Ripristina posizione" else "Applica allineamento",
-                                enabled && !before) { commit(alignment.layout) }
-                        }
-                        join != null -> {
-                            PlanCaption("Le stanze combaciano?", "${start!!.room.roomName} · ${start.opening.id} ↔ " +
-                                "${second!!.room.roomName} · ${second!!.opening.id}")
-                            PrimaryPlanAction("Collega", enabled) { commit(join) }
-                            TextButton(back, Modifier.align(Alignment.CenterHorizontally)) { Text("Cambia porta") }
-                        }
-                        joint != null -> {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    PlanCaption("Porta in comune", joint.caption(visible))
+                        val hasActions = doors.isNotEmpty() || (overview && (adjustments.isNotEmpty() ||
+                            detached.isNotEmpty() || (placed.size == 1 && available.isNotEmpty())))
+                        if (join == null && (changed || (enabled && hasActions))) {
+                            EditorMenu("Opzioni planimetria", !ui.busy, floating = true) { dismiss ->
+                                if (enabled && doors.isNotEmpty()) {
+                                    EditorMenuItem("Elenco porte", dismiss) { dialog = Picker.DOORS }
                                 }
-                                EditorIcon(Icons.Default.Close, "Deseleziona porta", !ui.busy) { back() }
-                            }
-                            val fixes = adjustments.filter { it.link == joint }
-                            if (fixes.isNotEmpty()) TextButton({
-                                if (fixes.size == 1) adjustment = fixes.single() else dialog = Picker.ALIGN
-                            }) { Text(if (fixes.singleOrNull()?.reset == true) "Rivedi allineamento" else "Allinea pareti") }
-                        }
-                        selected != null -> {
-                            val isEntrance = layout.entrance == selected.ref
-                            val p = showing.rooms.first { it.roomId == selected.room.roomId }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    PlanCaption(if (isEntrance) "Ingresso di casa" else
-                                        "${selected.room.roomName} · ${selected.opening.id}", selected.location(p))
-                                }
-                                EditorIcon(Icons.Default.Close, "Deseleziona porta", !ui.busy) { back() }
-                            }
-                            when {
-                                destination != null -> {
-                                    if (!start!!.fits(selected)) {
-                                        Text("Scegli una porta larga ${number(start.opening.widthM)} m, con 2 cm di tolleranza.")
-                                    } else PrimaryPlanAction("Vedi anteprima", enabled) {
-                                        runCatching { layout.snap(start, selected, plans) }
-                                            .onSuccess { preview = it }
-                                            .onFailure { error = it.message }
+                                if (enabled && overview) {
+                                    if (free.isNotEmpty()) EditorMenuItem("Ingresso di casa", dismiss, action = pickEntrance)
+                                    if (options.isNotEmpty()) EditorMenuItem("Allinea pareti", dismiss, action = chooseAlignment)
+                                    if (placed.size == 1 && available.isNotEmpty()) EditorMenuItem("Cambia stanza iniziale", dismiss) {
+                                        dialog = Picker.FIRST
                                     }
-                                }
-                                isEntrance -> {
-                                    Text("Questa porta dà sull’esterno.")
-                                    TextButton({ commit(layout.withEntrance(null)) }, enabled = enabled) {
-                                        Text("Rimuovi indicazione ingresso")
+                                    if (detached.isNotEmpty()) EditorMenuItem("Scollega stanza", dismiss) {
+                                        dialog = Picker.DETACH
                                     }
-                                }
-                                else -> {
-                                    val canJoin = !choosingEntrance && matches.isNotEmpty()
-                                    val mark = { commit(layout.withEntrance(selected)) }
-                                    val markLabel = if (layout.entrance == null) "Segna come ingresso" else "Sposta qui l’ingresso"
-                                    if (canJoin) {
-                                        PrimaryPlanAction(if (matches.size == 1) "Collega a ${matches.first().roomName}"
-                                            else "Scegli la stanza da collegare", enabled) {
-                                            if (matches.size == 1) other = matches.first() else dialog = Picker.ROOMS
-                                        }
-                                        if (layout.entrance == null) {
-                                            TextButton(mark, Modifier.align(Alignment.CenterHorizontally), enabled) { Text(markLabel) }
-                                        }
-                                    } else {
-                                        if (!choosingEntrance && (available.isNotEmpty() || layout.entrance != null))
-                                            Text(if (available.isEmpty())
-                                            "Per collegarla, pubblica un’altra stanza."
-                                            else "Nessuna porta compatibile (±2 cm).",
-                                            style = MaterialTheme.typography.bodyMedium)
-                                        if (choosingEntrance || layout.entrance == null) {
-                                            PrimaryPlanAction(markLabel, enabled, mark)
+                                    val last = layout.connections.lastOrNull()
+                                    if (changed && last != null && last !in detail.layout?.connections.orEmpty() &&
+                                        layout.canDetach(last.toRoomId)) {
+                                        EditorMenuItem("Annulla ultimo collegamento", dismiss) {
+                                            commit(layout.detach(last.toRoomId, plans))
                                         }
                                     }
                                 }
-                            }
-                        }
-                        destination != null -> PlanCaption("Dov’è l’altra porta?",
-                            "Tocca la porta di «${destination.roomName}» che comunica con «${start!!.room.roomName}».")
-                        choosingEntrance -> PlanCaption("Qual è l’ingresso di casa?", "Tocca la porta che dà sull’esterno.")
-                        else -> {
-                            val suggestion = adjustments.firstOrNull { !it.reset }
-                            if (changed) {
-                                PlanCaption("Bozza sul telefono", "Salva per condividerla con gli altri membri.")
-                                PrimaryPlanAction("Salva planimetria", enabled, model::saveLayout)
-                            } else {
-                                val hint = when {
-                                    doors.isNotEmpty() -> "Tocca una porta sulla pianta"
-                                    placed.size == 1 && available.isNotEmpty() -> "Questa stanza non ha porte libere"
-                                    else -> "Nessuna porta libera"
+                                if (changed && enabled) EditorMenuItem("Salva planimetria", dismiss, action = model::saveLayout)
+                                if (changed) EditorMenuItem("Ripristina ultima versione", dismiss, destructive = true) {
+                                    dialog = Picker.RESET
                                 }
-                                PlanCaption(hint, when {
-                                    ui.message?.startsWith("Planimetria salvata") == true -> "Planimetria salvata"
-                                    layout.entrance != null -> "La casetta indica l’ingresso."
-                                    free.isNotEmpty() -> "Collega una stanza o indica l’ingresso."
-                                    doors.isNotEmpty() -> "Controlla le porte in comune."
-                                    else -> "Apri ⋮ per gestire le stanze."
-                                })
-                            }
-                            if (suggestion != null) {
-                                TextButton({ if (adjustments.size == 1) adjustment = suggestion else dialog = Picker.ALIGN },
-                                    enabled = enabled) {
-                                    Text(if (adjustments.size == 1) "Allinea ${suggestion.label().lowercase()}" else "Allinea pareti")
-                                }
-                            } else if (doors.isEmpty() && placed.size == 1 && available.isNotEmpty()) {
-                                TextButton({ dialog = Picker.FIRST }, enabled = enabled) { Text("Cambia stanza iniziale") }
                             }
                         }
                     }
                 }
             }
+            if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.BottomCenter))
         }
-    }
+    }, header = {
+        SheetHeading(title, feedback ?: subtitle, feedback != null || stale) {
+            if (selected != null && alignment == null && join == null) {
+                SheetIcon("Deseleziona porta", Icons.Default.Close, !ui.busy, clearPick)
+            }
+        }
+    }, actions = {
+        val wide = Modifier.weight(1f)
+        when {
+            stale && (ui.conflict || !changed) -> CasaButton("Aggiorna edificio", model::refresh, wide, !ui.busy)
+            stale -> CasaButton("Ripristina ultima versione", { dialog = Picker.RESET }, wide, !ui.busy)
+            !hasPlan && plans.isEmpty() -> CasaButton("Torna alle stanze", exit, wide, !ui.busy)
+            !hasPlan -> CasaButton("Scegli la stanza", { dialog = Picker.FIRST }, wide, enabled)
+            alignment != null -> {
+                val label = when {
+                    join != null -> "Collega stanze"
+                    alignment.reset -> "Ripristina posizione"
+                    else -> "Applica allineamento"
+                }
+                CasaButton(label, { commit(showing) }, wide, enabled && (!before || join != null), Icons.Default.Check)
+            }
+            join != null -> CasaButton("Collega stanze", { commit(join) }, wide, enabled, Icons.Default.Check)
+            joint != null && options.isNotEmpty() -> CasaButton("Allinea le pareti", chooseAlignment, wide, enabled, MoveIcon)
+            joint != null -> CasaButton("Fine", clearPick, wide, !ui.busy, Icons.Default.Check)
+            destination != null -> CasaButton("Verifica allineamento", {
+                runCatching { layout.snap(start!!, second!!, plans) }
+                    .onSuccess { preview = it }
+                    .onFailure { error = it.message }
+            }, wide, enabled && canPreview, Icons.AutoMirrored.Filled.ArrowForward)
+            isEntrance -> CasaButton("Rimuovi ingresso", { commit(layout.withEntrance(null)) }, wide, enabled)
+            canJoin -> CasaButton(if (matches.size == 1) "Collega a ${matches.first().roomName}"
+                else "Scegli la stanza", chooseRoom, wide, enabled, Icons.AutoMirrored.Filled.ArrowForward)
+            selected != null && (choosingEntrance || layout.entrance == null) -> CasaButton(markLabel, mark, wide, enabled, Icons.Default.Home)
+            choosingEntrance -> CasaButton("Scegli una porta", { dialog = Picker.DOORS }, wide, enabled, DoorIcon)
+            changed -> CasaButton("Salva planimetria", model::saveLayout, wide, enabled, Icons.Default.Check)
+            doors.isNotEmpty() -> CasaButton("Scegli una porta", { dialog = Picker.DOORS }, wide, enabled, DoorIcon)
+            placed.size == 1 && available.isNotEmpty() -> CasaButton("Cambia stanza iniziale", { dialog = Picker.FIRST }, wide, enabled)
+            else -> CasaButton("Torna alle stanze", exit, wide, !ui.busy)
+        }
+    }, content = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                stale -> Unit
+                !hasPlan -> {
+                    for (room in plans) PlanRoomChoice(room, enabled) { commit(layout.first(room)) }
+                    if (detail.rooms.any { !it.confirmed && it.authorUid == ui.uid })
+                        Text("Per aggiungere una bozza, aprila e scegli Pubblica.")
+                }
+                alignment != null -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(MoveIcon, null, Modifier.size(24.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(alignment.side, fontWeight = FontWeight.SemiBold)
+                            Text("Adatta la posizione della porta", style = MaterialTheme.typography.editorMetric)
+                        }
+                        Switch(checked = !before, onCheckedChange = { before = !it }, enabled = enabled)
+                    }
+                    if (options.size > 1) EditorAction("Altre pareti", { dialog = Picker.ALIGN }, Modifier.fillMaxWidth(), enabled)
+                }
+                join != null -> {
+                    if (options.isNotEmpty()) EditorAction("Allinea le pareti", chooseAlignment, Modifier.fillMaxWidth(), enabled, icon = MoveIcon)
+                    EditorAction("Cambia porta", back, Modifier.fillMaxWidth(), enabled)
+                }
+                joint != null -> Text("Le stanze sono collegate.")
+                destination != null -> {
+                    val width = number(start!!.opening.widthM)
+                    if (selected != null && !canPreview) Text("Scegli una porta larga $width m, con 2 cm di tolleranza.")
+                    else PlanRow(destination.roomName, location ?: "Porta da $width m", DoorIcon, enabled) { dialog = Picker.DOORS }
+                }
+                isEntrance -> Text("Questa porta dà sull’esterno.")
+                selected != null -> {
+                    if (canJoin) {
+                        PlanRow(if (matches.size == 1) matches.first().roomName else "Stanze disponibili",
+                            "Porte compatibili", DoorIcon, enabled, chooseRoom)
+                        EditorAction(markLabel, mark, Modifier.fillMaxWidth(), enabled, icon = Icons.Default.Home)
+                    } else if (!choosingEntrance) {
+                        Text(if (available.isEmpty()) "Per collegarla, pubblica un’altra stanza."
+                            else "Nessuna porta compatibile (±2 cm).")
+                        if (layout.entrance != null) EditorAction(markLabel, mark, Modifier.fillMaxWidth(), enabled)
+                    }
+                }
+                choosingEntrance -> PlanRow("Porte esterne", "Scegli dall’elenco", DoorIcon, enabled) { dialog = Picker.DOORS }
+                else -> {
+                    if (free.isNotEmpty()) {
+                        PlanRow("Ingresso di casa", entrance?.description() ?: "Scegli la porta esterna",
+                            Icons.Default.Home, enabled, pickEntrance)
+                    }
+                    if (suggestion != null) {
+                        PlanRow("Allinea le pareti", suggestion.label(), MoveIcon, enabled, chooseAlignment)
+                    }
+                    if (doors.isEmpty() && placed.size == 1 && available.isNotEmpty()) {
+                        EditorAction("Cambia stanza iniziale", { dialog = Picker.FIRST }, Modifier.fillMaxWidth(), enabled)
+                    }
+                }
+            }
+        }
+    })
     when (dialog) {
         Picker.DOORS -> PlanChoices("Porte sulla pianta", close) {
             for (door in doors) OutlinedButton({ close(); pick(door) }, Modifier.fillMaxWidth()) {
@@ -328,8 +338,10 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
         Picker.ROOMS -> PlanChoices("Quale stanza comunica qui?", close) {
             for (room in matches) PlanRoomChoice(room, enabled) { close(); other = room }
         }
-        Picker.FIRST -> PlanChoices("Cambia stanza iniziale", close) {
-            for (room in available) PlanRoomChoice(room, enabled) { commit(layout.replaceFirst(room)) }
+        Picker.FIRST -> PlanChoices(if (hasPlan) "Cambia stanza iniziale" else "Prima stanza", close) {
+            for (room in if (hasPlan) available else plans) PlanRoomChoice(room, enabled) {
+                commit(if (hasPlan) layout.replaceFirst(room) else layout.first(room))
+            }
         }
         Picker.DETACH -> PlanChoices("Scollega stanza", close) {
             Text("La stanza rimane nell’elenco. Puoi ricollegarla da un’altra porta.")
@@ -337,7 +349,7 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
             for (room in detached) PlanRoomChoice(room, enabled) { commit(layout.detach(room.roomId, plans)) }
         }
         Picker.ALIGN -> PlanChoices("Allinea pareti", close) {
-            for (a in adjustments.filter { joint == null || it.link == joint }) OutlinedButton({ close(); adjustment = a }, Modifier.fillMaxWidth()) {
+            for (a in options) OutlinedButton({ close(); adjustment = a; before = false }, Modifier.fillMaxWidth()) {
                 Text("${a.room} · ${a.label()}")
             }
         }
@@ -352,17 +364,20 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
 private fun WallAlignment.label() = "$side · ${String.format(java.util.Locale.ITALY, "%.1f", shiftM * 100)} cm"
 
 @Composable
-private fun PlanCaption(heading: String, description: String) {
-    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(heading, style = MaterialTheme.typography.titleMedium)
-        Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun PrimaryPlanAction(label: String, enabled: Boolean, action: () -> Unit) {
-    Button(action, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = enabled, shape = MaterialTheme.shapes.medium) {
-        Text(label, textAlign = TextAlign.Center)
+private fun PlanRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+                    enabled: Boolean, action: () -> Unit) {
+    Surface(action, Modifier.fillMaxWidth(), enabled = enabled) {
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Surface(shape = CircleShape, color = Color(0xFFF1F1F1)) {
+                Icon(icon, null, Modifier.padding(12.dp).size(22.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.editorMetric, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
     }
 }
 

@@ -5,8 +5,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -50,7 +52,7 @@ internal fun EditorView3D(
             snapshot = rooms
         }
         if (compact) {
-            EditorIcon(CubeIcon, "Vista 3D", action = show)
+            CasaCircle("Vista 3D", CubeIcon, show)
         } else if (edit != null) {
             EditorAction("Vista 3D", show, Modifier.fillMaxWidth(), icon = CubeIcon)
         } else {
@@ -58,11 +60,14 @@ internal fun EditorView3D(
         }
     }
     snapshot?.let { selected ->
-        EditorWindow(close = {
-            if (edit?.batch?.items != null) edit.batch.finish() else snapshot = null
-        }) {
-            Viewer3D(if (edit == null) selected else rooms, title, edit) { snapshot = null }
-        }
+        ViewerDialog(if (edit == null) selected else rooms, title, edit) { snapshot = null }
+    }
+}
+
+@Composable
+internal fun ViewerDialog(rooms: List<Room3D>, title: String, edit: Edit3D?, close: () -> Unit) {
+    EditorWindow(close = { if (edit?.batch?.items != null) edit.batch.finish() else close() }) {
+        Viewer3D(rooms, title, edit, close)
     }
 }
 
@@ -114,77 +119,117 @@ private fun ColumnScope.ViewerBoard(
         view = ready.scene.preset(next, aspect)
     }
 
-    val compactHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+    val current = selected.singleOrNull()?.plan
+    val area = selected.sumOf { it.plan.geometry.areaM2 }
+    val dimensions = current?.geometry?.let { "${field(it.widthM)} × ${field(it.depthM)} m" }
+        ?: "${selected.size} stanze"
     val leave = { if (edit != null && multiple) edit.batch.finish() else close() }
-    val status = when {
-        edit?.dirty == true -> "Da salvare · ${view.mode.label}"
-        hasFurniture && !view.furniture -> "${view.mode.label} · Arredi nascosti"
-        else -> view.mode.label
+    val target = edit?.selected
+    val header = when {
+        multiple -> "${edit?.batch?.items?.size} selezionati"
+        target is PlanElement.Item -> edit.plan.item(target).name
+        target is PlanElement.Aperture -> edit.plan.opening(target).kind.label
+        target is PlanElement.Wall -> edit.plan.label(target)
+        else -> current?.roomName ?: title
     }
-    EditorHeader(title, status, "Chiudi vista 3D", leave, close = true) {
-        if (edit != null && !multiple) {
-            if (edit.canUndo && !compactHeader) EditorIcon(UndoIcon, "Annulla ultima modifica", edit.enabled, edit.undo)
-            if (edit.dirty) TextButton(edit.save, enabled = edit.enabled) { Text("Salva") }
-        }
-        EditorMenu("Opzioni vista 3D") { dismiss ->
-            if (compactHeader && edit != null && !multiple && edit.canUndo) {
-                EditorMenuItem("Annulla ultima modifica", dismiss, edit.enabled, action = edit.undo)
-            }
-            for (mode in ViewMode3D.entries) {
-                if (mode != view.mode) EditorMenuItem(mode.label, dismiss) { frame(view.copy(mode = mode)) }
-            }
-            EditorMenuItem("Ripristina vista", dismiss) { frame(view) }
-            if (hasFurniture && !multiple) {
-                EditorMenuItem(if (view.furniture) "Nascondi arredi" else "Mostra arredi", dismiss) {
-                    if (view.furniture && edit?.selected is PlanElement.Item) edit.select(null)
-                    view = view.copy(furniture = !view.furniture)
-                }
-            }
-            HorizontalDivider()
-            LegendItem("Porte", DOOR_3D)
-            LegendItem("Finestre", WINDOW_3D)
-            Text("Pizzica per ingrandire", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
-        }
+    val overlap = remember(edit?.plan, target) {
+        (target as? PlanElement.Item)?.let { edit?.plan?.overlap3D(it) }
     }
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val compact = maxHeight < 380.dp && maxWidth >= 520.dp
-        val canvas: @Composable (Modifier) -> Unit = { modifier ->
-            SceneCanvas(renderer, ready, view, rooms, modifier, edit, touch, onAspect = { ratio ->
-                val initial = aspect == 0f
-                aspect = ratio
-                if (initial) frame(view)
-            }) { dx, dy, zoom ->
-                view = view.move(dx, dy, zoom)
+    val detail = touch.error ?: edit?.message ?: when {
+        multiple -> "Tocca gli elementi da selezionare"
+        overlap != null -> "Sovrapposizione con ${overlap.name}"
+        target is PlanElement.Item -> edit.plan.item(target).let { "${number(it.wM)} × ${number(it.dM)} m" }
+        target is PlanElement.Aperture -> "Larghezza ${number(edit.plan.opening(target).widthM)} m"
+        target is PlanElement.Wall -> "${number(edit.plan.geometry.length(target.id))} m"
+        edit?.dirty == true -> "Da salvare · ${field(area)} m²"
+        else -> "${field(area)} m² · $dimensions"
+    }
+    fun toggleFurniture() {
+        if (view.furniture && target is PlanElement.Item) edit?.select(null)
+        view = view.copy(furniture = !view.furniture)
+    }
+    CasaSheet(middle = 306.dp, background = {
+        Box(Modifier.fillMaxSize()) {
+            SceneCanvas(renderer, ready, view, rooms, Modifier.fillMaxSize().padding(top = 65.dp, bottom = 64.dp),
+                edit, touch, onAspect = { ratio ->
+                    val initial = aspect == 0f
+                    aspect = ratio
+                    if (initial) frame(view)
+                }) { dx, dy, zoom -> view = view.move(dx, dy, zoom) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                CasaCircle("Indietro", Icons.AutoMirrored.Filled.ArrowBack, leave)
+                CasaModes(true, close, { frame(view.copy(mode = ViewMode3D.PERSPECTIVE)) })
+            }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                if (hasFurniture && !multiple) {
+                    EditorPill("Arredi", EyeIcon, active = !view.furniture, action = ::toggleFurniture)
+                } else if (edit != null) {
+                    EditorPill("Elenco", Icons.AutoMirrored.Filled.List, action = edit.list)
+                } else Spacer(Modifier.width(1.dp))
+                CasaCircle("Ripristina vista", RotateIcon, { frame(view) })
             }
         }
-        val controls: @Composable () -> Unit = {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (edit != null) EditControls(edit, touch)
-                else if (rooms.size > 1) RoomMenu(rooms, view.room) { frame(view.copy(room = it)) }
-            }
-        }
-        val hasControls = edit != null || rooms.size > 1
-        if (!hasControls) {
-            canvas(Modifier.fillMaxSize())
-        } else if (compact) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                canvas(Modifier.weight(1f).fillMaxHeight())
-                Surface(Modifier.width(248.dp).fillMaxHeight(),
-                    color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { controls() }
+    }, header = {
+        SheetHeading(header, detail, touch.error != null || overlap != null) {
+            if (target != null) SheetIcon("Deseleziona", Icons.Default.Close) { edit?.select(null) }
+            EditorMenu("Opzioni vista 3D", sheet = true) { dismiss ->
+                if (edit != null && !multiple) {
+                    EditorMenuItem("Annulla ultima modifica", dismiss, edit.enabled && edit.canUndo, action = edit.undo)
+                    EditorMenuItem("Salva bozza", dismiss, edit.enabled && edit.dirty, action = edit.save)
+                    EditorMenuItem("Elenco", dismiss, action = edit.list)
+                    if (target is PlanElement.Item || target is PlanElement.Aperture) {
+                        EditorMenuItem("Misure", dismiss, edit.enabled, action = edit.modify)
+                        EditorMenuItem("Elimina", dismiss, edit.enabled, destructive = true, action = edit.delete)
+                    }
+                    if (edit.plan.furniture.isNotEmpty() || edit.plan.openings.isNotEmpty()) {
+                        EditorMenuItem("Seleziona più elementi", dismiss, edit.enabled, action = edit.batch.begin)
+                    }
                 }
+                for (mode in ViewMode3D.entries) {
+                    if (mode != view.mode) EditorMenuItem(mode.label, dismiss) { frame(view.copy(mode = mode)) }
+                }
+                EditorMenuItem("Ripristina vista", dismiss) { frame(view) }
+                if (hasFurniture && !multiple) {
+                    EditorMenuItem(if (view.furniture) "Nascondi arredi" else "Mostra arredi", dismiss, action = ::toggleFurniture)
+                }
+                HorizontalDivider()
+                LegendItem("Porte", DOOR_3D)
+                LegendItem("Finestre", WINDOW_3D)
+                Text("Pizzica per ingrandire", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
             }
+        }
+    }, actions = {
+        when {
+            edit != null && multiple -> CasaButton("Fine", edit.batch.finish, Modifier.weight(1f), icon = Icons.Default.Check)
+            edit != null && target != null -> CasaButton("Fine", { edit.select(null) }, Modifier.weight(1f), icon = Icons.Default.Check)
+            edit != null -> CasaButton("Modifica stanza", close, Modifier.weight(1f), icon = Icons.Default.Edit)
+            else -> CasaButton("Torna alla pianta", close, Modifier.weight(1f), icon = PlanIcon)
+        }
+    }, content = {
+        if (edit != null && (target != null || multiple)) {
+            EditControls(edit, touch)
         } else {
-            Column(Modifier.fillMaxSize()) {
-                canvas(Modifier.weight(1f).fillMaxWidth())
-                Surface(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * .45f),
-                    color = MaterialTheme.colorScheme.surface) {
-                    Column(Modifier.verticalScroll(rememberScrollState())) { controls() }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EditorTile("Pianta", PlanIcon, active = view.mode == ViewMode3D.TOP && view.furniture) {
+                    frame(view.copy(mode = ViewMode3D.TOP, furniture = true))
+                }
+                EditorTile("Arredi", SofaIcon, hasFurniture) {
+                    frame(view.copy(mode = ViewMode3D.PERSPECTIVE, furniture = true))
+                }
+                EditorTile("Aperture", DoorIcon, active = !view.furniture) {
+                    frame(view.copy(mode = ViewMode3D.TOP, furniture = false))
                 }
             }
+            Spacer(Modifier.height(16.dp))
+            if (rooms.size > 1) RoomMenu(rooms, view.room) { frame(view.copy(room = it)) }
+            if (edit != null) {
+                EditorAction("Aggiungi", edit.add, Modifier.fillMaxWidth(), edit.enabled, icon = Icons.Default.Add)
+                EditorAction("Elenco", edit.list, Modifier.fillMaxWidth(), icon = Icons.AutoMirrored.Filled.List)
+            }
         }
-    }
+    })
 }
 
 @Composable
@@ -218,7 +263,7 @@ private fun SceneCanvas(
     onAspect: (Float) -> Unit, move: (Float, Float, Float) -> Unit
 ) {
     var surface by remember { mutableStateOf<GLSurfaceView?>(null) }
-    val background = MaterialTheme.colorScheme.surfaceContainer.toArgb()
+    val background = editorPaper.toArgb()
     val onMove by rememberUpdatedState(move)
     val onTap by rememberUpdatedState { w: Float, h: Float, p: Offset, radius: Float ->
         if (edit != null) touch.tap(edit, ready.scene, view, w, h, p.x, p.y, radius)
@@ -267,7 +312,7 @@ private fun SceneCanvas(
 @Composable
 private fun RoomLabels(scene: Scene3D, view: View3D, rooms: List<Room3D>) {
     val measurer = rememberTextMeasurer()
-    val style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF13213B))
+    val style = MaterialTheme.typography.labelMedium.copy(color = Color.Black)
     val floors = remember(rooms) { rooms.map { it.placement.bounds(it.plan.geometry) } }
     Canvas(Modifier.fillMaxSize()) {
         val matrix = scene.projection(view, size.width / size.height)
@@ -287,7 +332,12 @@ private fun RoomLabels(scene: Scene3D, view: View3D, rooms: List<Room3D>) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 constraints = Constraints(maxWidth = (width * 0.72f).toInt())
             )
-            drawText(label, topLeft = Offset(cx - label.size.width / 2f, cy - label.size.height / 2f))
+            val origin = Offset(cx - label.size.width / 2f, cy - label.size.height / 2f)
+            val pad = Offset(8.dp.toPx(), 5.dp.toPx())
+            drawRoundRect(Color.White, origin - pad,
+                androidx.compose.ui.geometry.Size(label.size.width + 2 * pad.x, label.size.height + 2 * pad.y),
+                androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+            drawText(label, topLeft = origin)
         }
     }
 }

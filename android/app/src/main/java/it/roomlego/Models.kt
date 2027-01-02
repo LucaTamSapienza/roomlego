@@ -4,6 +4,7 @@ import com.google.gson.FieldNamingPolicy
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.annotations.JsonAdapter
+import com.google.gson.annotations.SerializedName
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -80,7 +81,11 @@ fun Floorplan.reconstructionSummary(): List<String> = buildList {
     }
 }
 
-data class Wall(val id: String, val from: List<Double>, val to: List<Double>)
+data class Wall(
+    val id: String,
+    @SerializedName(value = "from", alternate = ["start"]) val from: List<Double>,
+    val to: List<Double>
+)
 data class Geometry(
     val widthM: Double,
     val depthM: Double,

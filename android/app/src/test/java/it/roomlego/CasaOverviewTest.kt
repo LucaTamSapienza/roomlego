@@ -10,6 +10,14 @@ class CasaOverviewTest {
     private val layout = Layout("b", "Casa", listOf("u"), 2, listOf(Placement("b", -3.0, 1.0, 90), Placement("a")))
     private val home = Detail("b", "Casa", listOf("u"), listOf(a, b, c), layout)
 
+    @Test fun storedAndWireWallKeysDecodeToTheSamePoints() {
+        val standard = json.toJson(rectangle(4.0, 3.0).first())
+        val alternate = standard.replace("from", "start")
+        val wall = json.fromJson(alternate, Wall::class.java)
+        assertEquals(listOf(0.0, 0.0), wall.from)
+        assertEquals(standard, json.toJson(wall))
+    }
+
     @Test fun previewMatchesPlacedRoomsAndAreaOnly() {
         val placed = home.previewRooms(null)
         assertEquals(layout.rooms, placed.map { it.placement })

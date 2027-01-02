@@ -50,8 +50,7 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
     val detail = ui.detail!!
     val layout = ui.layout!!
     val plans = detail.rooms.filter { it.confirmed }
-    val placed = plans.filter { layout.containsRoom(it) }
-    val available = plans - placed.toSet()
+    val (placed, available) = plans.partition { layout.containsRoom(it) }
     val missing = placed.size != layout.rooms.size
     val changed = ui.layoutDraft != null
     val stale = missing || layout.version != (detail.layout?.version ?: 0) || ui.conflict

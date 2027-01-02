@@ -74,7 +74,7 @@ internal data class Scene3D(val volumes: List<Volume3D>) {
             .map { it.bounds }.reduce(Bounds::union)
         val turn = if ((floor.width > floor.depth) != (aspect >= 1f)) PI / 2 else 0.0
         val camera = when (view.mode) {
-            ViewMode3D.PERSPECTIVE -> Orbit3D(yaw = turn + 0.36, elevation = 0.96)
+            ViewMode3D.PERSPECTIVE -> Orbit3D(yaw = turn - 0.60, elevation = 0.75)
             ViewMode3D.TOP -> Orbit3D(yaw = 0.0, elevation = PI / 2)
         }
         return view.copy(camera = camera)

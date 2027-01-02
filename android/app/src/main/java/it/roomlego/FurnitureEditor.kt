@@ -330,7 +330,7 @@ internal fun QuickCatalog(enabled: Boolean, choose: (String) -> Unit, opening: (
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((id, name) in row) {
                     Surface(onClick = { if (id == null) opening() else choose(id) },
-                        enabled = id == null || enabled, modifier = Modifier.weight(1f).heightIn(min = 100.dp),
+                        enabled = id == null || enabled, modifier = Modifier.weight(1f).heightIn(min = 93.dp),
                         shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.surfaceContainer,
                         contentColor = if (enabled || id == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) {
                         Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,

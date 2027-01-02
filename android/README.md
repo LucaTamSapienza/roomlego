@@ -1,20 +1,22 @@
-# RoomLego · Android 1.0-rc9 (build 28)
+# RoomLego · Android 1.0-rc10 (build 29)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
 Il Cloud riceve proposte, modifiche e layout in JSON. La demo sintetica funziona anche senza fotocamera.
 
+La [galleria Casa](../docs/casa.md) mostra la nuova interfaccia. In **Edifici** apri una scheda e tocca una stanza sulla pianta o nella lista. Dalla maniglia puoi alzare o abbassare il pannello. Tocca la catena accanto ad **Aggiungi stanza** per gestire le porte condivise.
+
 L’aspetto predefinito è chiaro. **Impostazioni → Tema scuro** salva la preferenza sul dispositivo. La [visita guidata](../benchmarks/results/rc1/demo.html) mostra le schermate della demo sintetica. Apri il file localmente insieme alla cartella delle schermate.
 
-Al primo accesso Firebase, se l’elenco è vuoto, l’app cerca gli edifici sul server. Quando apri un edificio senza stanze in cache, rilegge l’API dopo aver caricato le bozze locali. Se manca la connessione puoi usare le bozze. Per rileggere una copia già popolata usa **Aggiorna**. Con più di quattro stanze compare la ricerca per nome.
+Al primo accesso Firebase, se l’elenco è vuoto, l’app cerca gli edifici sul server. Quando apri un edificio senza stanze in cache, rilegge l’API dopo aver caricato le bozze locali. Se manca la connessione puoi usare le bozze. Per rileggere una copia già popolata usa **Aggiorna**. Con più di quattro stanze trovi **Cerca stanza** nel menu dell’edificio.
 
 ## Misurazione opzionale
 
-Apri **Nuova stanza → Misura con il telefono**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna.
+Apri **Aggiungi stanza → Misura con il telefono**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna.
 
 1. Inquadra un tratto di pavimento con dettagli e spostati lentamente di lato per avviare il tracciamento. Controlla che il piano individuato corrisponda al pavimento. Anche un tavolo può sembrare un piano orizzontale.
-2. Da fermo tocca l’angolo tra pareti e pavimento direttamente sull’immagine oppure centralo nel mirino e premi **Segna con il mirino**. Puoi avvicinarti ai punti. Segna il primo davanti a sinistra, il secondo davanti a destra, poi prosegui in senso orario. La linea tratteggiata segue il mirino. Le linee uniscono i punti già segnati. Un impulso tattile conferma il punto se il telefono lo consente. Tocca brevemente senza trascinare. La proiezione usa l’inizio del tocco e scade dopo mezzo secondo. La piccola pianta rimane visibile quando un punto esce dall’inquadratura.
-3. Il quarto punto chiude il contorno. Controlla le stime di larghezza e profondità. Con **Annulla punto** puoi ripetere l’ultimo tocco. **Azzera** permette di ricominciare dopo aver segnato almeno due punti.
+2. Da fermo tocca l’angolo tra pareti e pavimento direttamente sull’immagine oppure centralo nel mirino e premi **Segna punto**. Puoi avvicinarti ai punti. Segna il primo davanti a sinistra, il secondo davanti a destra, poi prosegui in senso orario. La linea tratteggiata segue il mirino. Le linee uniscono i punti già segnati. Un impulso tattile conferma il punto se il telefono lo consente. Tocca brevemente senza trascinare. La proiezione usa l’inizio del tocco e scade dopo mezzo secondo. La piccola pianta rimane visibile quando un punto esce dall’inquadratura.
+3. Il quarto punto chiude il contorno. Controlla le stime di larghezza e profondità. Con **Annulla ultimo punto** puoi ripetere l’ultimo tocco. **Azzera** permette di ricominciare dopo aver segnato almeno due punti.
 
 La sessione sperimentale usa [ARCore](https://developers.google.com/ar/reference/java/com/google/ar/core/Camera) in locale, senza Cloud Anchors. RoomLego non salva immagini di questa fase. La proiezione della fotocamera e la quota rilevata permettono di segnare un angolo anche fuori dal poligono di pavimento già osservato. Se il tracciamento funziona ma manca il piano, prima di segnare il primo punto apri **Altezza lente**. Inserisci la distanza dal pavimento alla lente tra 0,8 e 2,2 m. Mantieni la stessa quota al primo tocco. Per tornare alla modalità automatica scegli **Rileva il pavimento**. Un errore di altezza altera la scala di tutta la misura.
 
@@ -26,7 +28,7 @@ Un punto deve cadere davanti alla fotocamera, entro 8 m in pianta e ad almeno 50
 
 Durante il video cerca di tenere visibili soglia e parte alta delle porte. Fuori dalla modalità Aula calibrata, cerca di restare nella fascia verde da −10° a 0°. L’angolo è un suggerimento. In Aula la guida tiene conto della distanza e dell’altezza. **Altezza per la guida** cambia il suggerimento locale. Per inviare la calibrazione al modello usa **Regola posizione e altezza** prima della ripresa.
 
-Per ricalcolare un video salvato, scegli **⋮ → Copie private → ⋮ → Crea bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **⋮ → Nascondi arredi** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere un’apertura mancante su una proposta modificabile.
+Per ricalcolare un video salvato, scegli **⋯ → Scansioni salvate → ⋮ → Crea bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **⋮ → Nascondi arredi** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere un’apertura mancante su una proposta modificabile.
 
 ### Leggere il quadrante durante il video
 
@@ -46,7 +48,7 @@ Apri la tua proposta v0 e scegli **Vista 3D**. Le [schermate di esempio](../benc
 
 1. Prima di inviare la bozza usa **Conserva una copia per le prove → Salva copia**. Se riparti da una vecchia copia con **Nuova bozza**, conserva anche la nuova acquisizione perché ha un altro identificativo.
 2. Nella tua proposta v0 scegli **Aggiungi → Apertura da foto**. Per correggere una proposta esistente seleziona l’apertura e scegli **Da foto**.
-3. Tocca i due bordi verticali in qualunque ordine. Puoi passare a un altro fotogramma tra i tocchi. Scegli il tipo, verifica la parete e la larghezza e conferma. **Annulla punto** ripete un tocco.
+3. Tocca i due bordi verticali in qualunque ordine. Puoi passare a un altro fotogramma tra i tocchi. Scegli il tipo, verifica la parete e la larghezza e conferma. **Annulla ultimo punto** ripete un tocco.
 4. La stima proietta i raggi sul rettangolo usando le pose, il campo visivo e il punto di rotazione. Due pareti diverse, bordi distanti meno di 20 cm o un’apertura sovrapposta richiedono una nuova selezione. Verifica le dimensioni in **Misure** prima della pubblicazione.
 
 **⋮ → Nascondi arredi** cambia la visualizzazione. **Elenco → Rimuovi tutti gli arredi** richiede conferma e toglie anche i mobili inseriti a mano dalla bozza. **Annulla** recupera il gruppo nell’editor. L’arco delle porte è convenzionale, il senso di apertura rimane sconosciuto.
@@ -73,7 +75,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc8 --to-version 1.0-rc9 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc9 --to-version 1.0-rc10 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -106,7 +108,7 @@ e torna nell’app per **Accedi con Firebase**. Lo stesso flusso serve per recup
    lo stesso accesso del pulsante.
 3. Riapri **Accedi** e prova **Imposta o recupera password** con un indirizzo
    valido. Controlla il messaggio sotto il modulo. Ripeti senza rete per
-   verificare il messaggio di connessione. Apri **Impostazioni → Server** e torna indietro
+   verificare il messaggio di connessione. Apri **Impostazioni → Connessioni → Configura server** e torna indietro
    per verificare che la password sia vuota.
 4. In debug scorri fino a **Demo locale**. In una build debug senza Firebase
    trovi subito le tre identità demo sotto **Accedi**.
@@ -175,7 +177,7 @@ la sola porta 18443. Se la porta punta altrove, segnala il conflitto e
 lascia l’inoltro esistente. Per scegliere un altro telefono, ferma il
 watcher con Ctrl+C e riavvialo con il nuovo telefono come unico dispositivo USB.
 
-In **Impostazioni → Server** ogni indirizzo
+In **Impostazioni → Connessioni → Configura server** ogni indirizzo
 Firebase già salvato ha precedenza sul relativo valore di build. Puoi modificarli
 e usare **Verifica connessione**. La build debug accetta per `127.0.0.1` solo
 il certificato pubblico incluso nell’APK. Con l’opzione Wi-Fi usa un secondo
@@ -200,7 +202,7 @@ python3 scripts/edge_link.py --usb --watch
 
 Il comando seleziona un telefono con RoomLego e inoltra solo la porta 18443. Verifica il certificato e la risposta di `/health` passando dal telefono, quindi rimuove la porta temporanea usata per la verifica. Se l’inoltro punta altrove lo lascia invariato e segnala il conflitto. Con `--watch` controlla ogni dieci secondi e ripristina il collegamento allo stesso dispositivo. Imposta facoltativamente `ROOMLEGO_DEVICE_SERIAL` sul seriale atteso per vincolare anche la prima connessione. Se cambia l’IP del telefono, riavvia con il nuovo indirizzo. Ctrl+C ferma i controlli e lascia attivo l’inoltro.
 
-In **Edifici → Impostazioni → Configura server** modifica solo **Edge** in `https://127.0.0.1:18443`, poi **Salva indirizzi**. Riapri la stessa pagina e tocca **Verifica connessione**. Controlla Edge, Cloud e Vision prima di acquisire. Per tornare al Wi-Fi diretto ripristina l’indirizzo HTTPS del Mac configurato nella build. Per confrontare le prestazioni annota quale collegamento hai usato. I tempi via ADB includono il costo dell’inoltro.
+In **Edifici → Impostazioni → Connessioni → Configura server** modifica solo **Edge** in `https://127.0.0.1:18443`, poi **Salva indirizzi**. Riapri la stessa pagina e tocca **Verifica connessione**. Controlla Edge, Cloud e Vision prima di acquisire. Per tornare al Wi-Fi diretto ripristina l’indirizzo HTTPS del Mac configurato nella build. Per confrontare le prestazioni annota quale collegamento hai usato. I tempi via ADB includono il costo dell’inoltro.
 
 ### Edge via Wi-Fi senza cavo (debug)
 
@@ -234,13 +236,13 @@ Da `android/`, con lo stesso IP e le variabili della build debug, esegui
 ```
 
 L’APK usa `https://IP:18443` come indirizzo Edge iniziale per Firebase.
-Se hai già salvato un indirizzo, aggiornalo in **Impostazioni → Server** e scegli
+Se hai già salvato un indirizzo, aggiornalo in **Impostazioni → Connessioni → Configura server** e scegli
 **Verifica connessione**. Per tornare a USB, avvia Edge senza
-`ROOMLEGO_WIFI_HOST` e seleziona `https://127.0.0.1:18443` in **Impostazioni → Server**.
+`ROOMLEGO_WIFI_HOST` e seleziona `https://127.0.0.1:18443` in **Impostazioni → Connessioni → Configura server**.
 
 Se l’IP cambia, ferma Edge, sposta i due file `edge-wifi.crt` e `edge-wifi.key`
 fuori dalla directory e ripeti la procedura con il nuovo IP. Installa l’APK
-aggiornato e modifica l’indirizzo salvato in **Impostazioni → Server**.
+aggiornato e modifica l’indirizzo salvato in **Impostazioni → Connessioni → Configura server**.
 
 #### Manutenzione facoltativa con ADB su Android 9
 
@@ -263,9 +265,9 @@ il cavo per il debug. [Guida Android ad ADB wireless fino ad Android 10](https:/
 ### Collaudo senza foto private
 
 Per una prova con Firebase, usa un edificio temporaneo condiviso con ID che
-inizia per `smoke_`. In debug, apri l’edificio e scegli **Nuova stanza**,
+inizia per `smoke_`. In debug, apri l’edificio e scegli **Aggiungi stanza**,
 poi **⋮ → Genera 8 immagini di test**. L’app salva una bozza con otto JPEG
-sintetici. Tocca **Invia 8 foto** per creare una proposta nel Cloud.
+sintetici. Tocca **Invia all’Edge** per creare una proposta nel Cloud.
 Il pulsante è disponibile solo in debug, nella demo o negli edifici Firebase
 con quel prefisso. Usa la fotocamera per gli altri edifici e in release.
 
@@ -280,18 +282,18 @@ adb reverse tcp:8080 tcp:8080
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-1. In debug apri la demo locale e scegli **Luca**. In **Impostazioni → Server** trovi `http://127.0.0.1:8000` per Edge e
+1. In debug apri la demo locale e scegli **Luca**. In **Impostazioni → Connessioni → Configura server** trovi `http://127.0.0.1:8000` per Edge e
    `http://127.0.0.1:8080` per Cloud. Su Wi-Fi inserisci gli indirizzi LAN completi
    con porta, salva e verifica la connessione. La verifica interroga `GET /health`.
-2. Apri **Appartamento Demo** (`bldg_casa_demo`), scegli **Nuova stanza** e inserisci
+2. Apri **Appartamento Demo** (`bldg_casa_demo`), scegli **Aggiungi stanza** e inserisci
    un nome, per esempio Studio. Tocca **⋮ → Genera 8 immagini di test**.
    L’app genera otto JPEG etichettati con angoli da 0° a 315° ogni 45° e
    dimensioni predefinite 4 × 3 m se lasci i campi vuoti. Il nome inizia con
    `TEST ·`. La posa sintetica è deterministica e ogni acquisizione ha un nuovo UUID.
-3. Tocca **Invia 8 foto** sulla bozza. In caso di errore di rete o HTTP 503,
+3. Tocca **Invia all’Edge** sulla bozza. In caso di errore di rete o HTTP 503,
    l’app conserva gli otto JPEG. Attendi, verifica la connessione e aggiorna
    l’edificio. Se la proposta è già presente, puoi eliminare le foto locali.
-   Altrimenti tocca di nuovo **Invia 8 foto** per ritentare con lo stesso UUID.
+   Altrimenti tocca di nuovo **Invia all’Edge** per ritentare con lo stesso UUID.
    Se l’Edge ha risposto con una proposta in attesa del Cloud, usa **Aggiorna stato**
    nell’editor quando torna la rete. L’app salva prima le modifiche locali.
 4. Nell’editor scegli **⋮ → Misure della stanza** per verificare le quote. Tocca la parete destra
@@ -400,14 +402,14 @@ Tocca una riga per aprire la stanza o **⋮** per gestirla. Le acquisizioni con 
 ### Unire due stanze
 
 1. Apri **Planimetria 2D** o **Riprendi bozza 2D**. Se la pianta è vuota, scegli la prima stanza pubblicata. Quando c’è una sola stanza, puoi sostituirla da **⋮ → Cambia stanza iniziale**.
-2. Tocca una porta verde sulla parete che comunica con l’altra stanza. La selezione diventa gialla. La scheda indica stanza, porta, posizione sulla pianta e larghezza. Puoi usare due dita per ingrandire o scegliere **⋮ → Elenco porte**.
-3. Scegli la stanza da collegare e tocca la stessa apertura vista dall’altro lato. Per unire le due porte la differenza di larghezza deve essere al massimo di 2 cm. Verifica la rotazione in **Vedi anteprima**. **Collega** crea una bozza locale.
-4. Tocca il simbolo **↔** per leggere i due nomi e gli identificativi delle porte. **Salva planimetria** condivide le modifiche con i membri dell’edificio.
+2. Tocca il **+** sulla porta che comunica con l’altra stanza. La selezione diventa blu. La scheda indica stanza, porta, posizione sulla pianta e larghezza. Puoi usare due dita per ingrandire o scegliere **⋮ → Elenco porte**.
+3. Scegli la stanza da collegare e tocca la stessa apertura vista dall’altro lato. Per unire le due porte la differenza di larghezza deve essere al massimo di 2 cm. Verifica la rotazione in **Verifica allineamento**. **Collega stanze** crea una bozza locale.
+4. Tocca la spunta su un collegamento per leggere i due nomi e gli identificativi delle porte. **Salva planimetria** condivide le modifiche con i membri dell’edificio.
 
 ### Ingresso e pareti
 
-- Per la porta esterna tocca il segnaposto e scegli **Segna come ingresso**. Compare una casetta. Questa porta può avere qualunque larghezza valida e resta riservata all’ingresso. Per spostare l’indicazione usa **⋮ → Ingresso di casa**, poi tocca la nuova porta.
-- Se vedi uno scalino, scegli **⋮ → Allinea pareti**. Confronta la proposta con **Mostra originale**, poi torna su **Mostra modifica**. **Applica allineamento** sposta insieme la stanza e quelle collegate a valle. L’app corregge la posizione della porta nella sola pianta di insieme. Il rilievo della singola stanza resta invariato.
+- Per la porta esterna tocca il segnaposto e scegli **Imposta come ingresso**. Compare una casetta. Questa porta può avere qualunque larghezza valida e resta riservata all’ingresso. Per spostare l’indicazione usa **⋮ → Ingresso di casa**, poi tocca la nuova porta.
+- Se vedi uno scalino, scegli **⋮ → Allinea pareti**. Usa **Ripristina** per rivedere la posizione iniziale. **Applica allineamento** sposta insieme la stanza e quelle collegate a valle. L’app corregge la posizione della porta nella sola pianta di insieme. Il rilievo della singola stanza resta invariato.
 - La proposta è disponibile per scarti fino a 50 cm se non crea sovrapposizioni e la porta resta sulla parete. Usa **Ripristina posizione** per annullare una correzione. Condividi il risultato con **Salva planimetria**.
 - In **⋮** trovi anche **Annulla ultimo collegamento**, **Scollega stanza** e **Ripristina ultima versione** quando disponibili. Scollega prima le stanze alle estremità. Ripristinare la versione condivisa elimina le modifiche locali dopo conferma.
 
@@ -426,7 +428,7 @@ alla cancellazione dei dati dell'app. Il logout conserva le copie. Prima di
 abbandonare un edificio o cambiare servizio, elimina quelle che non servono
 più. Per accedervi in seguito occorre tornare nello stesso contesto.
 
-- **⋮ → Copie private → ⋮ → Crea bozza** mantiene le immagini e le pose ma
+- **⋯ → Scansioni salvate → ⋮ → Crea bozza** mantiene le immagini e le pose ma
   assegna un nuovo identificativo. Il successivo invio genera un'altra proposta v0.
   Usa questa opzione solo se vuoi una seconda stanza nello stesso edificio.
 - Per un confronto puramente locale sul Mac apri **Copie private per le prove**,
@@ -448,7 +450,7 @@ richiede consenso separato per immagini senza persone.
 ## Benchmark Lab
 
 Apri un edificio e scegli **Prove di prestazioni** in fondo alla schermata. Il laboratorio
-usa il servizio Vision dedicato, configurabile in **Impostazioni → Server**. In debug con utenza
+usa il servizio Vision dedicato, configurabile in **Impostazioni → Connessioni → Configura server**. In debug con utenza
 demo il valore iniziale è `http://127.0.0.1:8001`. Edge e Vision devono avere
 `ROOMLEGO_BENCHMARK=1`, con `DEPLOY_MODE=edge` e `DEPLOY_MODE=cloud` rispettivamente.
 Per i servizi locali serve anche la modalità demo. Il comando di inoltro della
@@ -536,7 +538,7 @@ Scegli **Verifica → Controlla i bordi** per verificare gli arredi che compaion
    verso destra fino a ritrovare la prima inquadratura. Confronta la prima foto
    con la diretta e, quando coincidono, scegli **Misura lo scarto**. Il controllo
    usa la posa del sensore senza scattare una nona foto. **Salta il controllo**
-   o **Indietro** conserva la bozza. Tocca **Invia 8 foto** nell’edificio per
+   o **Indietro** conserva la bozza. Da **Controlla il giro** tocca **Invia all’Edge** per
    avviare l’upload.
 
 Lo scarto di chiusura è la distanza angolare minima dalla direzione iniziale
@@ -559,7 +561,7 @@ due foto salvate, la guida riparte dalla foto 3/8 a 90°.
 
 ### Calibrazione facoltativa
 
-In **Nuova stanza** inserisci larghezza e profondità in metri. Con le impostazioni
+In **Aggiungi stanza** inserisci larghezza e profondità in metri. Con le impostazioni
 standard parti dal centro, con la lente a circa 1,45 m da terra e il telefono
 vicino al corpo. Per una prova misurata scegli **Regola posizione e altezza**.
 
@@ -592,7 +594,7 @@ La build debug offre tre identità con token `demo-luca`, `demo-giovanni` e
 `demo-outsider`. La build release richiede Firebase Auth e HTTPS per tutti i server.
 Per configurare Firebase, abilita email/password e fornisci localmente
 `app/google-services.json` per `it.roomlego` prima della build. L’app usa il token ID
-Firebase dell’utente autenticato. Gli indirizzi si modificano in **Impostazioni → Server** senza ricompilare.
+Firebase dell’utente autenticato. Gli indirizzi si modificano in **Impostazioni → Connessioni → Configura server** senza ricompilare.
 
 - `POST /v1/reconstruct` invia `metadata` come stringa JSON in modalità `assisted`
   e una parte binaria `files` per JPEG. Il limite di 20 MiB include l’intero multipart.

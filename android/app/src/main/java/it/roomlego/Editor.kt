@@ -193,7 +193,7 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         modify = { panel = if (selected is PlanElement.Item) Panel.ITEM else Panel.OPENING },
         delete = { panel = Panel.DELETE }, move = { panel = Panel.MOVE }, batch = group
     )
-    CasaSheet(middle = if (catalog) 340.dp else 290.dp, background = {
+    CasaSheet(middle = if (catalog) 414.dp else 290.dp, background = {
         Box(Modifier.fillMaxSize().editorGrid()) {
             Box(Modifier.fillMaxSize().padding(top = 65.dp, bottom = 64.dp)) {
                 EditorCanvas(plan, selected, enabled, invalid, if (batch != null) group.toggle else ::select,

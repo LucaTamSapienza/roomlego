@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc9** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
+> **Android 1.0-rc10** · [Casa walkthrough](docs/casa.md) · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,13 +8,19 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc9 · 2 January 2027
+## RoomLego 1.0-rc10 · 2 January 2027
+
+**Edifici** shows an isometric preview drawn from the device cache. Open a building, switch between 2D and 3D and tap a room. Drag the handle to expand the list. The chain icon opens the shared layout.
+
+After capture, **Controlla il giro** lets you inspect individual frames before submitting the scan. Use **Conserva una copia** to keep a private copy on this device. The publication screen shows the edited room before confirmation.
+
+### Earlier changes in RC9
 
 Starting or cancelling **Video guidato** now keeps the camera preview in place. This fixes a crash when the clock dial appeared.
 
 On the building screen, a blue line joins connected rooms in one card. **Riprendi bozza 2D** opens any local changes.
 
-In **Planimetria 2D**, tap a door on the drawing. A yellow highlight shows which opening you picked. You can mark the home entrance even if no other door matches it. Tap a shared passage to see both room names and door IDs. Preview a wall alignment before saving the shared plan. The published scans stay intact. See [the illustrated walkthrough](docs/ux-guided.md).
+In **Planimetria 2D**, tap a door on the drawing. The selected opening is blue in RC10. You can mark the home entrance even if no other door matches it. Tap a shared passage to see both room names and door IDs. Preview a wall alignment before saving the shared plan. The published scans stay intact. See [the RC9 walkthrough](docs/ux-guided.md) for the previous interface.
 
 [RC3 screens and checks](benchmarks/results/rc3/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
 

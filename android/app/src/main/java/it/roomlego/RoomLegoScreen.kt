@@ -483,7 +483,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
         middle = when {
             pending -> 468.dp
             detail.rooms.isEmpty() -> 252.dp
-            else -> 327.dp
+            else -> 312.dp
         },
         collapsed = 182.dp,
         background = {

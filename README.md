@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc6** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
+> **Android 1.0-rc7** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,7 +8,9 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc6 · 2 January 2027
+## RoomLego 1.0-rc7 · 2 January 2027
+
+On the building screen, connected rooms share one card. A green line groups rooms in the saved plan. A blue line and **Bozza 2D** identify local changes.
 
 In **Planimetria 2D**, tap a door on the drawing. A yellow highlight shows which opening you picked. You can mark the home entrance even if no other door matches it. Tap a shared passage to see both room names and door IDs. Preview a wall alignment before saving the shared plan. The published scans stay intact. See [the illustrated walkthrough](docs/ux-guided.md).
 

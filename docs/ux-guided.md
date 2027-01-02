@@ -1,4 +1,4 @@
-# Connecting rooms in RoomLego RC6
+# Connecting rooms in RoomLego RC7
 
 The drawing is the door picker. Each marker belongs to a room, even when several doors have the same width or identifier. Selecting an opening highlights its entire span in yellow and opens a card beneath the drawing. The drawing stays in place. The **⋮** menu offers a list for crowded plans and screen reader users.
 
@@ -9,6 +9,16 @@ The drawing is the door picker. Each marker belongs to a room, even when several
 | ![Building with a primary plan action and a list of rooms](ux-guided/home.png) | ![Name, width, depth and the optional ruler](ux-guided/new.png) | ![Door in blue with the Move action](ux-guided/editorDoor.png) |
 
 **Planimetria 2D** opens the shared layout. **Riprendi bozza 2D** resumes a local draft. Room actions such as rename and trash are in the room menu. In the editor, selecting an item reveals its main action. Use **⋮** for adjustments, rotation or multiple selection. The cube opens the 3D view.
+
+## Reading the building list
+
+| Saved layout | Local changes | Search |
+| --- | --- | --- |
+| ![Aula and Ingresso joined in one green group](ux-guided/group.png) | ![A third room added to a local draft](ux-guided/draft-group.png) | ![One match in a connected pair](ux-guided/group-search.png) |
+
+RC7 groups rooms by following the shared doors in both directions. Each connected set appears in one card, starting with the home entrance when available. The vertical line denotes membership. The 2D drawing shows actual adjacency. Each room still has a separate tap target and its own menu for the author. Searching filters the rows after the groups are built. A stale local draft leaves the shared grouping visible.
+
+The design trial compared a shared card, separate cards joined by arrows and a shared miniature next to a list. The shared card keeps the existing room thumbnails and actions together. In the synthetic example, joining Studio changes the count from two to three. Detaching Studio returns it to its own card.
 
 ## What kind of door is this?
 
@@ -32,7 +42,7 @@ The drawing is the door picker. Each marker belongs to a room, even when several
 
 ## Geometry and compatibility
 
-The layout can store a single optional `entrance` reference and an optional `to_offset_m` on each connection. This offset is the corrected door centre measured from the start of the target wall in metres. The room document stays unchanged. Both views use the same projected openings. Deploy the updated API before saving either new field and use RC6 on devices that edit the same layout.
+The layout can store a single optional `entrance` reference and an optional `to_offset_m` on each connection. This offset is the corrected door centre measured from the start of the target wall in metres. The room document stays unchanged. Both views use the same projected openings. Deploy the updated API before saving either new field and use RC6 or later on devices that edit the same layout.
 
 Android considers moving the target room and all rooms beyond that joint together. It skips cycles and displacements above 50 cm. It rejects room collisions, doors outside the wall and overlaps with neighbouring openings. The API independently validates the resulting geometry. A correction can be reverted via **Ripristina posizione**.
 

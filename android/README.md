@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc6 (build 25)
+# RoomLego · Android 1.0-rc7 (build 26)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -73,7 +73,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc5 --to-version 1.0-rc6 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc6 --to-version 1.0-rc7 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -373,7 +373,9 @@ sulla stanza pubblicata.
 
 ## Gestire le stanze e provare i collegamenti
 
-Due acquisizioni restano distinte anche se hanno lo stesso nome. Nell’elenco **Stanze** usa **⋮** sulla scheda di una tua stanza.
+Le stanze collegate occupano una sola scheda in cima all’elenco. La linea verde indica la pianta salvata. La linea blu e la scritta **Bozza 2D** indicano una bozza locale basata sulla versione corrente. La stanza con l’ingresso di casa viene per prima. La linea indica che le stanze fanno parte della stessa pianta. Per vedere quali porte comunicano, tocca **↔** sulla pianta.
+
+Tocca una riga per aprire la stanza o **⋮** per gestirla. Le acquisizioni con lo stesso nome restano distinte. Durante la ricerca il titolo mostra quante stanze del gruppo corrispondono al nome cercato.
 
 - **Rinomina** salva il nome della proposta sul telefono. Per condividerlo, apri la stanza e scegli **Pubblica**. Per una stanza già confermata, la rinomina aggiorna subito il nome condiviso e mantiene i collegamenti.
 - **Sposta nel cestino** richiede conferma. Se la stanza è l’unica della pianta salvata, l’app avvisa che la svuoterà per tutti. Se è collegata, scollegala prima e salva la nuova pianta. **Cestino → Ripristina** recupera la stanza nell’elenco e lascia intatta la pianta corrente. Le copie private delle acquisizioni restano separate.

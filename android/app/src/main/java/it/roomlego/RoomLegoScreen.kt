@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.abs
@@ -239,6 +241,7 @@ private fun EntryCard(
     name: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     room: Floorplan? = null,
     actions: (@Composable () -> Unit)? = null,
     details: @Composable ColumnScope.() -> Unit
@@ -247,7 +250,7 @@ private fun EntryCard(
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f)) {
-                BoxWithConstraints(Modifier.padding(12.dp)) {
+                BoxWithConstraints(modifier.padding(12.dp)) {
                     val spacious = maxWidth >= 200.dp && LocalDensity.current.fontScale < 1.6f
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -499,34 +502,78 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (
         return
     }
     val canSearch = detail.rooms.size > 4
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Stanze", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        if (canSearch) {
-            if (searching) TextButton(clearSearch) { Text("Chiudi ricerca") }
-            else EditorIcon(Icons.Default.Search, "Cerca stanza") { searching = true }
+    val draft = detail.currentLayoutDraft(ui.layoutDraft)
+    val plan = draft ?: detail.layout
+    val term = if (canSearch && searching) query else ""
+    val groups = remember(detail, plan, term) { detail.roomGroups(plan, term) }
+    val linked = groups.any { it.total > 1 }
+    if (canSearch || !linked) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Stanze", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            if (canSearch) {
+                if (searching) TextButton(clearSearch) { Text("Chiudi ricerca") }
+                else EditorIcon(Icons.Default.Search, "Cerca stanza") { searching = true }
+            }
         }
     }
     if (canSearch && searching) {
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
             singleLine = true, label = { Text("Cerca una stanza") })
     }
-    val rooms = detail.rooms.filter { !canSearch || !searching || it.roomName.contains(query.trim(), ignoreCase = true) }
-    if (rooms.isEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
-    for (room in rooms) key(room.requestId) {
-        EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) }, room = room,
-            actions = if (room.authorUid == ui.uid) {
-                { RoomActions(room, ui, model, clearSearch) }
-            } else null
-        ) {
-            val status = when {
-                detail.layout.containsRoom(room) -> "In planimetria"
-                room.confirmed -> "Confermata"
-                room.syncStatus == "PENDING_SYNC" -> "In attesa di sincronizzazione"
-                else -> "Proposta"
+    if (groups.isEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
+    for (group in groups) key(group.rooms.first().requestId) {
+        RoomSection(group, draft != null) { room, rail ->
+            EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) },
+                modifier = rail, room = room, actions = if (room.authorUid == ui.uid) {
+                    { RoomActions(room, ui, model, clearSearch) }
+                } else null
+            ) {
+                val status = when {
+                    group.total > 1 -> null
+                    draft.containsRoom(room) -> "In bozza 2D"
+                    plan.containsRoom(room) -> "In planimetria"
+                    room.confirmed -> "Confermata"
+                    room.syncStatus == "PENDING_SYNC" -> "In attesa di sincronizzazione"
+                    else -> "Proposta"
+                }
+                if (status != null) Text(status, style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant)
+                val owner = if (room.authorUid == ui.uid) "Tua" else "Condivisa"
+                Text("${number(room.geometry.areaM2)} m² · $owner", style = MaterialTheme.typography.bodyMedium)
             }
-            Text(status, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            val owner = if (room.authorUid == ui.uid) "Tua" else "Condivisa"
-            Text("${number(room.geometry.areaM2)} m² · $owner", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun RoomSection(group: RoomGroup, draft: Boolean, row: @Composable (Floorplan, Modifier) -> Unit) {
+    if (group.total == 1) {
+        row(group.rooms.single(), Modifier)
+        return
+    }
+    val colors = MaterialTheme.colorScheme
+    val accent = if (draft) colors.primary else colors.secondary
+    val tint = if (draft) colors.primaryContainer else colors.secondaryContainer
+    val ink = if (draft) colors.onPrimaryContainer else colors.onSecondaryContainer
+    val count = if (group.total == group.rooms.size) "${group.total}" else "${group.rooms.size} di ${group.total}"
+    val suffix = if (draft) " · Bozza 2D" else ""
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+        Column {
+            Text("$count stanze collegate$suffix",
+                Modifier.fillMaxWidth().background(tint).padding(horizontal = 16.dp, vertical = 10.dp)
+                    .semantics { heading() },
+                style = MaterialTheme.typography.titleSmall, color = ink)
+            for ((index, room) in group.rooms.withIndex()) key(room.requestId) {
+                val rail = Modifier.drawBehind {
+                    val x = if (layoutDirection == LayoutDirection.Ltr) 18.dp.toPx() else size.width - 18.dp.toPx()
+                    val top = if (index == 0) center.y else 0f
+                    val bottom = if (index == group.rooms.lastIndex) center.y else size.height
+                    drawLine(accent, Offset(x, top), Offset(x, bottom), 2.dp.toPx())
+                    drawCircle(colors.surface, 6.dp.toPx(), Offset(x, center.y))
+                    drawCircle(accent, 5.dp.toPx(), Offset(x, center.y), style = Stroke(2.dp.toPx()))
+                }.padding(start = 24.dp)
+                row(room, rail)
+            }
         }
     }
 }

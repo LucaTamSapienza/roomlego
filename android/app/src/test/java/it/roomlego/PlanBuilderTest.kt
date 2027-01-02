@@ -65,6 +65,18 @@ class PlanBuilderTest {
         assertTrue(cycle.alignments(plans).isEmpty())
     }
 
+    @Test fun oneSelectableMarkerNamesBothDoorsBeforeAndAfterAlignment() {
+        for (plan in listOf(joined, joined.alignments(plans).single().layout)) {
+            val shown = plan.projected(plans)
+            val marker = plan.joints(shown).single()
+            assertEquals(plan.connections.single().anchor, marker.ref)
+            assertEquals("a · pass ↔ b · near", marker.caption(plan.connections, shown))
+            assertEquals(plan.connections.single(), plan.alignments(plans).single().link)
+            assertFalse(marker in plan.freeDoors(a))
+            assertFalse(marker in plan.freeDoors(b))
+        }
+    }
+
     @Test fun doorHitTestingUsesTheRenderedPanZoomAndRotationEvenAtTheJamb() {
         val view = PlanViewport(IntSize(500, 700), Bounds(0.0, -4.0, 4.3, 3.0), 80f, 2f, Offset(35f, 62f))
         val far = joined.freeDoors(b).single()

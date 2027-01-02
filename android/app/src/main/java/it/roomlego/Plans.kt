@@ -78,7 +78,7 @@ internal fun Plan(
         .semantics {
             contentDescription = "Pianta di " + rooms.joinToString { it.second.roomName }
             if (onPick != null) customActions = doors.map { door ->
-                CustomAccessibilityAction(door.description()) { onPick(door); true }
+                CustomAccessibilityAction(door.caption(links, plans)) { onPick(door); true }
             }
         }
         .pointerInput(placements, doors, onPick != null) {
@@ -195,10 +195,12 @@ internal fun Plan(
             val at = screen(point.x, point.y)
             val active = door.ref == selected
             val home = door.ref == entrance
+            val joint = links.any { it.anchor == door.ref }
             val ink = Color(0xFF122347)
             val color = when {
                 active -> Color(0xFFFFCF61)
                 home -> Color(0xFFFFE6A8)
+                joint -> Color(0xFFBAD4FF)
                 else -> Color(0xFFB8F4E2)
             }
             if (active) {
@@ -211,7 +213,16 @@ internal fun Plan(
             val radius = if (active) 17.dp.toPx() else 14.dp.toPx()
             drawCircle(ink, radius + 1.5.dp.toPx(), at)
             drawCircle(color, radius, at)
-            if (home) {
+            if (joint) {
+                val x = Offset(8.dp.toPx(), 0f)
+                val y = Offset(4.dp.toPx(), 4.dp.toPx())
+                drawLine(ink, at - x, at + x, 2.dp.toPx())
+                for (side in listOf(-1f, 1f)) {
+                    val tip = at + x * side
+                    drawLine(ink, tip, tip - y * side, 2.dp.toPx())
+                    drawLine(ink, tip, tip - (x - y) * side, 2.dp.toPx())
+                }
+            } else if (home) {
                 val roof = 8.dp.toPx()
                 val dx = Offset(roof, 0f)
                 val dy = Offset(0f, roof)

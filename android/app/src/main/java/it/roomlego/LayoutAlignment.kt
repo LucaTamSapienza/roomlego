@@ -21,8 +21,17 @@ internal fun Layout.projected(plans: List<Floorplan>): List<Floorplan> {
     }
 }
 
+internal val Link.anchor get() = DoorRef(fromRoomId, fromDoorId)
+
+// The two jambs coincide. Pick the anchor just once, even after a layout correction.
+internal fun Layout.joints(plans: List<Floorplan>): List<Door> = connections.mapNotNull { link ->
+    val room = plans.find { it.roomId == link.fromRoomId } ?: return@mapNotNull null
+    val opening = room.openings.find { it.id == link.fromDoorId } ?: return@mapNotNull null
+    Door(room, opening)
+}
+
 internal data class WallAlignment(
-    val layout: Layout, val room: String, val side: String, val shiftM: Double, val reset: Boolean
+    val layout: Layout, val link: Link, val room: String, val side: String, val shiftM: Double, val reset: Boolean
 )
 
 // Move the entire branch beyond a joint. A cycle cannot slide independently.
@@ -94,7 +103,7 @@ internal fun Layout.alignments(plans: List<Floorplan>): List<WallAlignment> {
             val reset = link.toOffsetM != null
             val changed = link.copy(toOffsetM = if (reset) null else offset)
             WallAlignment(copy(rooms = moved, connections = connections.map { if (it == link) changed else it }),
-                room.roomName, label, abs(shift), reset)
+                link, room.roomName, label, abs(shift), reset)
         }
     }
 }

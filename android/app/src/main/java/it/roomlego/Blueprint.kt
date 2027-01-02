@@ -102,7 +102,7 @@ internal fun SectionHeading(title: String, detail: String? = null, action: (@Com
 internal fun RoomThumbnail(plan: Floorplan) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surfaceVariant, shape = MaterialTheme.shapes.small) {
-        Canvas(Modifier.size(64.dp).padding(10.dp)) {
+        Canvas(Modifier.size(42.dp).padding(8.dp)) {
             val g = plan.geometry
             val scale = min(size.width / g.widthM, size.height / g.depthM)
             fun map(p: Point) = center + Offset(

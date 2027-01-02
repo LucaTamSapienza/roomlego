@@ -29,7 +29,7 @@ private fun TrialSummary(rows: List<Measurement>) {
     val medians = remember(rows) { rows.trialMedians() }
     val max = (medians.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val ok = rows.count { it.status == "200" }
-    OutlinedCard(Modifier.fillMaxWidth()) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Tempi mediani", style = MaterialTheme.typography.titleMedium)
             Text("$ok di ${rows.size} invii riusciti · ${if (rows.first().synthetic) "test" else "foto private"}")
@@ -41,7 +41,7 @@ private fun TrialSummary(rows: List<Measurement>) {
                         style = MaterialTheme.typography.titleSmall)
                 }
                 LinearProgressIndicator(progress = { (total / max).toFloat() }, modifier = Modifier.fillMaxWidth(),
-                    color = if (target == Target.EDGE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+                    color = if (target == Target.EDGE) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
             }
         }
     }

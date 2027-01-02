@@ -269,13 +269,18 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(detail = detail))
     }
 
-    fun open(building: Building) = runTask {
-        val cached = storage.read(ui.scope, "building:${building.buildingId}")
+    internal suspend fun cachedBuilding(scope: String, building: Building) = withContext(Dispatchers.IO) {
+        val cached = storage.read(scope, "building:${building.buildingId}")
         val detail = cached?.let { json.fromJson(it, Detail::class.java).canonical(building) }
             ?: Detail(building.buildingId, building.name, building.members, emptyList(), null)
-        val draft = storage.read(ui.scope, layoutKey(detail))?.let {
+        val draft = storage.read(scope, layoutKey(detail))?.let {
             json.fromJson(it, Layout::class.java).copy(name = building.name, members = building.members)
         }
+        detail to draft
+    }
+
+    fun open(building: Building) = runTask {
+        val (detail, draft) = cachedBuilding(ui.scope, building)
         update(ui.copy(page = Page.BUILDING, detail = detail, layoutDraft = draft, captures = emptyList(),
             drafts = storage.drafts(ui.scope, building.buildingId), hasCsv = csvFile().isFile))
         val archive = archive()

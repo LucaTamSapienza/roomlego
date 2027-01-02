@@ -146,9 +146,9 @@ internal fun buildScene3D(rooms: List<Room3D>): Scene3D {
         val height = g.ceilingHeightM.takeIf { it.isFinite() && it > 0 } ?: 2.8
         val floor = placement.bounds(g)
         val slab = minOf(0.14, height * 0.08)
-        volumes += Volume3D(floor, -slab, -slab * 0.3, 0x52647F, room = index)
+        volumes += Volume3D(floor, -slab, -slab * 0.3, 0xC9C6C1, room = index)
         val boards = (g.depthM / 0.25).toInt().coerceIn(1, 64)
-        val wood = listOf(0xEEDCC2, 0xE9D5B8, 0xEFDDC4, 0xEBD8BE)
+        val wood = listOf(0xE6C9AC, 0xDEC1A4, 0xEAD0B7, 0xE1C5AB)
         for (i in 0 until boards) {
             val a = g.depthM * i / boards
             val b = g.depthM * (i + 1) / boards
@@ -205,8 +205,8 @@ private fun addWall(
     val lintel = minOf(2.1, height * 0.86)
     val sill = minOf(0.9, lintel * 0.45)
     val cap = minOf(0.035, (height - lintel) * 0.25)
-    val wallColor = 0xF8F9FC
-    val trim = 0x536785
+    val wallColor = 0xF4F1EB
+    val trim = 0xD9D6D0
 
     fun block(
         a: Double, b: Double, low: Double, high: Double, color: Int, hide: Boolean = true,

@@ -39,14 +39,14 @@ internal fun furnitureParts(type: String) = models[type] ?: buildParts(type)
 
 private fun buildParts(type: String): List<Volume3D> {
     val volumes = mutableListOf<Volume3D>()
-    val wood = 0xBB8658
-    val oak = 0xD5A578
-    val legs = 0x526970
-    val linen = 0xFFF9E9
-    val teal = 0x5E9A96
-    val dark = 0x293F49
-    val steel = 0xA8BDC3
-    val white = 0xE9EFEC
+    val wood = 0xB67C51
+    val oak = 0xD7AA82
+    val legs = 0x595651
+    val linen = 0xF5EFE4
+    val teal = 0x829680
+    val dark = 0x343432
+    val steel = 0xA7B3B5
+    val white = 0xF0EEE8
     val blue = 0x517CA5
 
     fun part(x: Double, y: Double, z: Double, right: Double, front: Double, top: Double, color: Int) {
@@ -74,28 +74,32 @@ private fun buildParts(type: String): List<Volume3D> {
         }
         "chair" -> {
             feet(0.45)
-            part(0.0, 0.0, 0.45, 1.0, 1.0, 0.56, 0xD57C58)
-            part(0.06, 0.0, 0.56, 0.94, 0.16, 1.0, 0xBE6547)
+            part(0.0, 0.0, 0.45, 1.0, 1.0, 0.56, 0xDDA377)
+            part(0.06, 0.0, 0.56, 0.94, 0.16, 1.0, 0xC48459)
         }
         "sofa" -> {
             feet(0.12)
-            part(0.0, 0.0, 0.12, 1.0, 1.0, 0.39, 0x457775)
+            part(0.0, 0.0, 0.12, 1.0, 1.0, 0.39, 0x73826D)
             part(0.0, 0.0, 0.39, 1.0, 0.22, 1.0, teal)
             for (x in listOf(0.0, 0.87)) {
                 part(x, 0.22, 0.39, x + 0.13, 1.0, 0.76, teal)
             }
-            for (x in listOf(0.14, 0.505)) {
-                part(x, 0.22, 0.39, x + 0.355, 0.98, 0.54, 0x87BDB4)
-                part(x, 0.15, 0.54, x + 0.355, 0.34, 0.94, 0x78AEA7)
+            for (index in 0..2) {
+                val x = 0.14 + index * 0.243
+                part(x, 0.22, 0.39, x + 0.233, 0.98, 0.54, 0xB4C0AF)
+                part(x, 0.15, 0.54, x + 0.233, 0.34, 0.94, 0xA5B49F)
             }
-            part(0.16, 0.34, 0.54, 0.33, 0.52, 0.79, 0xE6AE62)
+            part(0.15, 0.34, 0.54, 0.29, 0.55, 0.85, linen)
+            part(0.27, 0.40, 0.54, 0.42, 0.62, 0.81, 0xE29A70)
+            part(0.62, 0.34, 0.54, 0.75, 0.55, 0.83, 0x778B70)
+            part(0.73, 0.40, 0.54, 0.85, 0.61, 0.81, linen)
         }
         "bed" -> {
             part(0.0, 0.0, 0.0, 1.0, 1.0, 0.42, wood)
             part(0.0, 0.0, 0.42, 1.0, 0.06, 1.0, oak)
             part(0.02, 0.06, 0.42, 0.98, 0.99, 0.78, linen)
-            part(0.0, 0.32, 0.61, 1.0, 1.0, 0.89, 0x88A6CD)
-            part(0.0, 0.32, 0.89, 1.0, 0.4, 0.94, 0xC6D9ED)
+            part(0.0, 0.32, 0.61, 1.0, 1.0, 0.89, 0xE5DECF)
+            part(0.0, 0.65, 0.89, 1.0, 0.89, 0.94, 0xAAB8AC)
             for (x in listOf(0.05, 0.52)) {
                 part(x, 0.09, 0.78, x + 0.43, 0.28, 1.0, 0xFFFEF7)
             }
@@ -154,7 +158,7 @@ private fun buildParts(type: String): List<Volume3D> {
             val stool = type == "stool"
             val fabric = when (type) {
                 "lecture_seat" -> 0xAD4540
-                "armchair" -> teal
+                "armchair" -> 0xDB9F76
                 "office_chair" -> dark
                 else -> oak
             }
@@ -212,7 +216,7 @@ private fun buildParts(type: String): List<Volume3D> {
             part(0.20, 0.0, 0.0, 0.80, 1.0, 0.05, legs)
             part(0.44, 0.2, 0.05, 0.56, 0.46, 0.36, steel)
             part(0.0, 0.12, 0.19, 1.0, 0.46, 1.0, dark)
-            part(0.03, 0.46, 0.24, 0.97, 0.51, 0.97, if (type == "tv") 0x314F64 else blue)
+            part(0.03, 0.46, 0.24, 0.97, 0.51, 0.97, if (type == "tv") 0x252526 else blue)
             part(0.47, 0.46, 0.20, 0.53, 0.49, 0.22, teal)
         }
         "computer", "locker" -> {
@@ -288,8 +292,8 @@ private fun buildParts(type: String): List<Volume3D> {
         "plant", "trash_bin" -> {
             val plant = type == "plant"
             val rim = if (plant) 0.34 else 1.0
-            part(0.10, 0.10, 0.0, 0.90, 0.90, rim - 0.06, if (plant) 0xC46B47 else legs)
-            part(0.0, 0.0, rim - 0.06, 1.0, 1.0, rim, if (plant) wood else steel)
+            part(0.10, 0.10, 0.0, 0.90, 0.90, rim - 0.06, if (plant) 0xD9C6AF else legs)
+            part(0.0, 0.0, rim - 0.06, 1.0, 1.0, rim, if (plant) linen else steel)
             part(0.10, 0.10, rim - 0.04, 0.90, 0.90, rim, dark)
             if (plant) {
                 part(0.46, 0.46, rim, 0.54, 0.54, 0.85, wood)
@@ -303,7 +307,7 @@ private fun buildParts(type: String): List<Volume3D> {
             part(0.08, 0.08, 0.0, 0.92, 0.92, 0.04, dark)
             part(0.45, 0.45, 0.04, 0.55, 0.55, 1.0, legs)
             if (type == "floor_lamp") {
-                part(0.0, 0.0, 0.78, 1.0, 1.0, 0.89, 0xE7AC5D)
+                part(0.0, 0.0, 0.78, 1.0, 1.0, 0.89, 0xEFE2CD)
                 part(0.10, 0.10, 0.89, 0.90, 0.90, 1.0, linen)
             } else {
                 part(0.0, 0.43, 0.84, 1.0, 0.57, 0.89, oak)

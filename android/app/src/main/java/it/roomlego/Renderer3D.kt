@@ -64,7 +64,7 @@ private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
 
     // Luce diffusa dall'alto a sinistra e ombra di contatto alla base dei volumi.
     fun side(ax: Float, ay: Float, bx: Float, by: Float, light: Float) {
-        val lower = light * if (block.bottom == 0.0) 0.76f else 0.93f
+        val lower = light * if (block.bottom == 0.0) 0.83f else 0.94f
         vertex(ax, ay, z0, lower)
         vertex(bx, by, z0, lower)
         vertex(bx, by, z1, light)
@@ -73,10 +73,10 @@ private fun Scene3D.writeBlock(vertices: ByteBuffer, block: Volume3D) {
         vertex(ax, ay, z1, light)
     }
 
-    side(x0, y0, x1, y0, 0.91f)
-    side(x1, y0, x1, y1, 0.76f)
-    side(x1, y1, x0, y1, 0.85f)
-    side(x0, y1, x0, y0, 0.95f)
+    side(x0, y0, x1, y0, 0.94f)
+    side(x1, y0, x1, y1, 0.81f)
+    side(x1, y1, x0, y1, 0.90f)
+    side(x0, y1, x0, y0, 0.97f)
     // La camera è sempre sopra la scena. Le facce inferiori non sono visibili.
     vertex(x0, y0, z1, 1f)
     vertex(x1, y0, z1, 1f)

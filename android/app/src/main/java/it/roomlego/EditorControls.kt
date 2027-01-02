@@ -106,9 +106,9 @@ internal fun EditorAction(
     enabled: Boolean = true, primary: Boolean = false, icon: ImageVector? = null
 ) {
     Button(action, modifier.heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(14.dp),
-        colors = if (primary) ButtonDefaults.buttonColors(containerColor = Color.Black, contentColor = Color.White)
+        colors = if (primary) ButtonDefaults.buttonColors()
         else ButtonDefaults.buttonColors(
-            containerColor = Color(0xFFF1F1F1), contentColor = Color.Black
+            containerColor = tileColor, contentColor = MaterialTheme.colorScheme.onSurface
         ), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
         if (icon != null && LocalDensity.current.fontScale <= 1.25f) {
             Icon(icon, null, Modifier.size(18.dp))
@@ -182,7 +182,7 @@ internal fun EditorPage(
 
 internal val editorBlue = Color(0xFF245BEC)
 internal val editorPaper = Color(0xFFEDEEEB)
-private val tileColor = Color(0xFFF1F1F1)
+private val tileColor: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
 
 private fun lineIcon(name: String, data: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
     .addPath(PathParser().parsePathString(data).toNodes(), fill = null, stroke = SolidColor(Color.Black),
@@ -229,7 +229,7 @@ internal fun SheetHeading(title: String, detail: String? = null, warning: Boolea
             Text(title, Modifier.semantics { heading() }, fontSize = 27.sp, lineHeight = 32.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!detail.isNullOrBlank()) Text(detail, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium,
-                color = if (warning) MaterialTheme.colorScheme.error else Color(0xFF595A5C),
+                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         actions()
@@ -247,8 +247,12 @@ internal fun SheetIcon(label: String, icon: ImageVector, enabled: Boolean = true
 internal fun RowScope.EditorTile(label: String, icon: ImageVector, enabled: Boolean = true,
                                  active: Boolean = false, action: () -> Unit) {
     Surface(action, Modifier.weight(1f).heightIn(min = 76.dp), enabled = enabled, shape = RoundedCornerShape(15.dp),
-        color = if (active) Color.Black else tileColor,
-        contentColor = when { active -> Color.White; enabled -> Color.Black; else -> Color.Gray }) {
+        color = if (active) MaterialTheme.colorScheme.primary else tileColor,
+        contentColor = when {
+            active -> MaterialTheme.colorScheme.onPrimary
+            enabled -> MaterialTheme.colorScheme.onSurface
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }) {
         Column(Modifier.padding(horizontal = 3.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center) {
             Icon(icon, null, Modifier.size(24.dp))

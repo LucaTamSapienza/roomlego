@@ -150,6 +150,13 @@ internal class CasaPainter(
         }
     }
 
+    fun drawSample(id: String, spec: FurnitureSpec) {
+        val item = Furniture(id, id, "W1", spec.width / 2, spec.depth / 2, spec.width, spec.depth, spec.height, 1.0)
+        val base = Bounds(0.0, 0.0, spec.width, spec.depth)
+        shadow(base, 0.0, 2f * density, 55, minOf(spec.width, spec.depth) * .15)
+        furniture(item, 0.0)
+    }
+
     fun draw(rooms: List<Room3D>) {
         val ordered = rooms.sortedBy {
             val b = it.placement.bounds(it.plan.geometry)

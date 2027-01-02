@@ -95,12 +95,13 @@ internal fun rotateJpeg(file: File, rotation: Int) {
 }
 
 // I JPEG nella cartella della scansione sono già orientati da checkPhoto.
-fun thumbnail(file: File): Bitmap {
+fun thumbnail(file: File, maxSize: Int = 960): Bitmap {
+    require(maxSize in 1..960)
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, options)
     require(options.outMimeType == "image/jpeg") { "Foto illeggibile." }
     options.inSampleSize = 1
-    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 960) {
+    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > maxSize) {
         options.inSampleSize *= 2
     }
     options.inJustDecodeBounds = false

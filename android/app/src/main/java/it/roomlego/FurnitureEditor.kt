@@ -11,10 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.foundation.Canvas
+import android.graphics.Bitmap
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.withTranslation
 import java.math.BigDecimal
 
 internal fun field(value: Double) = BigDecimal.valueOf(value).setScale(3, java.math.RoundingMode.HALF_UP)
@@ -113,14 +112,14 @@ internal fun ElementList(
                         Modifier.clickable { select(target) }.semantics { this.selected = active }
                     }
                     Surface(click.fillMaxWidth(), shape = MaterialTheme.shapes.small,
-                        color = if (active) Color(0xFFE1EBFF) else Color(0xFFF1F1F1),
-                        contentColor = if (active) editorBlue else colors.onSurface) {
+                        color = if (active) colors.secondaryContainer else colors.surfaceContainer,
+                        contentColor = if (active) colors.onSecondaryContainer else colors.onSurface) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (multiple) Checkbox(active, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(plan.label(target), style = MaterialTheme.typography.titleMedium)
                                 Text(plan.description(target), style = MaterialTheme.typography.editorMetric,
-                                    color = if (active) editorBlue else colors.onSurfaceVariant)
+                                    color = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant)
                                 if (warning != null) Text(warning, color = colors.error, style = MaterialTheme.typography.editorAction)
                             }
                             if (!multiple) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
@@ -332,8 +331,8 @@ internal fun QuickCatalog(enabled: Boolean, choose: (String) -> Unit, opening: (
                 for ((id, name) in row) {
                     Surface(onClick = { if (id == null) opening() else choose(id) },
                         enabled = id == null || enabled, modifier = Modifier.weight(1f).heightIn(min = 100.dp),
-                        shape = RoundedCornerShape(15.dp), color = Color(0xFFF1F1F1),
-                        contentColor = if (enabled || id == null) Color.Black else Color.Gray) {
+                        shape = RoundedCornerShape(15.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = if (enabled || id == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant) {
                         Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center) {
                             if (id == null) Icon(DoorIcon, null, Modifier.size(44.dp))
@@ -351,14 +350,15 @@ internal fun QuickCatalog(enabled: Boolean, choose: (String) -> Unit, opening: (
 @Composable
 private fun CatalogSymbol(id: String, modifier: Modifier) {
     val spec = furnitureCatalog.getValue(id)
-    Canvas(modifier) {
-        val scale = minOf(size.width / spec.width, size.height / spec.depth)
-        val width = (scale * spec.width).toFloat().coerceAtLeast(3.dp.toPx())
-        val depth = (scale * spec.depth).toFloat().coerceAtLeast(3.dp.toPx())
-        drawContext.canvas.nativeCanvas.withTranslation((size.width - width) / 2, (size.height - depth) / 2) {
-            drawFurnitureSymbol(id, width, depth, 1.dp.toPx())
-        }
-    }
+    Box(modifier.drawWithCache {
+        val width = size.width.toInt().coerceAtLeast(1)
+        val height = size.height.toInt().coerceAtLeast(1)
+        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val projection = CasaProjection(spec, width.toDouble(), height.toDouble())
+        CasaPainter(android.graphics.Canvas(image), projection, density).drawSample(id, spec)
+        val sample = image.asImageBitmap()
+        onDrawBehind { drawImage(sample) }
+    })
 }
 
 @Composable
@@ -400,7 +400,7 @@ internal fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
                 items(entries, key = { it }) { id ->
                     val spec = furnitureCatalog.getValue(id)
                     Surface(onClick = { choose(id) }, shape = MaterialTheme.shapes.medium,
-                        color = Color(0xFFF1F1F1)) {
+                        color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)) {

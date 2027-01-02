@@ -4,22 +4,21 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,6 +32,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -40,27 +40,20 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 @Composable
 fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composable () -> Unit) {
@@ -88,7 +81,6 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
         if (!blocked) back()
     }
     RoomLegoTheme { darkMode, setDarkMode ->
-        if (sending != null) UploadDialog(sending)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 key(ui.page, ui.selected, ui.room?.confirmed) {
@@ -96,7 +88,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                         Page.EDIT -> Editor(ui, model, back)
                         Page.LAYOUT -> Builder(ui, model)
                         Page.CAPTURE -> Box(Modifier.fillMaxSize()) { camera() }
-                        Page.BUILDING -> BuildingScreen(ui, model, back) { draft ->
+                        Page.BUILDING -> BuildingScreen(ui, model, back, sending != null) { draft ->
                             sendingId = draft.requestId
                             model.upload(draft)
                         }
@@ -283,13 +275,18 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
         model.login(email, password)
     }
 
-    OutlinedTextField(
+    val fill = MaterialTheme.colorScheme.surfaceContainer
+    val fields = TextFieldDefaults.colors(focusedContainerColor = fill, unfocusedContainerColor = fill,
+        unfocusedIndicatorColor = Color.Transparent, errorContainerColor = fill)
+    Text("Accedi per ritrovare i tuoi edifici.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Email", style = MaterialTheme.typography.labelLarge)
+    TextField(
         value = email,
         onValueChange = { email = it },
         modifier = Modifier.fillMaxWidth().focusRequester(emailFocus).onEnter(action = ::next),
-        label = { Text("Email") },
+        placeholder = { Text("Email") }, shape = MaterialTheme.shapes.small, colors = fields,
         isError = tried && email.isBlank(),
-        supportingText = { if (tried && email.isBlank()) Text("Inserisci l’email.") },
+        supportingText = if (tried && email.isBlank()) { { Text("Inserisci l’email.") } } else null,
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { next() }, onDone = { next() })
@@ -300,24 +297,27 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
         if (passwordFocused) passwordGroup.bringIntoView()
     }
     Column(Modifier.bringIntoViewRequester(passwordGroup), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
+        Text("Password", style = MaterialTheme.typography.labelLarge)
+        TextField(
             value = password,
             onValueChange = { password = it },
             modifier = Modifier.fillMaxWidth()
                 .focusRequester(passwordFocus)
                 .onFocusChanged { passwordFocused = it.isFocused }
                 .onEnter(enabled = passwordFocused, action = ::login),
-            label = { Text("Password") },
+            placeholder = { Text("Password") }, shape = MaterialTheme.shapes.small, colors = fields,
+            trailingIcon = {
+                IconButton({ showPassword = !showPassword }) {
+                    Icon(EyeIcon, if (showPassword) "Nascondi password" else "Mostra password")
+                }
+            },
             isError = tried && password.isBlank(),
-            supportingText = { if (tried && password.isBlank()) Text("Inserisci la password.") },
+            supportingText = if (tried && password.isBlank()) { { Text("Inserisci la password.") } } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { login() }),
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
         )
-        TextButton({ showPassword = !showPassword }, Modifier.align(Alignment.End)) {
-            Text(if (showPassword) "Nascondi password" else "Mostra password")
-        }
         CasaButton("Accedi", ::login, Modifier.fillMaxWidth(), enabled = !busy)
     }
     TextButton({
@@ -376,7 +376,7 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
                 Text("Salva indirizzi")
             }
         } else {
-            Button(model::checkServers, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Verifica connessione") }
+            CasaButton("Verifica connessione", model::checkServers, Modifier.fillMaxWidth(), !ui.busy)
         }
     }
     if (ui.uid.isNotBlank()) {
@@ -397,7 +397,12 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
 private enum class BuildingPanel { TRASH, ARCHIVE, NOTIFICATIONS }
 
 @Composable
-private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (Draft) -> Unit) {
+private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: Boolean, upload: (Draft) -> Unit) {
+    val reviewing = ui.drafts.firstOrNull { it.requestId == ui.reviewDraftId && it.complete }
+    if (reviewing != null) {
+        key(reviewing.requestId) { DraftReview(ui, model, reviewing, sending) { upload(reviewing) } }
+        return
+    }
     val detail = ui.detail!!
     val colors = MaterialTheme.colorScheme
     val trashCount = detail.trash.orEmpty().count { it.authorUid == ui.uid }
@@ -419,7 +424,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (
             }
             TextButton(close) { Text("Chiudi") }
         }
-        BuildingPanel.ARCHIVE -> HomeDialog("Copie private", close) {
+        BuildingPanel.ARCHIVE -> HomeDialog("Scansioni salvate", close) {
             CaptureList(ui, model, close)
             TextButton(close) { Text("Chiudi") }
         }
@@ -464,20 +469,18 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (
                         Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     }
                 }
-                Box(Modifier.background(colors.surfaceContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    EditorMenu("Azioni edificio", !ui.busy, sheet = true) { dismiss ->
-                        EditorMenuItem(layout, dismiss) { openLayout() }
-                        if (canSearch) EditorMenuItem("Cerca stanza", dismiss) { searching = true }
-                        EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
-                        if (trashCount > 0) EditorMenuItem("Cestino ($trashCount)", dismiss) { panel = BuildingPanel.TRASH }
-                        if (ui.captures.isNotEmpty()) {
-                            EditorMenuItem("Copie private (${ui.captures.size})", dismiss) { panel = BuildingPanel.ARCHIVE }
-                        }
-                        if (!ui.demo && model.firebaseReady) {
-                            EditorMenuItem("Notifiche", dismiss) { panel = BuildingPanel.NOTIFICATIONS }
-                        }
-                        EditorMenuItem("Prestazioni", dismiss) { model.go(Page.LAB) }
+                EditorMenu("Azioni edificio", !ui.busy, sheet = true) { dismiss ->
+                    EditorMenuItem(layout, dismiss) { openLayout() }
+                    if (canSearch) EditorMenuItem("Cerca stanza", dismiss) { searching = true }
+                    EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
+                    if (trashCount > 0) EditorMenuItem("Cestino ($trashCount)", dismiss) { panel = BuildingPanel.TRASH }
+                    if (ui.captures.isNotEmpty()) {
+                        EditorMenuItem("Scansioni salvate (${ui.captures.size})", dismiss) { panel = BuildingPanel.ARCHIVE }
                     }
+                    if (!ui.demo && model.firebaseReady) {
+                        EditorMenuItem("Notifiche", dismiss) { panel = BuildingPanel.NOTIFICATIONS }
+                    }
+                    EditorMenuItem("Prestazioni", dismiss) { model.go(Page.LAB) }
                 }
             }
         },
@@ -494,7 +497,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (
             Feedback(it)
             TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
         }
-        if (pending) Drafts(ui, model, upload)
+        if (pending) Drafts(ui, model)
         if (detail.rooms.isEmpty()) {
             if (!hasDrafts && !ui.busy) Text("Scansiona la prima stanza. Qui vedrai la pianta crescere a ogni collegamento.",
                 color = colors.onSurfaceVariant)
@@ -563,11 +566,11 @@ private fun RoomSection(group: RoomGroup, draft: Boolean, row: @Composable (Floo
 }
 
 @Composable
-private fun Drafts(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
+private fun Drafts(ui: Ui, model: RoomModel) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     val draft = ui.drafts.find { it.requestId == selected } ?: ui.drafts.first()
-    key(draft.requestId) { DraftCard(draft, ui, model, upload) }
+    key(draft.requestId) { DraftCard(draft, ui, model) }
     if (ui.drafts.size > 1) {
         TextButton({ choosing = true }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
             Text("Altre bozze (${ui.drafts.size - 1})")
@@ -588,7 +591,7 @@ private fun Drafts(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
 }
 
 @Composable
-private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
+private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
     val colors = MaterialTheme.colorScheme
     var discard by rememberSaveable { mutableStateOf(false) }
     var save by rememberSaveable { mutableStateOf(false) }
@@ -623,7 +626,7 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel, upload: (Draft) ->
                 draft.complete -> {
                     Text(if (saved) "Copia privata salvata." else "Dopo l’invio le foto saranno eliminate. Puoi salvare una copia dal menu.",
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    CasaButton("Invia ${draft.count} foto all’Edge", { upload(draft) }, Modifier.fillMaxWidth(), !ui.busy)
+                    CasaButton("Controlla e invia ${draft.count} foto", { model.reviewDraft(draft) }, Modifier.fillMaxWidth(), !ui.busy)
                 }
                 draft.resumable -> CasaButton("Riprendi scansione", { model.resume(draft) },
                     Modifier.fillMaxWidth(), !ui.busy)
@@ -650,15 +653,6 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel, upload: (Draft) ->
 }
 
 @Composable
-private fun UploadDialog(draft: Draft) {
-    HomeDialog("Ricostruzione in corso", {}) {
-        Text(draft.name, style = MaterialTheme.typography.titleMedium)
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text("Il server riceve ${draft.count} foto e prepara la pianta.")
-    }
-}
-
-@Composable
 private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
     Text("Crea una bozza per ripetere una prova.", style = MaterialTheme.typography.bodyMedium)
     if (BuildConfig.DEBUG) Text("Per esportare le copie usa ADB.", style = MaterialTheme.typography.bodyMedium)
@@ -669,7 +663,8 @@ private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
-                Text(capture.id.take(8), style = MaterialTheme.typography.bodyMedium)
+                Text(if (capture.synthetic) "Immagini di test" else "Copia privata · ${capture.id.take(8)}",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             EditorMenu("Azioni copia di $name", !ui.busy) { dismiss ->
                 if (replay) EditorMenuItem("Crea bozza", dismiss) {
@@ -979,13 +974,16 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stacked = maxWidth < 310.dp * LocalDensity.current.fontScale
-            FlowRow(
-                maxItemsInEachRow = if (stacked) 1 else 2,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Dimension("Larghezza", width, Modifier.weight(1f).focusRequester(widthFocus)) { width = it }
-                Dimension("Profondità", depth, Modifier.weight(1f).focusRequester(depthFocus)) { depth = it }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Dimension("Larghezza", width, Modifier.fillMaxWidth().focusRequester(widthFocus)) { width = it }
+                    Dimension("Profondità", depth, Modifier.fillMaxWidth().focusRequester(depthFocus)) { depth = it }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Dimension("Larghezza", width, Modifier.weight(1f).focusRequester(widthFocus)) { width = it }
+                    Dimension("Profondità", depth, Modifier.weight(1f).focusRequester(depthFocus)) { depth = it }
+                }
             }
         }
         when {

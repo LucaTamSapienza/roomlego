@@ -368,7 +368,7 @@ private fun PlanRow(title: String, subtitle: String, icon: androidx.compose.ui.g
     Surface(action, Modifier.fillMaxWidth(), enabled = enabled) {
         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(shape = CircleShape, color = Color(0xFFF1F1F1)) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Icon(icon, null, Modifier.padding(12.dp).size(22.dp))
             }
             Column(Modifier.weight(1f)) {

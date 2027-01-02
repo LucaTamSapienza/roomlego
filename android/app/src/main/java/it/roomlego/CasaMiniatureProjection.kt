@@ -3,10 +3,18 @@ package it.roomlego
 import kotlin.math.hypot
 import kotlin.math.sqrt
 
-internal class CasaProjection(
-    rooms: List<Room3D>, val overhead: Boolean, width: Double, height: Double
+internal class CasaProjection private constructor(
+    private val bounds: Bounds, rooms: List<Room3D>, val overhead: Boolean,
+    width: Double, height: Double, itemHeight: Double? = null
 ) {
-    private val bounds = rooms.map { it.placement.bounds(it.plan.geometry) }.reduce(Bounds::union)
+    constructor(rooms: List<Room3D>, overhead: Boolean, width: Double, height: Double) : this(
+        rooms.map { it.placement.bounds(it.plan.geometry) }.reduce(Bounds::union), rooms, overhead, width, height
+    )
+
+    constructor(spec: FurnitureSpec, width: Double, height: Double) : this(
+        Bounds(0.0, 0.0, spec.width, spec.depth), emptyList(), false, width, height, spec.height
+    )
+
     private val center = Point(bounds.left + bounds.width / 2, bounds.top + bounds.depth / 2)
     private val cosine = if (overhead) 1.0 else .8
     private val sine = if (overhead) 0.0 else .6
@@ -15,7 +23,7 @@ internal class CasaProjection(
     private val wallLimit = if (rooms.size == 1) 2.45 else 1.42
     private val span = cosine * bounds.width + sine * bounds.depth
     private val depth = tilt * (sine * bounds.width + cosine * bounds.depth)
-    private val extra = if (overhead) 0.0 else (rooms.maxOf(::wallHeight) + .16) * rise
+    private val extra = if (overhead) 0.0 else ((itemHeight ?: rooms.maxOf(::wallHeight)) + .16) * rise
     val scale = minOf(width / span, height / (depth + extra)) * .91
     private val origin = Point(width / 2, height / 2 + (extra - .32 * rise) * scale / 2)
 

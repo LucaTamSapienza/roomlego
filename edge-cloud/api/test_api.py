@@ -430,3 +430,59 @@ def test_clear_single_room_requires_explicit_layout_version(client):
     assert change(client, result["room"], "restore").status_code == 200
     assert client.get(URL).json()["layout"] == empty
     assert client.put(URL + "/layout", json=single).status_code == 200
+
+
+def test_entrance_is_unpaired_and_link_offsets_are_local_to_the_layout(client):
+    a = floorplan()
+    a["openings"].append(
+        dict(a["openings"][0], id="front", wall_id="W4", width_m=1.25, confirmed=True)
+    )
+    publish(client, a)
+    publish(client, floorplan("b", "giovanni", "W1"))
+    before = client.get(URL).json()["rooms"]
+    body = layout()
+    plan = body["layout"]
+    plan["connections"][0]["to_offset_m"] = 1.2
+    plan["rooms"][1]["origin_y_m"] = 2.7
+    plan["entrance"] = {"room_id": "a", "door_id": "front"}
+    for key, invalid in (
+        ("entrance", {"room_id": "a", "door_id": "D1"}),
+        ("entrance", {"room_id": "b", "door_id": "front"}),
+    ):
+        assert (
+            client.put(
+                URL + "/layout", json=dict(body, layout=dict(plan, **{key: invalid}))
+            ).status_code
+            == 422
+        )
+    saved = client.put(URL + "/layout", json=body)
+    assert saved.status_code == 200
+    view = client.get(URL, headers=headers("giovanni")).json()
+    assert view["layout"]["entrance"] == plan["entrance"]
+    assert view["layout"]["connections"] == plan["connections"]
+    assert view["rooms"] == before
+    assert client.put(URL + "/layout", json=body).status_code == 409
+
+
+def test_adjustment_cannot_move_a_door_off_the_wall_into_a_window_or_break_alignment(
+    client,
+):
+    publish(client, floorplan())
+    b = floorplan("b", "giovanni", "W1")
+    b["openings"].append(
+        dict(
+            b["openings"][0],
+            id="win",
+            type="window",
+            offset_m=0.7,
+            width_m=0.5,
+            confirmed=True,
+        )
+    )
+    publish(client, b)
+    for position, y in ((1.2, 2.7), (1.6, 3.0), (2.1, 3.6), (0.1, 1.6)):
+        body = layout()
+        body["layout"]["connections"][0]["to_offset_m"] = position
+        body["layout"]["rooms"][1]["origin_y_m"] = y
+        assert client.put(URL + "/layout", json=body).status_code == 422
+    assert client.get(URL).json()["layout"] is None

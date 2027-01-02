@@ -252,6 +252,7 @@ def change_room(b: Id, r: Id, body: RoomChange, uid: str = Depends(user)):
                 cleared = dict(
                     layout, rooms=[], total_area_m2=0, version=layout["version"] + 1
                 )
+                cleared.pop("entrance", None)
                 data["layout"] = cleared
             elif body.clear_layout_version is not None:
                 raise HTTPException(409, "Planimetria cambiata")
@@ -286,7 +287,7 @@ def update_layout(b: Id, body: LayoutUpdate, uid: str = Depends(user)):
             if key in data["rooms"] and not data["rooms"][key].get("trashed")
         }
         validate_layout(layout, rooms)
-        result = layout.model_dump()
+        result = layout.model_dump(exclude_none=True)
         result["version"] = version + 1
         data["layout"] = result
         return result

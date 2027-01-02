@@ -154,6 +154,12 @@ class Connection(Model):
     from_door_id: Id
     to_room_id: Id
     to_door_id: Id
+    to_offset_m: Length | None = None
+
+
+class Entrance(Model):
+    room_id: Id
+    door_id: Id
 
 
 class BuildingLayout(Model):
@@ -163,6 +169,7 @@ class BuildingLayout(Model):
     version: Version
     rooms: list[Placement] = Field(max_length=256)
     connections: list[Connection] = Field(max_length=512)
+    entrance: Entrance | None = None
     total_area_m2: float = Field(ge=0)
 
 

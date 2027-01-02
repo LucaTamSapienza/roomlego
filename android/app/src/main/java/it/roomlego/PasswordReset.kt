@@ -1,5 +1,11 @@
 package it.roomlego
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthException
 import java.io.IOException
@@ -25,5 +31,25 @@ internal fun passwordResetMessage(errorCode: String?, networkFailure: Boolean): 
         errorCode == null || errorCode == "ERROR_USER_NOT_FOUND" || errorCode == "ERROR_USER_DISABLED" ->
             "Se l’indirizzo è associato a un account, controlla la posta per impostare la password."
         else -> "Servizio temporaneamente indisponibile. Riprova più tardi."
+    }
+}
+
+@Composable
+internal fun PasswordReset(initial: String, close: () -> Unit, send: (String) -> Unit) {
+    var email by remember { mutableStateOf(initial) }
+    var tried by remember { mutableStateOf(false) }
+    val invalid = tried && !validResetEmail(email)
+    HomeDialog("Imposta o recupera password", close) {
+        OutlinedTextField(
+            email, { email = it }, Modifier.fillMaxWidth(), singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            label = { Text("Email") }, isError = invalid,
+            supportingText = { if (invalid) Text("Inserisci un indirizzo email valido.") }
+        )
+        Button({
+            tried = true
+            if (validResetEmail(email)) send(email)
+        }, Modifier.fillMaxWidth()) { Text("Invia link") }
+        TextButton(close) { Text("Annulla") }
     }
 }

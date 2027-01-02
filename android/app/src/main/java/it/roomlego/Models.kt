@@ -161,10 +161,16 @@ data class Layout(
     val version: Int = 0,
     val rooms: List<Placement> = emptyList(),
     val connections: List<Link> = emptyList(),
-    val totalAreaM2: Double = 0.0
+    val totalAreaM2: Double = 0.0,
+    val entrance: DoorRef? = null
 )
 
-data class Link(val fromRoomId: String, val fromDoorId: String, val toRoomId: String, val toDoorId: String)
+data class DoorRef(val roomId: String, val doorId: String)
+
+data class Link(
+    val fromRoomId: String, val fromDoorId: String, val toRoomId: String, val toDoorId: String,
+    val toOffsetM: Double? = null
+)
 
 data class Point(val x: Double, val y: Double) {
     operator fun plus(other: Point) = Point(x + other.x, y + other.y)
@@ -217,12 +223,13 @@ fun Geometry.onWall(wall: String, offset: Double) = when (wall) {
 }
 
 data class Door(val room: Floorplan, val opening: Opening) {
+    val ref get() = DoorRef(room.roomId, opening.id)
     val center get() = room.geometry.onWall(opening.wallId, opening.offsetM)
     val direction get() = (opening.wallId.last().digitToInt() - 1) * 90
 }
 
 fun Layout.freeDoors(room: Floorplan) = room.openings.filter { door ->
-    door.type == "door" && door.confirmed && connections.none {
+    door.type == "door" && door.confirmed && entrance != DoorRef(room.roomId, door.id) && connections.none {
         (it.fromRoomId == room.roomId && it.fromDoorId == door.id) ||
             (it.toRoomId == room.roomId && it.toDoorId == door.id)
     }

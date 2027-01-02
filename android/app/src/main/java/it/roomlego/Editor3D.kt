@@ -5,9 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.ui.unit.dp
 
 // Only an editable single room supplies these actions. History, dialogs and
 // persistence are owned by Editor so closing the viewer never forks the draft.
@@ -40,13 +38,6 @@ internal class Touch3D {
     }
 }
 
-@Composable
-internal fun RowScope.OpeningButtons(enabled: Boolean, add: (OpeningKind) -> Unit) {
-    for (kind in listOf(OpeningKind.DOOR, OpeningKind.WINDOW)) {
-        EditorAction(kind.label, { add(kind) }, Modifier.weight(1f), enabled, icon = Icons.Default.Add)
-    }
-}
-
 // Report a large overlap without automatically removing stacked furniture.
 internal fun Floorplan.overlap3D(selected: PlanElement.Item): Furniture? {
     val placement = Placement(roomId)
@@ -65,7 +56,6 @@ internal fun EditControls(edit: Edit3D, touch: Touch3D) {
     val plan = edit.plan
     val target = edit.selected
     val enabled = edit.enabled
-    val colors = MaterialTheme.colorScheme
     val overlap = remember(plan, target) {
         (target as? PlanElement.Item)?.let { plan.overlap3D(it) }
     }
@@ -75,46 +65,38 @@ internal fun EditControls(edit: Edit3D, touch: Touch3D) {
         overlap != null -> "Sovrapposizione con ${overlap.name.lowercase()}"
         else -> null
     }
-    InspectorHeading(plan, target, if (target != null) ({ edit.select(null) }) else null) {
-        if (target is PlanElement.Item || target is PlanElement.Aperture) {
-            EditorMenu { dismiss ->
-                EditorMenuItem("Seleziona più", dismiss, enabled, action = edit.batch.begin)
-                EditorMenuItem("Elimina", dismiss, enabled, destructive = true, action = edit.delete)
-            }
-        }
-    }
-    AdaptiveEditorRow {
-        when (target) {
-            null -> {
-                EditorAction("Aggiungi", edit.add, Modifier.weight(1.1f), enabled, primary = true, icon = Icons.Default.Add)
-                EditorAction("Elenco", edit.list, Modifier.weight(.95f), enabled, icon = Icons.AutoMirrored.Filled.List)
-                if (plan.furniture.isNotEmpty() || plan.openings.isNotEmpty()) {
-                    EditorAction("Seleziona più", edit.batch.begin, Modifier.weight(1.15f), enabled)
-                }
-            }
-            is PlanElement.Wall -> OpeningButtons(enabled) { kind ->
-                val desired = touch.offset?.takeIf { it.first == target.id }?.second
-                    ?: plan.geometry.length(target.id) / 2
-                val opening = plan.insertOpening(target.id, kind, desired)
-                if (opening == null) touch.error = "Serve più spazio su questa parete."
-                else edit.change(plan.replace(opening), PlanElement.Aperture(opening.id))
-            }
-            else -> {
-                EditorAction("Sposta", edit.move, Modifier.weight(1f), enabled, primary = true)
+    InspectorHeading(plan, target, if (target != null) ({ edit.select(null) }) else null,
+        hint, touch.error != null || overlap != null) {
+        EditorMenu { dismiss ->
+            if (target is PlanElement.Item || target is PlanElement.Aperture) {
+                EditorMenuItem("Misure", dismiss, enabled, action = edit.modify)
                 if (target is PlanElement.Item) {
-                    RotateAction(enabled) {
+                    EditorMenuItem("Ruota di 90°", dismiss, enabled) {
                         val item = plan.item(target).turn(plan.geometry)
-                        if (item == null) touch.error = "Spazio insufficiente per ruotare."
+                        if (item == null) touch.error = "Serve più spazio per ruotare."
                         else edit.change(plan.replace(item), target)
                     }
                 }
-                EditorAction("Misure", edit.modify, Modifier.weight(1f), enabled)
+                EditorMenuItem("Elimina", dismiss, enabled, destructive = true, action = edit.delete)
             }
+            if (plan.furniture.isNotEmpty() || plan.openings.isNotEmpty()) {
+                EditorMenuItem("Seleziona più elementi", dismiss, enabled, action = edit.batch.begin)
+            }
+            EditorMenuItem("Elenco", dismiss, enabled, action = edit.list)
         }
     }
-    Text(hint ?: if (target == null) "Tocca una parete o un oggetto per modificarlo."
-        else "Trascina per ruotare la vista. Pizzica per ingrandire.",
-        style = MaterialTheme.typography.editorMetric,
-        color = if (touch.error != null || overlap != null) colors.error else colors.onSurfaceVariant,
-        minLines = 2)
+    when (target) {
+        null -> EditorAction("Aggiungi", edit.add, Modifier.fillMaxWidth(), enabled, primary = true, icon = Icons.Default.Add)
+        is PlanElement.Wall -> {
+            val kinds = listOf(OpeningKind.DOOR, OpeningKind.WINDOW)
+            EditorChoice("Aggiungi apertura", kinds.map { it.label }, enabled) { index ->
+                val desired = touch.offset?.takeIf { it.first == target.id }?.second
+                    ?: plan.geometry.length(target.id) / 2
+                val opening = plan.insertOpening(target.id, kinds[index], desired)
+                if (opening == null) touch.error = "Scegli una parete con più spazio."
+                else edit.change(plan.replace(opening), PlanElement.Aperture(opening.id))
+            }
+        }
+        else -> EditorAction("Sposta", edit.move, Modifier.fillMaxWidth(), enabled, primary = true)
+    }
 }

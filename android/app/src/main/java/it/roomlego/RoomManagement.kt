@@ -65,7 +65,7 @@ internal fun Detail.applyChange(room: Floorplan, change: RoomChange, result: Roo
 
 internal fun Layout.replaceFirst(room: Floorplan): Layout {
     require(rooms.size == 1 && connections.isEmpty() && buildingId == room.buildingId)
-    return copy(rooms = emptyList()).first(room)
+    return copy(rooms = emptyList(), entrance = null).first(room)
 }
 
 private fun Link.touches(id: String) = fromRoomId == id || toRoomId == id
@@ -77,5 +77,6 @@ internal fun Layout.detach(id: String, plans: List<Floorplan>): Layout {
     require(canDetach(id)) { "Prima scollega le stanze che dipendono da questa." }
     val remaining = rooms.filterNot { it.roomId == id }
     return copy(rooms = remaining, connections = connections.filterNot { it.touches(id) },
+        entrance = entrance?.takeUnless { it.roomId == id },
         totalAreaM2 = remaining.sumOf { p -> plans.single { it.roomId == p.roomId }.geometry.areaM2 })
 }

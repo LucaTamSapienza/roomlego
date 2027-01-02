@@ -2,7 +2,6 @@ package it.roomlego
 
 import android.graphics.Bitmap
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,23 +10,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -35,17 +36,21 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.abs
@@ -82,41 +87,40 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
         if (sending != null) UploadDialog(sending)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
-                if (ui.page != Page.EDIT) {
-                    ScreenHeader(ui, blocked, back) { model.go(Page.SETTINGS) }
-                }
-                if (blocked && sending == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 key(ui.page, ui.selected, ui.room?.confirmed) {
-                    if (ui.page == Page.EDIT) {
-                        Editor(ui, model, back)
-                    } else {
-                        val scroll = rememberScrollState()
-                        LaunchedEffect(ui.message) {
-                            if (ui.message != null) scroll.scrollTo(0)
-                        }
-                        Column(
-                            Modifier.weight(1f).verticalScroll(scroll).padding(top = 16.dp, bottom = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            if (sending == null) ui.message?.let { Feedback(it, ui.failed || ui.conflict) }
-                            ui.listenerError?.let { Feedback(it, error = true) }
-                            if (ui.conflict) {
-                                OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
+                    when (ui.page) {
+                        Page.EDIT -> Editor(ui, model, back)
+                        Page.LAYOUT -> Builder(ui, model)
+                        else -> {
+                            if (blocked && sending == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val scroll = rememberScrollState()
+                            LaunchedEffect(ui.message) {
+                                if (ui.message != null) scroll.scrollTo(0)
                             }
-                            when (ui.page) {
-                                Page.HOME -> Home(ui, model)
-                                Page.SETTINGS -> Settings(ui, model, darkMode, setDarkMode)
-                                Page.BUILDING -> BuildingScreen(ui, model) { draft ->
-                                    sendingId = draft.requestId
-                                    model.upload(draft)
+                            Column(
+                                Modifier.weight(1f).verticalScroll(scroll).padding(bottom = 24.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (ui.page != Page.BUILDING) ScreenHeader(ui, blocked, back, model)
+                                if (sending == null) ui.message?.let { Feedback(it, ui.failed || ui.conflict) }
+                                if (ui.page != Page.BUILDING) ui.listenerError?.let { Feedback(it, error = true) }
+                                if (ui.conflict) {
+                                    OutlinedButton(model::refresh, enabled = !blocked) { Text("Ricarica dal Cloud") }
                                 }
-                                Page.NEW -> formState.SaveableStateProvider("newRoom") {
-                                    RoomForm(ui.canUseTestImages, model::start)
+                                when (ui.page) {
+                                    Page.HOME -> Home(ui, model)
+                                    Page.SETTINGS -> Settings(ui, model, darkMode, setDarkMode)
+                                    Page.BUILDING -> BuildingScreen(ui, model, back) { draft ->
+                                        sendingId = draft.requestId
+                                        model.upload(draft)
+                                    }
+                                    Page.NEW -> formState.SaveableStateProvider("newRoom") {
+                                        RoomForm(ui.canUseTestImages, model::start)
+                                    }
+                                    Page.CAPTURE -> camera()
+                                    Page.EDIT, Page.LAYOUT -> Unit
+                                    Page.LAB -> Lab(ui, model)
                                 }
-                                Page.CAPTURE -> camera()
-                                Page.EDIT -> Unit
-                                Page.LAYOUT -> Builder(ui, model)
-                                Page.LAB -> Lab(ui, model)
                             }
                         }
                     }
@@ -127,34 +131,46 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
 }
 
 @Composable
-private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, settings: () -> Unit) {
+private fun ScreenHeader(ui: Ui, blocked: Boolean, back: () -> Unit, model: RoomModel) {
+    val home = ui.page == Page.HOME
+    val label = when (ui.page) {
+        Page.HOME -> if (ui.uid.isEmpty()) "RoomLego" else "Edifici"
+        Page.SETTINGS -> "Impostazioni"
+        Page.LAB -> "Prestazioni"
+        Page.CAPTURE -> "Scansione"
+        else -> ui.detail?.name.orEmpty()
+    }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        Modifier.fillMaxWidth().heightIn(min = 60.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (ui.page == Page.HOME) {
+        if (home) {
             Image(painterResource(R.drawable.roomlego), null, Modifier.size(36.dp))
-            Text("RoomLego", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(settings, enabled = !blocked, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("Impostazioni")
-            }
         } else {
-            TextButton(back, enabled = !blocked, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("‹ Indietro")
-            }
-            val label = when (ui.page) {
-                Page.SETTINGS -> "Impostazioni"
-                Page.BUILDING -> "Edifici"
-                Page.LAB -> "Prestazioni"
-                Page.CAPTURE -> "Scansione"
-                else -> ui.detail?.name.orEmpty()
-            }
-            Text(label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium)
+            EditorIcon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro", !blocked, back)
+        }
+        Text(label, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        if (home) {
+            if (ui.uid.isNotEmpty()) EditorIcon(Icons.Default.Refresh, "Aggiorna edifici", !blocked, model::refresh)
+            EditorIcon(Icons.Default.Settings, "Impostazioni", !blocked) { model.go(Page.SETTINGS) }
         }
     }
-    HorizontalDivider()
+}
+
+@Composable
+internal fun HomeDialog(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = close) {
+        Surface(shape = MaterialTheme.shapes.large) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                content()
+            }
+        }
+    }
 }
 
 @Composable
@@ -162,11 +178,11 @@ private fun Feedback(message: String, error: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.small,
         color = if (error) colors.errorContainer else colors.primaryContainer,
         contentColor = if (error) colors.onErrorContainer else colors.onPrimaryContainer
     ) {
-        Text(message, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+        Text(message, Modifier.padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -177,50 +193,45 @@ fun Title(value: String) {
 
 @Composable
 private fun Home(ui: Ui, model: RoomModel) {
-    val colors = MaterialTheme.colorScheme
     if (ui.uid.isEmpty()) {
-        BlueprintHeader("ROOMLEGO", "Dal video alla pianta", "Rileva una stanza, controlla le misure e uniscila alle altre in 2D e 3D.", large = true)
         if (model.firebaseReady) {
             FirebaseLogin(ui.busy, model)
         } else if (demoUsers.isEmpty()) {
-            Text("Configura Firebase per accedere.")
+            Text("Accedi dopo aver configurato Firebase.")
         }
         if (demoUsers.isNotEmpty()) {
-            var showDemo by rememberSaveable { mutableStateOf(!model.firebaseReady) }
+            var showDemo by rememberSaveable { mutableStateOf(false) }
+            val open = { showDemo = true }
             if (model.firebaseReady) {
-                HorizontalDivider()
-                TextButton({ showDemo = !showDemo }, Modifier.fillMaxWidth()) {
-                    Text(if (showDemo) "Nascondi demo" else "Apri demo locale")
+                TextButton(open, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Apri demo locale") }
+            } else {
+                Button(open, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Apri demo locale") }
+            }
+            if (showDemo) HomeDialog("Demo locale", { showDemo = false }) {
+                for (uid in demoUsers) {
+                    OutlinedButton({
+                        showDemo = false
+                        model.loginDemo(uid)
+                    }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+                        Text(uid.replaceFirstChar { it.uppercase() })
+                    }
                 }
-            } else SectionHeading("Demo locale")
-            if (showDemo) for (uid in demoUsers) {
-                OutlinedButton({ model.loginDemo(uid) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
-                    Text(uid.replaceFirstChar { it.uppercase() })
-                }
+                TextButton({ showDemo = false }) { Text("Annulla") }
             }
         }
         return
     }
-    val count = ui.buildings.size
-    BlueprintHeader(if (ui.demo) "DEMO LOCALE" else "AREA PERSONALE", "Edifici",
-        if (count == 0) "Qui trovi gli spazi condivisi con te."
-        else if (count == 1) "1 edificio condiviso" else "$count edifici condivisi", large = true)
-    SectionHeading("I tuoi spazi") {
-        TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
-    }
+    if (ui.demo) Text("Demo locale", color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (ui.buildings.isEmpty()) {
-        Text(if (ui.busy) "Caricamento degli edifici…" else "Tocca Aggiorna per cercare gli edifici a cui hai accesso.",
-            color = colors.onSurfaceVariant)
+        Text(if (ui.busy) "Caricamento…" else "Nessun edificio condiviso. Tocca Aggiorna per riprovare.")
     }
     for (building in ui.buildings) {
         val members = building.members.size
         EntryCard(building.name, enabled = !ui.busy, onClick = { model.open(building) }) {
             Text(if (members == 1) "1 membro" else "$members membri",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    HorizontalDivider()
-    TextButton(model::logout, enabled = !ui.busy) { Text("Cambia account") }
 }
 
 @Composable
@@ -233,21 +244,27 @@ private fun EntryCard(
     details: @Composable ColumnScope.() -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, colors.outlineVariant)
-    ) {
-        Row(
-            Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            if (room != null) RoomThumbnail(room) else BuildingIcon()
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
-                details()
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(onClick = onClick, enabled = enabled, modifier = Modifier.weight(1f)) {
+                BoxWithConstraints(Modifier.padding(12.dp)) {
+                    val spacious = maxWidth >= 200.dp && LocalDensity.current.fontScale < 1.6f
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (spacious) {
+                            if (room != null) RoomThumbnail(room) else BuildingIcon()
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(name, style = MaterialTheme.typography.titleMedium)
+                            details()
+                        }
+                        if (spacious && actions == null) Text("›", style = MaterialTheme.typography.titleLarge, color = colors.primary)
+                    }
+                }
             }
             if (actions != null) actions()
-            else Text("›", style = MaterialTheme.typography.headlineSmall, color = colors.primary)
         }
     }
 }
@@ -255,7 +272,7 @@ private fun EntryCard(
 @Composable
 private fun BuildingIcon() {
     val colors = MaterialTheme.colorScheme
-    Canvas(Modifier.size(52.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp)).padding(12.dp)) {
+    Canvas(Modifier.size(52.dp).background(colors.primaryContainer, MaterialTheme.shapes.small).padding(12.dp)) {
         val unit = size.width / 7f
         val ink = colors.onPrimaryContainer
         val stroke = Stroke(1.7.dp.toPx())
@@ -280,9 +297,12 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var passwordFocused by remember { mutableStateOf(false) }
+    val emailFocus = remember { FocusRequester() }
     val passwordFocus = remember { FocusRequester() }
     val passwordGroup = remember { BringIntoViewRequester() }
     val focus = LocalFocusManager.current
+    var reset by remember { mutableStateOf(false) }
+    var tried by remember { mutableStateOf(false) }
     val canLogin = !busy && email.isNotBlank() && password.isNotBlank()
 
     fun next() {
@@ -290,7 +310,11 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
     }
 
     fun login() {
-        if (!canLogin) return
+        tried = true
+        if (!canLogin) {
+            if (email.isBlank()) emailFocus.requestFocus() else passwordFocus.requestFocus()
+            return
+        }
         focus.clearFocus()
         model.login(email, password)
     }
@@ -298,8 +322,10 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
     OutlinedTextField(
         value = email,
         onValueChange = { email = it },
-        modifier = Modifier.fillMaxWidth().onEnter(action = ::next),
+        modifier = Modifier.fillMaxWidth().focusRequester(emailFocus).onEnter(action = ::next),
         label = { Text("Email") },
+        isError = tried && email.isBlank(),
+        supportingText = { if (tried && email.isBlank()) Text("Inserisci l’email.") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
         keyboardActions = KeyboardActions(onNext = { next() }, onDone = { next() })
@@ -318,28 +344,30 @@ private fun FirebaseLogin(busy: Boolean, model: RoomModel) {
                 .onFocusChanged { passwordFocused = it.isFocused }
                 .onEnter(enabled = passwordFocused, action = ::login),
             label = { Text("Password") },
+            isError = tried && password.isBlank(),
+            supportingText = { if (tried && password.isBlank()) Text("Inserisci la password.") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { login() }),
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                TextButton(onClick = { showPassword = !showPassword }) {
-                    Text(if (showPassword) "Nascondi" else "Mostra")
-                }
-            }
         )
-        Button(::login, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = canLogin, shape = MaterialTheme.shapes.medium) {
+        TextButton({ showPassword = !showPassword }, Modifier.align(Alignment.End)) {
+            Text(if (showPassword) "Nascondi password" else "Mostra password")
+        }
+        Button(::login, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = !busy, shape = MaterialTheme.shapes.medium) {
             Text("Accedi")
         }
     }
-    TextButton(
-        onClick = {
-            focus.clearFocus()
-            model.resetPassword(email)
-        },
-        enabled = !busy && validResetEmail(email)
-    ) {
+    TextButton({
+        focus.clearFocus()
+        reset = true
+    }, Modifier.fillMaxWidth(), enabled = !busy) {
         Text("Imposta o recupera password")
+    }
+    if (reset) PasswordReset(email, { reset = false }) {
+        email = it
+        reset = false
+        model.resetPassword(it)
     }
 }
 
@@ -348,13 +376,9 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
     var edge by remember { mutableStateOf(ui.servers.edge) }
     var cloud by remember { mutableStateOf(ui.servers.cloud) }
     var vision by remember { mutableStateOf(ui.servers.vision) }
-    BlueprintHeader("PREFERENZE", "Aspetto e servizi",
-        if (ui.demo) "Stai usando la demo locale." else "Le immagini della scansione vanno al computer Edge.")
-    SectionHeading("Aspetto")
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
+    var servers by rememberSaveable { mutableStateOf(false) }
+    if (ui.demo) Text("Demo locale")
+    Surface(shape = MaterialTheme.shapes.medium) {
         Row(
             Modifier.fillMaxWidth()
                 .toggleable(darkMode, role = Role.Switch, onValueChange = setDarkMode)
@@ -365,93 +389,171 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
             Switch(checked = darkMode, onCheckedChange = null)
         }
     }
-    Spacer(Modifier.height(8.dp))
-    SectionHeading("Server")
-    OutlinedButton(model::checkServers, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-        enabled = !ui.busy && edge == ui.servers.edge && cloud == ui.servers.cloud && vision == ui.servers.vision) {
-        Text("Verifica connessione")
+    OutlinedButton({ servers = !servers }, Modifier.fillMaxWidth()) {
+        Text(if (servers) "Nascondi server" else "Configura server")
     }
-    Text(if (ui.demo) "Demo locale · HTTP o HTTPS" else "Usa indirizzi HTTPS completi.")
-    OutlinedTextField(edge, { edge = it }, label = { Text("Edge") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(cloud, { cloud = it }, label = { Text("Cloud") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(vision, { vision = it }, label = { Text("Cloud Vision · prove") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
-    Button({ model.configure(edge, cloud, vision) }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Salva indirizzi") }
+    if (servers) {
+        Text(if (ui.demo) "Usa indirizzi HTTP o HTTPS." else "Usa indirizzi HTTPS. Le foto vanno al server Edge.")
+        OutlinedTextField(edge, { edge = it }, label = { Text("Edge") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(cloud, { cloud = it }, label = { Text("Cloud") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(vision, { vision = it }, label = { Text("Cloud Vision") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        val changed = edge != ui.servers.edge || cloud != ui.servers.cloud || vision != ui.servers.vision
+        if (changed) {
+            Button({ model.configure(edge, cloud, vision) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+                Text("Salva indirizzi")
+            }
+        } else {
+            Button(model::checkServers, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Verifica connessione") }
+        }
+    }
     if (ui.uid.isNotBlank()) {
-        HorizontalDivider()
-        SectionHeading("Account", ui.uid)
+        Spacer(Modifier.height(8.dp))
+        Text("Account", style = MaterialTheme.typography.titleMedium)
+        Text(ui.uid, color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(model::logout, enabled = !ui.busy) { Text("Cambia account") }
     }
 }
 
+private enum class BuildingPanel { TRASH, ARCHIVE, NOTIFICATIONS }
+
 @Composable
-private fun BuildingScreen(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
+private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, upload: (Draft) -> Unit) {
     val detail = ui.detail!!
     val colors = MaterialTheme.colorScheme
-    val confirmed = detail.rooms.filter { it.confirmed }
-    val area = confirmed.sumOf { it.geometry.areaM2 }
-    val summary = when (confirmed.size) {
-        0 -> "Nessuna stanza confermata"
-        1 -> "1 stanza confermata · ${number(area)} m²"
-        else -> "${confirmed.size} stanze confermate · ${number(area)} m²"
+    val trashCount = detail.trash.orEmpty().count { it.authorUid == ui.uid }
+    var panel by rememberSaveable { mutableStateOf<BuildingPanel?>(null) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable(detail.buildingId) { mutableStateOf("") }
+    val clearSearch = {
+        query = ""
+        searching = false
     }
-    BlueprintHeader("EDIFICIO", detail.name, summary, large = ui.drafts.isEmpty())
-    ui.remoteUpdate?.let { Feedback(it) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val action = Modifier.weight(1f).heightIn(min = 54.dp)
-        Button({ model.go(Page.NEW) }, action, enabled = !ui.busy, shape = MaterialTheme.shapes.medium,
-            contentPadding = PaddingValues(8.dp)) { Text("Nuova stanza") }
-        OutlinedButton({ model.go(Page.LAYOUT) }, action, enabled = !ui.busy, shape = MaterialTheme.shapes.medium,
-            contentPadding = PaddingValues(8.dp)) {
-            Text(if (ui.layoutDraft != null) "Riprendi bozza 2D" else "Planimetria 2D")
+    androidx.activity.compose.BackHandler(searching && !ui.busy, onBack = clearSearch)
+    val close = { panel = null }
+
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+        EditorIcon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro", !ui.busy, if (searching) clearSearch else back)
+        Text(detail.name, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+        EditorMenu("Azioni edificio", !ui.busy) { dismiss ->
+            EditorMenuItem("Aggiorna", dismiss) { model.refresh() }
+            if (trashCount > 0) EditorMenuItem("Cestino ($trashCount)", dismiss) { panel = BuildingPanel.TRASH }
+            if (ui.captures.isNotEmpty()) {
+                EditorMenuItem("Copie private (${ui.captures.size})", dismiss) { panel = BuildingPanel.ARCHIVE }
+            }
+            if (!ui.demo && model.firebaseReady) {
+                EditorMenuItem("Notifiche", dismiss) { panel = BuildingPanel.NOTIFICATIONS }
+            }
+            EditorMenuItem("Prestazioni", dismiss) { model.go(Page.LAB) }
         }
     }
-    if (ui.drafts.isNotEmpty()) {
-        SectionHeading("Bozze sul telefono")
-        for (draft in ui.drafts) key(draft.requestId) { DraftCard(draft, ui, model, upload) }
+    when (panel) {
+        BuildingPanel.TRASH -> HomeDialog("Cestino", close) {
+            RoomTrash(ui, model) {
+                close()
+                clearSearch()
+            }
+            TextButton(close) { Text("Chiudi") }
+        }
+        BuildingPanel.ARCHIVE -> HomeDialog("Copie private", close) {
+            CaptureList(ui, model, close)
+            TextButton(close) { Text("Chiudi") }
+        }
+        BuildingPanel.NOTIFICATIONS -> HomeDialog("Notifiche", close) {
+            NotificationSettings(ui, model)
+            TextButton(close) { Text("Chiudi") }
+        }
+        null -> Unit
     }
-    SectionHeading("Stanze") {
+
+    ui.listenerError?.let { Feedback(it, error = true) }
+    ui.remoteUpdate?.let {
+        Feedback(it)
         TextButton(model::refresh, enabled = !ui.busy) { Text("Aggiorna") }
     }
-    var query by rememberSaveable(detail.buildingId) { mutableStateOf("") }
+    val confirmed = detail.rooms.filter { it.confirmed }
+    if (confirmed.isNotEmpty()) {
+        val count = if (confirmed.size == 1) "1 stanza confermata" else "${confirmed.size} stanze confermate"
+        Text("$count · ${number(confirmed.sumOf { it.geometry.areaM2 })} m²",
+            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+    }
+    val layout = if (ui.layoutDraft != null) "Riprendi bozza 2D" else "Planimetria 2D"
+    val canBuild = confirmed.isNotEmpty() || ui.layoutDraft != null
+    val newRoom = { model.go(Page.NEW) }
+    val openLayout = { model.go(Page.LAYOUT) }
+    if (ui.drafts.isNotEmpty()) {
+        Drafts(ui, model, upload)
+        OutlinedButton(openLayout, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text(layout) }
+        TextButton(newRoom, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Nuova stanza") }
+    } else if (canBuild) {
+        Button(openLayout, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text(layout) }
+        OutlinedButton(newRoom, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Nuova stanza") }
+    } else {
+        Button(newRoom, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Nuova stanza") }
+        OutlinedButton(openLayout, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text(layout) }
+    }
+    if (detail.rooms.isEmpty()) {
+        if (ui.drafts.isEmpty()) Text("Aggiungi la prima stanza per iniziare.", color = colors.onSurfaceVariant)
+        return
+    }
     val canSearch = detail.rooms.size > 4
-    if (canSearch) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-        singleLine = true, label = { Text("Cerca una stanza") },
-        trailingIcon = { if (query.isNotEmpty()) TextButton({ query = "" }) { Text("Cancella") } })
-    val rooms = detail.rooms.filter { !canSearch || it.roomName.contains(query.trim(), ignoreCase = true) }
-    if (rooms.isEmpty() && detail.rooms.isNotEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Stanze", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        if (canSearch) {
+            if (searching) TextButton(clearSearch) { Text("Chiudi ricerca") }
+            else EditorIcon(Icons.Default.Search, "Cerca stanza") { searching = true }
+        }
+    }
+    if (canSearch && searching) {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+            singleLine = true, label = { Text("Cerca una stanza") })
+    }
+    val rooms = detail.rooms.filter { !canSearch || !searching || it.roomName.contains(query.trim(), ignoreCase = true) }
+    if (rooms.isEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
     for (room in rooms) key(room.requestId) {
         EntryCard(room.roomName, enabled = !ui.busy, onClick = { model.edit(room) }, room = room,
             actions = if (room.authorUid == ui.uid) {
-                { RoomActions(room, ui, model) { query = "" } }
+                { RoomActions(room, ui, model, clearSearch) }
             } else null
         ) {
             val status = when {
                 detail.layout.containsRoom(room) -> "In planimetria"
                 room.confirmed -> "Confermata"
                 room.syncStatus == "PENDING_SYNC" -> "In attesa di sincronizzazione"
-                else -> "Proposta sincronizzata"
+                else -> "Proposta"
             }
-            val statusColor = when {
-                room.confirmed -> colors.primary
-                room.syncStatus == "PENDING_SYNC" -> colors.tertiary
-                else -> colors.secondary
-            }
-            Text(status, style = MaterialTheme.typography.labelLarge, color = statusColor)
-            val owner = if (room.authorUid == ui.uid) "La tua stanza" else "Altro membro"
-            Text("${number(room.geometry.areaM2)} m² · $owner",
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text(status, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            val owner = if (room.authorUid == ui.uid) "Tua" else "Condivisa"
+            Text("${number(room.geometry.areaM2)} m² · $owner", style = MaterialTheme.typography.bodyMedium)
         }
     }
-    if (detail.rooms.isEmpty()) {
-        Text("Qui troverai le stanze dell’edificio e le proposte condivise.", color = colors.onSurfaceVariant)
+}
+
+@Composable
+private fun Drafts(ui: Ui, model: RoomModel, upload: (Draft) -> Unit) {
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val draft = ui.drafts.find { it.requestId == selected } ?: ui.drafts.first()
+    key(draft.requestId) { DraftCard(draft, ui, model, upload) }
+    if (ui.drafts.size > 1) {
+        TextButton({ choosing = true }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+            Text("Altre bozze (${ui.drafts.size - 1})")
+        }
+        if (choosing) HomeDialog("Bozze sul telefono", { choosing = false }) {
+            for (item in ui.drafts) {
+                val suffix = if (ui.drafts.count { it.name == item.name } > 1) " · ${item.requestId.take(8)}" else ""
+                OutlinedButton({
+                    selected = item.requestId
+                    choosing = false
+                }, Modifier.fillMaxWidth()) {
+                    Text("${item.name}$suffix · ${item.count} foto")
+                }
+            }
+            TextButton({ choosing = false }) { Text("Chiudi") }
+        }
     }
-    RoomTrash(ui, model) { query = "" }
-    HorizontalDivider()
-    SectionHeading("Strumenti")
-    if (ui.captures.isNotEmpty()) CaptureList(ui, model)
-    if (!ui.demo && model.firebaseReady && !ui.busy) NotificationSettings(ui, model)
-    TextButton({ model.go(Page.LAB) }, enabled = !ui.busy) { Text("Prove di prestazioni") }
 }
 
 @Composable
@@ -460,128 +562,104 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel, upload: (Draft) ->
     var discard by rememberSaveable { mutableStateOf(false) }
     var save by rememberSaveable { mutableStateOf(false) }
     val received = ui.detail!!.rooms.any { it.requestId == draft.requestId && it.authorUid == ui.uid }
-    val complete = draft.complete
     val saved = ui.captures.any { it.id == draft.requestId }
     val suffix = if (ui.drafts.count { it.name == draft.name } > 1) " · ${draft.requestId.take(8)}" else ""
-    Surface(
-        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant)
-    ) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(draft.name + suffix, style = MaterialTheme.typography.titleLarge)
-            LinearProgressIndicator(
-                progress = { if (complete) 1f else (draft.count.toFloat() / FRAME_COUNT).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            val status = when {
-                received -> "Proposta già ricevuta"
-                complete -> "Pronta per l’invio"
-                draft.resumable -> "Scansione da completare"
-                else -> "Scansione incompleta"
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(draft.name + suffix, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                EditorMenu("Azioni bozza di ${draft.name}", !ui.busy) { dismiss ->
+                    if (draft.complete && !received && !saved) {
+                        EditorMenuItem("Salva copia privata", dismiss) { save = true }
+                    }
+                    EditorMenuItem("Elimina bozza", dismiss, destructive = true) { discard = true }
+                }
             }
-            Text("$status · ${draft.count}/${if (complete) draft.count else FRAME_COUNT} foto", style = MaterialTheme.typography.titleMedium,
-                color = if (complete) colors.primary else colors.tertiary)
+            val status = when {
+                received -> "Proposta ricevuta. Puoi eliminare la bozza."
+                draft.complete -> "Bozza pronta"
+                draft.resumable -> "Bozza · ${draft.count} di $FRAME_COUNT foto"
+                else -> "Bozza incompleta · ${draft.count} foto"
+            }
+            Text(status, style = MaterialTheme.typography.bodyMedium)
             if (draft.synthetic) Text("Immagini di test", color = colors.onSurfaceVariant)
             draft.closureDegrees?.let {
                 Text(closureSummary(it, draft.partialClosure), color = if (it > 5) colors.error else colors.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium)
             }
             when {
-                received -> Text("Puoi eliminare le foto della bozza dal telefono.")
-                complete -> {
-                    HorizontalDivider()
-                    if (saved) {
-                        Text("Copia privata salvata · ${draft.requestId.take(8)}", color = colors.primary,
-                            style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        Text("Dopo la ricostruzione, l’app elimina le foto della bozza. " +
-                            "Per riutilizzarle, salva prima una copia privata sul telefono.",
-                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                        OutlinedButton({ save = true }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
-                            Text("Conserva una copia per le prove")
-                        }
+                received -> Unit
+                draft.complete -> {
+                    Text(if (saved) "Copia privata salvata." else "Dopo l’invio le foto saranno eliminate. Puoi salvare una copia dal menu.",
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    Button({ upload(draft) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
+                        Text("Invia ${draft.count} foto")
                     }
-                    Button(
-                        onClick = { upload(draft) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        enabled = !ui.busy
-                    ) { Text("Invia ${draft.count} foto") }
                 }
                 draft.resumable -> Button({ model.resume(draft) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
                     Text("Riprendi scansione")
                 }
             }
-            TextButton({ discard = true }, enabled = !ui.busy, modifier = Modifier.align(Alignment.End)) {
-                Text("Elimina bozza", color = if (ui.busy) Color.Unspecified else colors.error)
-            }
         }
     }
-    if (discard) AlertDialog(
-        onDismissRequest = { discard = false },
-        title = { Text("Eliminare la bozza?") },
-        text = { Text("Le foto della bozza di ${draft.name} saranno cancellate.") },
-        confirmButton = { TextButton({ discard = false; model.discard(draft) }) { Text("Elimina") } },
-        dismissButton = { TextButton({ discard = false }) { Text("Annulla") } }
-    )
-    if (save) AlertDialog(
-        onDismissRequest = { save = false },
-        title = { Text("Conservare gli scatti?") },
-        text = {
-            Text("Le ${draft.count} foto di ${draft.name} e i dati della scansione resteranno nell’archivio privato " +
-                "dell’app anche dopo l’invio, l’eliminazione della bozza o la disconnessione. " +
-                "Per ritrovare o eliminare la copia, usa lo stesso account, servizio ed edificio.",
-                Modifier.verticalScroll(rememberScrollState()))
-        },
-        confirmButton = { TextButton({ save = false; model.saveCapture(draft) }) { Text("Salva copia") } },
-        dismissButton = { TextButton({ save = false }) { Text("Annulla") } }
-    )
+    if (discard) HomeDialog("Eliminare la bozza?", { discard = false }) {
+        Text("Le foto di ${draft.name} saranno eliminate dal telefono.")
+        TextButton({
+            discard = false
+            model.discard(draft)
+        }, enabled = !ui.busy) { Text("Elimina", color = colors.error) }
+        TextButton({ discard = false }) { Text("Annulla") }
+    }
+    if (save) HomeDialog("Salvare una copia?", { save = false }) {
+        Text("Le foto e i dati di ${draft.name} resteranno sul telefono anche dopo l’invio, l’eliminazione della bozza o la disconnessione.")
+        Text("Per ritrovare la copia usa lo stesso account, servizio ed edificio.")
+        Button({
+            save = false
+            model.saveCapture(draft)
+        }, Modifier.fillMaxWidth(), enabled = !ui.busy) { Text("Salva copia") }
+        TextButton({ save = false }) { Text("Annulla") }
+    }
 }
 
 @Composable
 private fun UploadDialog(draft: Draft) {
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text("Ricostruzione in corso") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(draft.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis)
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Il server riceve le ${draft.count} foto e prepara la pianta. Attendi qualche istante.")
-            }
-        },
-        confirmButton = {}
-    )
+    HomeDialog("Ricostruzione in corso", {}) {
+        Text(draft.name, style = MaterialTheme.typography.titleMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text("Il server riceve ${draft.count} foto e prepara la pianta.")
+    }
 }
 
 @Composable
-private fun CaptureList(ui: Ui, model: RoomModel) {
-    var expanded by remember(ui.scope, ui.detail?.buildingId) { mutableStateOf(false) }
-    TextButton({ expanded = !expanded }, enabled = !ui.busy) {
-        Text(if (expanded) "Nascondi copie private" else "Copie private per le prove (${ui.captures.size})")
-    }
-    if (!expanded) return
-    Text("Ogni prova crea una bozza da inviare a parte. Per esportare le copie sul Mac usa ADB con l’app di debug.",
-        style = MaterialTheme.typography.bodyMedium)
-    for (capture in ui.captures) {
-        var delete by remember(capture.id) { mutableStateOf(false) }
-        Text("${capture.name ?: "Copia illeggibile"} · ${capture.id.take(8)}", fontWeight = FontWeight.Bold)
+private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
+    Text("Crea una bozza per ripetere una prova.", style = MaterialTheme.typography.bodyMedium)
+    if (BuildConfig.DEBUG) Text("Per esportare le copie usa ADB.", style = MaterialTheme.typography.bodyMedium)
+    for (capture in ui.captures) key(capture.id) {
+        var delete by rememberSaveable { mutableStateOf(false) }
+        val name = capture.name ?: "Copia illeggibile"
+        val replay = capture.name != null && (!capture.synthetic || ui.canUseTestImages)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (capture.name != null && (!capture.synthetic || ui.canUseTestImages)) {
-                OutlinedButton({ model.replayCapture(capture) }, enabled = !ui.busy) { Text("Nuova bozza") }
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(capture.id.take(8), style = MaterialTheme.typography.bodyMedium)
             }
-            TextButton({ delete = true }, enabled = !ui.busy) { Text("Elimina copia") }
+            EditorMenu("Azioni copia di $name", !ui.busy) { dismiss ->
+                if (replay) EditorMenuItem("Crea bozza", dismiss) {
+                    close()
+                    model.replayCapture(capture)
+                }
+                EditorMenuItem("Elimina copia", dismiss, destructive = true) { delete = true }
+            }
         }
-        if (delete) AlertDialog(
-            onDismissRequest = { delete = false },
-            title = { Text("Eliminare la copia privata?") },
-            text = { Text("Saranno cancellati gli scatti archiviati (${capture.id.take(8)}). " +
-                "Per eliminare una bozza usa il comando nella sezione Bozze sul telefono.") },
-            confirmButton = {
-                TextButton({ delete = false; model.deleteCapture(capture) }) { Text("Elimina") }
-            },
-            dismissButton = { TextButton({ delete = false }) { Text("Annulla") } }
-        )
+        if (delete) HomeDialog("Eliminare la copia?", { delete = false }) {
+            Text("Le foto archiviate di $name saranno eliminate dal telefono.")
+            TextButton({
+                delete = false
+                close()
+                model.deleteCapture(capture)
+            }, enabled = !ui.busy) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
+            TextButton({ delete = false }) { Text("Annulla") }
+        }
     }
 }
 
@@ -595,66 +673,65 @@ internal fun CaptureScreen(
     startVideo: (Boolean) -> Unit, stopVideo: () -> Unit
 ) {
     val closing = burst.count in setOf(FRAME_COUNT, VIDEO_FRAME_COUNT)
-    val number = "Foto ${burst.count + 1}/$FRAME_COUNT"
     val calibration = burst.metadata.calibration
     val classroom = calibration?.classroom == true
     val colors = MaterialTheme.colorScheme
-    val board = Modifier.fillMaxWidth().height(captureHeight())
-        .clip(RoundedCornerShape(16.dp)).background(Color.Black)
-    var archive by remember(burst) { mutableStateOf(false) }
+    val board = Modifier.fillMaxWidth().height(captureHeight(video = guide != null))
+        .clip(MaterialTheme.shapes.medium).background(Color.Black)
+    val action = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    var archive by rememberSaveable(burst.id) { mutableStateOf(false) }
     var lensHeight by rememberSaveable(burst.id) { mutableDoubleStateOf(1.45) }
     var editHeight by remember(burst) { mutableStateOf(false) }
     val height = calibration?.cameraHeightM ?: lensHeight
 
-    if (guide == null) {
-        Text(burst.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
     if (closing) {
-        Text("${burst.count} foto salvate", style = MaterialTheme.typography.titleMedium)
+        CaptureHeading("${burst.count} foto salvate")
         if (reference == null || !sensorReady || !ready) {
             if (reference != null && error != null) {
                 Text(error, color = colors.error)
-                Button(retry, enabled = !busy) { Text("Riprova") }
+                Button(retry, enabled = !busy, modifier = action) { Text("Riprova") }
             }
-            TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Salta il controllo") }
+            TextButton(skipClosure, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Salta il controllo")
+            }
             return
         }
     }
     if (review != null) {
-        Text("$number · Nitidezza bassa", style = MaterialTheme.typography.titleMedium)
+        androidx.activity.compose.BackHandler(!busy) { repeat() }
+        CaptureHeading("Foto poco nitida")
+        CaptureProgress(burst.count, FRAME_COUNT)
         Image(review.image.asImageBitmap(), "Scatto da controllare", board, contentScale = ContentScale.Fit)
-        Text("Controlla i dettagli. Se la foto è mossa, ripeti lo scatto.")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(repeat, enabled = !busy) { Text("Ripeti") }
-            Button({ accept(review) }, Modifier.weight(1f), enabled = !busy) { Text("Usa comunque") }
+        Text("Controlla i dettagli della foto ${burst.count + 1} di $FRAME_COUNT.")
+        Button(repeat, enabled = !busy, modifier = action) { Text("Ripeti lo scatto") }
+        TextButton({ accept(review) }, Modifier.fillMaxWidth(), enabled = !busy) {
+            Text("Usa comunque")
         }
         return
     }
     if (!sensorReady) {
-        Text("Sensore di rotazione indisponibile.")
+        Text("Sensore di rotazione indisponibile. Torna indietro e riprova.", color = colors.error)
         return
     }
     if (error != null) Text(error, color = colors.error)
     if (!ready) {
         if (error == null) Text("Apertura della fotocamera…")
-        else Button(retry, enabled = !busy) { Text("Riprova") }
+        else Button(retry, enabled = !busy, modifier = action) { Text("Riprova") }
         return
     }
-    val action = Modifier.fillMaxWidth().heightIn(min = 56.dp)
     if (reference != null) {
-        if (!closing) Text("$number · Obiettivo ${targetAngle(burst.count)}°", fontWeight = FontWeight.Bold)
+        if (!closing) CaptureHeading("Ritrova la prima parete")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Prima foto")
-                Image(reference.asImageBitmap(), "Prima inquadratura", board, contentScale = ContentScale.Fit)
-            }
-            Column(Modifier.weight(1f)) {
-                Text("In diretta")
-                AndroidView(factory = { preview }, modifier = board)
-            }
+            Text("Prima foto", Modifier.weight(1f))
+            Text("In diretta", Modifier.weight(1f))
         }
-        Text(if (closing) "Completa il giro a destra e sovrapponi la prima inquadratura."
-            else "Torna al punto di partenza e inquadra la stessa parete della prima foto.")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Image(reference.asImageBitmap(), "Prima inquadratura", board.weight(1f), contentScale = ContentScale.Fit)
+            AndroidView(factory = { preview }, modifier = board.weight(1f))
+        }
+        Text(if (closing) "Completa il giro a destra e ritrova la prima inquadratura."
+            else "Torna al punto di partenza e inquadra la stessa parete.")
+        if (pose == null) Text("Tieni il telefono in verticale.")
         Button(if (closing) measureClosure else align, enabled = pose != null && !busy, modifier = action) {
             Text(if (closing) "Misura lo scarto" else "Allinea e continua")
         }
@@ -663,21 +740,28 @@ internal fun CaptureScreen(
         }
         return
     }
-    if (guide == null) {
-        if (videoMode) {
-            Text("Video guidato · $VIDEO_FRAME_COUNT foto", style = MaterialTheme.typography.titleMedium)
-        } else Guide(burst, pose)
-    }
-    val frame = if (guide == null) board else Modifier.fillMaxWidth().height(captureHeight(video = true))
-        .clip(RoundedCornerShape(16.dp)).background(Color.Black)
-    Box(frame) {
-        AndroidView(factory = { preview }, modifier = Modifier.matchParentSize())
-        if (guide != null) VideoGuide(guide, pose)
-    }
     if (guide != null) {
-        OutlinedButton(stopVideo, modifier = action) { Text("Annulla ripresa") }
+        var cancel by remember { mutableStateOf(false) }
+        androidx.activity.compose.BackHandler { cancel = true }
+        VideoGuide(guide, pose)
+        AndroidView(factory = { preview }, modifier = board)
+        TextButton({ cancel = true }, modifier = Modifier.fillMaxWidth()) { Text("Annulla ripresa") }
+        if (cancel) {
+            AlertDialog(
+                onDismissRequest = { cancel = false },
+                title = { Text("Annullare la ripresa?") },
+                text = { Text("Perderai le foto di questo giro.") },
+                confirmButton = {
+                    TextButton({ cancel = false; stopVideo() }) {
+                        Text("Annulla ripresa", color = colors.error)
+                    }
+                },
+                dismissButton = { TextButton({ cancel = false }) { Text("Continua") } }
+            )
+        }
         return
     }
+
     val openings = videoMode && !classroom
     val instruction = when {
         pose == null -> "Tieni il telefono in verticale."
@@ -685,51 +769,58 @@ internal fun CaptureScreen(
         openings -> openingHint(pose.pitch)
         else -> framingHint(pose, field, floorTarget(burst.metadata.declaredDimensionsM), height)
     }
-    CaptureTilt(pose, openings, instruction)
-    if (videoMode) {
-        Button({ startVideo(archive) }, enabled = pose != null && !busy, modifier = action) {
-            Text(if (busy) "Salvataggio…" else "Avvia video senza audio")
-        }
-    } else {
-        Button(shoot, enabled = pose != null && !busy, modifier = action) {
-            Text(if (busy) "Controllo nitidezza…" else "Scatta foto ${burst.count + 1}/$FRAME_COUNT")
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val title = if (videoMode) "Video guidato" else "Foto ${burst.count + 1} di $FRAME_COUNT"
+        CaptureHeading(title, Modifier.weight(1f))
+        EditorMenu("Opzioni di scansione", enabled = !busy) { dismiss ->
+            Text(burst.name, Modifier.padding(12.dp), style = MaterialTheme.typography.titleMedium)
+            if (burst.count == 0) {
+                EditorMenuItem(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato",
+                    dismiss, action = switchMode)
+            }
+            val lens = "Altezza della lente · ${lensMetres(height)}"
+            if (calibration == null) EditorMenuItem(lens, dismiss) { editHeight = true }
+            else Text(lens, Modifier.padding(12.dp))
+            if (openings && pose != null) {
+                field?.floorDistance(pose, height)?.let {
+                    Text("Pavimento visibile da circa ${lensMetres(it)}.", Modifier.padding(12.dp))
+                }
+            }
+            if (videoMode) {
+                DropdownMenuItem(
+                    text = { Text("Conserva foto e dati dei sensori sul telefono anche dopo l’invio") },
+                    leadingIcon = { Checkbox(archive, null) },
+                    onClick = { archive = !archive },
+                    modifier = Modifier.semantics {
+                        role = Role.Checkbox
+                        toggleableState = androidx.compose.ui.state.ToggleableState(archive)
+                    }
+                )
+            }
         }
     }
-    if (burst.count == 0) {
+    if (editHeight) LensHeightDialog(height, false, { editHeight = false }) {
+        lensHeight = it ?: 1.45
+        editHeight = false
+    }
+    if (videoMode) {
         val wall = if (classroom) "la lavagna" else "la parete frontale"
-        if (videoMode) {
-            Text("Inquadra $wall. Resta fermo fino alla prima foto, poi ruota lentamente a destra sul posto. Mantieni altezza e inclinazione.",
-                style = MaterialTheme.typography.bodyMedium)
-        }
-        OutlinedButton(switchMode, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(if (videoMode) "Passa alle 8 foto manuali" else "Passa al video guidato")
-        }
-    }
-    if (calibration == null) {
-        TextButton({ editHeight = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Altezza per la guida · ${lensMetres(height)}")
-        }
-        if (editHeight) LensHeightDialog(height, false, { editHeight = false }) {
-            lensHeight = it ?: 1.45
-            editHeight = false
-        }
+        Text("Inquadra $wall. Resta fermo fino al primo scatto, poi ruota lentamente a destra sul posto.")
     } else {
-        Text("Altezza dell’obiettivo · ${lensMetres(height)}", style = MaterialTheme.typography.bodyMedium)
+        Guide(burst, pose)
     }
-    if (openings && pose != null) {
-        field?.floorDistance(pose, height)?.let {
-            Text("Pavimento visibile da circa ${lensMetres(it)} di distanza.", style = MaterialTheme.typography.bodyMedium)
-        }
+    AndroidView(factory = { preview }, modifier = board)
+    CaptureTilt(pose, openings, instruction)
+    val label = when {
+        busy && videoMode -> "Salvataggio…"
+        busy -> "Controllo nitidezza…"
+        videoMode -> "Avvia video senza audio"
+        else -> "Scatta foto"
     }
-    if (videoMode) {
-        Row(Modifier.fillMaxWidth().toggleable(archive, enabled = !busy, role = Role.Checkbox) {
-            archive = it
-        }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(archive, null, enabled = !busy, modifier = Modifier.padding(end = 10.dp))
-            Text("Conserva foto e dati dei sensori sul telefono per la verifica, anche dopo l’invio.",
-                style = MaterialTheme.typography.bodyMedium)
-        }
-    }
+    Button(
+        onClick = { if (videoMode) startVideo(archive) else shoot() },
+        enabled = pose != null && !busy, modifier = action, shape = MaterialTheme.shapes.medium
+    ) { Text(label) }
 }
 
 @Composable
@@ -738,62 +829,108 @@ private fun RoomForm(canUseTestImages: Boolean, start: (String, Double, Double, 
     var width by rememberSaveable { mutableStateOf("") }
     var depth by rememberSaveable { mutableStateOf("") }
     var calibrate by rememberSaveable { mutableStateOf(false) }
+    var submitted by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val w = meters(width)
     val d = meters(depth)
-    BlueprintHeader("01  /  MISURE", "Nuova stanza",
-        if (w != null && d != null) "${number(w)} × ${number(d)} m · ${number(w * d)} m²"
-        else "Inserisci i lati in metri o segna quattro angoli con il telefono.")
+    val room = if (w != null && d != null) Dimensions(w, d) else null
+    val nameError = when {
+        name.length > 100 -> "Usa al massimo 100 caratteri."
+        name.trim().startsWith("TEST ·") -> "Scegli un nome senza il prefisso TEST ·"
+        submitted && name.isBlank() -> "Inserisci il nome della stanza."
+        else -> null
+    }
+    val invalidSize = (width.isNotBlank() && w == null) || (depth.isNotBlank() && d == null)
+    val colors = MaterialTheme.colorScheme
+    val action = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    val nameFocus = remember { FocusRequester() }
+    val widthFocus = remember { FocusRequester() }
+    val depthFocus = remember { FocusRequester() }
+
+    fun validate(): Boolean {
+        submitted = true
+        val invalid = when {
+            nameError != null || name.isBlank() -> nameFocus
+            w == null -> widthFocus
+            d == null -> depthFocus
+            else -> null
+        }
+        if (invalid != null) {
+            invalid.requestFocus()
+            return false
+        }
+        focus.clearFocus()
+        return true
+    }
+
+    if (calibrate) {
+        androidx.activity.compose.BackHandler { calibrate = false }
+        CaptureHeading("Posizione e altezza")
+        TextButton({ calibrate = false }) { Text("Usa impostazioni standard") }
+        val calibration = calibrationForm(room)
+        Button(
+            onClick = {
+                focus.clearFocus()
+                start(name.trim(), room!!.width, room.depth, false, calibration)
+            },
+            enabled = nameError == null && name.isNotBlank() && calibration != null && room != null,
+            modifier = action, shape = MaterialTheme.shapes.medium
+        ) { Text("Apri fotocamera") }
+        return
+    }
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        CaptureHeading("Nuova stanza", Modifier.weight(1f))
+        EditorMenu("Opzioni della stanza") { dismiss ->
+            EditorMenuItem("Regola posizione e altezza", dismiss) {
+                if (validate()) calibrate = true
+            }
+            if (canUseTestImages) {
+                EditorMenuItem("Genera 8 immagini di test", dismiss,
+                    enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)
+                ) {
+                    focus.clearFocus()
+                    val title = name.trim().ifEmpty { "Stanza" }
+                    start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
+                }
+                Text("Misure predefinite 4 × 3 m.", Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+    }
     OutlinedTextField(
         value = name, onValueChange = { name = it }, label = { Text("Nome della stanza") },
-        singleLine = true, modifier = Modifier.fillMaxWidth(),
-        isError = name.length > 100 || name.trim().startsWith("TEST ·")
+        singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(nameFocus), isError = nameError != null,
+        supportingText = if (nameError != null) { { Text(nameError) } } else null,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
     )
-    if (name.length > 100) Text("Usa al massimo 100 caratteri.", color = MaterialTheme.colorScheme.error)
-    if (name.trim().startsWith("TEST ·")) {
-        Text("Scegli un nome senza il prefisso TEST ·", color = MaterialTheme.colorScheme.error)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < 310.dp * LocalDensity.current.fontScale
+        FlowRow(
+            maxItemsInEachRow = if (stacked) 1 else 2,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Dimension("Larghezza", width, Modifier.weight(1f).focusRequester(widthFocus)) { width = it }
+            Dimension("Profondità", depth, Modifier.weight(1f).focusRequester(depthFocus)) { depth = it }
+        }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Dimension("Larghezza", width, Modifier.weight(1f)) { width = it }
-        Dimension("Profondità", depth, Modifier.weight(1f)) { depth = it }
+    when {
+        invalidSize -> Text("Inserisci misure maggiori di zero e fino a 100 m.", color = colors.error)
+        submitted && room == null -> Text("Inserisci larghezza e profondità o misura con il telefono.", color = colors.error)
+        room != null -> Text("${number(room.width * room.depth)} m²", color = colors.onSurfaceVariant)
     }
-    if ((width.isNotEmpty() && w == null) || (depth.isNotEmpty() && d == null)) {
-        Text("Inserisci misure maggiori di zero e fino a 100 m.", color = MaterialTheme.colorScheme.error)
-    }
+    Button(
+        onClick = {
+            if (validate() && room != null) start(name.trim(), room.width, room.depth, false, null)
+        },
+        modifier = action, shape = MaterialTheme.shapes.medium
+    ) { Text("Apri fotocamera") }
     MeasureButton { measuredWidth, measuredDepth ->
         focus.clearFocus()
         width = measuredWidth
         depth = measuredDepth
         calibrate = false
-    }
-    HorizontalDivider()
-    SectionHeading("Prepara la scansione",
-        if (calibrate) "Scegli una posizione o configura l’aula."
-        else "Dal centro, punta verso la prima parete. Tieni il telefono verticale e includi la parte alta delle porte.")
-    TextButton({ calibrate = !calibrate }) {
-        Text(if (calibrate) "Usa impostazioni standard" else "Regola posizione e altezza")
-    }
-    val room = if (w != null && d != null) Dimensions(w, d) else null
-    val calibration = if (calibrate) calibrationForm(room) else null
-    Button(
-        onClick = {
-            focus.clearFocus()
-            start(name.trim(), room!!.width, room.depth, false, calibration)
-        },
-        enabled = name.isNotBlank() && name.length <= 100 && !name.trim().startsWith("TEST ·") &&
-            room != null && (!calibrate || calibration != null),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = MaterialTheme.shapes.medium
-    ) { Text("Apri fotocamera") }
-    if (canUseTestImages) {
-        HorizontalDivider()
-        TextButton({
-            val title = name.trim().ifEmpty { "Stanza" }
-            start("TEST · $title", w ?: 4.0, d ?: 3.0, true, null)
-        }, Modifier.fillMaxWidth(), enabled = name.length <= 93 && (width.isEmpty() || w != null) && (depth.isEmpty() || d != null)) {
-            Text("Genera 8 immagini di test")
-        }
-        Text("Misure predefinite 4 × 3 m.", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -812,22 +949,18 @@ fun Dimension(label: String, value: String, modifier: Modifier, update: (String)
 
 @Composable
 private fun Guide(burst: Burst, pose: Pose?) {
-    val colors = MaterialTheme.colorScheme
     val target = targetAngle(burst.count)
     val angle = burst.origin?.let { pose?.relativeTo(it) } ?: 0.0
     val delta = correction(target, angle)
     val instruction = when {
-        pose == null -> "Tieni il telefono verticale"
-        burst.count == 0 && burst.metadata.calibration?.classroom == true -> "Punta perpendicolarmente alla lavagna (W1)"
-        burst.count == 0 -> "Punta perpendicolarmente alla parete W1"
+        burst.count == 0 && burst.metadata.calibration?.classroom == true -> "Punta verso la lavagna"
+        burst.count == 0 -> "Punta verso la parete frontale"
         abs(delta) <= 3 -> "Mantieni la posizione"
         delta > 0 -> "Ruota a destra di ${delta.roundToInt()}°"
         else -> "Ruota a sinistra di ${(-delta).roundToInt()}°"
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("Foto ${burst.count + 1} di $FRAME_COUNT", style = MaterialTheme.typography.titleMedium)
-        Text("Obiettivo $target°", fontWeight = FontWeight.Bold, color = colors.primary)
-    }
     CaptureProgress(burst.count, FRAME_COUNT)
-    Text(instruction, style = MaterialTheme.typography.bodyMedium)
+    if (pose != null) {
+        Text(instruction, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+    }
 }

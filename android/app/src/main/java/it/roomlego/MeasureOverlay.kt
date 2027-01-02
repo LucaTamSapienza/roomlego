@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,6 +15,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import java.util.Locale
 import kotlin.math.min
 
@@ -34,7 +36,14 @@ internal fun RulerOverlay(
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     } }
-    Canvas(Modifier.fillMaxSize().pointerInput(mark) {
+    Canvas(Modifier.fillMaxSize().semantics {
+        contentDescription = "Inquadratura del pavimento"
+        stateDescription = when {
+            drawing.floor.size == 4 -> "Quattro angoli segnati"
+            ready -> "Mirino pronto"
+            else -> "Sposta il mirino"
+        }
+    }.pointerInput(mark) {
         awaitEachGesture {
             val down = awaitFirstDown()
             val frame = visible ?: return@awaitEachGesture
@@ -59,9 +68,9 @@ internal fun RulerOverlay(
     }) {
         fun screen(a: Aim) = Offset(size.width * a.u, size.height * a.v)
         fun badge(text: String, at: Offset) {
-            paint.textSize = 14.dp.toPx()
+            paint.textSize = 14.dp.toPx() * fontScale.coerceAtMost(1.5f)
             val w = paint.measureText(text) / 2 + 9.dp.toPx()
-            val h = 14.dp.toPx()
+            val h = paint.textSize * .7f + 4.dp.toPx()
             if (size.width < 2*w || size.height < 2*h) return
             val pos = Offset(at.x.coerceIn(w, size.width-w), at.y.coerceIn(h, size.height-h))
             drawRoundRect(outline, pos - Offset(w,h), androidx.compose.ui.geometry.Size(2*w,2*h),
@@ -100,7 +109,10 @@ internal fun RulerOverlay(
 @Composable
 internal fun RulerMap(points: List<FloorPoint>, modifier: Modifier) {
     if (points.isEmpty()) return
-    Surface(modifier, shape = RoundedCornerShape(12.dp), color = outline) {
+    Surface(modifier.semantics {
+        contentDescription = "Pianta della stanza"
+        stateDescription = "${points.size} di 4 angoli segnati"
+    }, shape = MaterialTheme.shapes.small, color = outline) {
         Canvas(Modifier.size(108.dp, 88.dp).padding(10.dp)) {
             val minX = points.minOf { it.x }
             val minZ = points.minOf { it.z }

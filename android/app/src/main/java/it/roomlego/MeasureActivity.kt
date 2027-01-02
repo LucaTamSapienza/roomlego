@@ -26,6 +26,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import com.google.ar.core.Anchor
@@ -57,23 +60,23 @@ internal fun MeasureButton(fill: (String, String) -> Unit) {
             if (width in 0.5..100.0 && depth in 0.5..100.0) fill(metres(width), metres(depth))
         }
     }
-    OutlinedButton({ explain = true }, Modifier.fillMaxWidth()) { Text("Misura con AR · sperimentale") }
+    TextButton({ explain = true }, Modifier.fillMaxWidth()) { Text("Misura con il telefono") }
     if (explain) AlertDialog(
         onDismissRequest = { explain = false },
-        title = { Text("Segna i quattro angoli a terra") },
+        title = { Text("Segna i quattro angoli") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Per stanze rettangolari con il pavimento visibile. Inizia dalla parete frontale, " +
-                    "da sinistra a destra, poi continua in senso orario. Tocca un angolo a terra oppure centralo nel mirino e premi +. " +
-                    "Guarda dove cammini e fermati prima di segnare ogni punto.")
+                Text("Per stanze rettangolari. Inizia davanti a sinistra e procedi in senso orario.")
                 Spacer(Modifier.height(12.dp))
-                Text("RoomLego userà solo le due misure che confermi. La stima può avere errori. " +
-                    "Questa funzione usa Google Play Services per AR (ARCore), fornito da Google " +
-                    "e soggetto alle sue norme sulla privacy.")
+                Text("Guarda dove cammini. Da fermo, tocca l’angolo a terra o centralo nel mirino.")
+                Spacer(Modifier.height(12.dp))
+                Text("La stima può essere imprecisa. RoomLego usa solo le misure che confermi.")
+                Spacer(Modifier.height(12.dp))
+                Text("La funzione sperimentale usa Google Play Services per AR (ARCore) ed è soggetta alle norme sulla privacy di Google.")
                 TextButton({ uri.openUri("https://policies.google.com/privacy") }) { Text("Privacy di Google") }
             }
         },
-        confirmButton = { TextButton({
+        confirmButton = { Button({
             explain = false
             launch.launch(Intent(context, MeasureActivity::class.java))
         }) { Text("Inizia") } },
@@ -150,23 +153,44 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                             if (s.count > previousCount) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             previousCount = s.count
                         }
+                        var reset by remember { mutableStateOf(false) }
                         if (error == null) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp),
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(if (s.count < 4) "Angolo ${s.count + 1} di 4" else "Misura della stanza",
-                                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                        Text(names.getOrNull(s.count) ?: "Quattro angoli segnati",
-                                            style = MaterialTheme.typography.titleLarge)
+                                    TextButton({ finish() }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("‹ Indietro")
                                     }
-                                    if (s.count == 0) {
-                                        TextButton({ editHeight = true }) {
-                                            Text(s.lensHeight?.let { lensMetres(it) } ?: "Altezza lente")
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(names.getOrNull(s.count) ?: "Misure della stanza",
+                                        Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.titleMedium)
+                                    EditorMenu("Opzioni di misura") { dismiss ->
+                                        if (s.count == 0) {
+                                            val height = s.lensHeight?.let { " · ${lensMetres(it)}" }.orEmpty()
+                                            EditorMenuItem("Altezza della lente$height", dismiss) { editHeight = true }
+                                        } else {
+                                            EditorMenuItem("Annulla ultimo punto", dismiss) { action.set(Action.Undo) }
+                                            if (s.count > 1) {
+                                                EditorMenuItem("Azzera misure", dismiss, destructive = true) { reset = true }
+                                            }
                                         }
                                     }
                                 }
                                 CaptureProgress(s.count, 4)
+                            }
+                            if (reset) {
+                                AlertDialog(
+                                    onDismissRequest = { reset = false },
+                                    title = { Text("Azzera misure") },
+                                    text = { Text("Perderai i ${s.count} punti segnati e dovrai ricominciare.") },
+                                    confirmButton = {
+                                        TextButton({ reset = false; action.set(Action.Reset) }) {
+                                            Text("Azzera", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    },
+                                    dismissButton = { TextButton({ reset = false }) { Text("Annulla") } }
+                                )
                             }
                             if (editHeight && s.count == 0) {
                                 LensHeightDialog(s.lensHeight ?: 1.45, true, { editHeight = false }) {
@@ -190,14 +214,17 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                                 }
                             }
                         }
-                        Column(Modifier.fillMaxWidth().heightIn(max = captureHeight() * 0.8f).verticalScroll(rememberScrollState()).padding(16.dp),
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = captureHeight()).verticalScroll(rememberScrollState())
+                                .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (error != null) {
                                 Text(error, style = MaterialTheme.typography.titleMedium)
-                                Text("Puoi inserire le misure a mano.")
+                                Button({ finish() }, Modifier.fillMaxWidth()) { Text("Inserisci le misure a mano") }
                             } else {
                                 val result = s.result
-                                Text(s.message, style = MaterialTheme.typography.bodyMedium, minLines = 3)
+                                Text(s.message, style = if (result != null) MaterialTheme.typography.titleMedium
+                                    else MaterialTheme.typography.bodyMedium)
                                 val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                                 if (result != null) {
                                     Button({
@@ -208,12 +235,9 @@ class MeasureActivity : ComponentActivity(), GLSurfaceView.Renderer {
                                     Button({
                                         s.projection?.let { mark(centreAim, it) }
                                     }, button, enabled = s.ready) { Text("Segna con il mirino") }
+                                } else {
+                                    Button({ action.set(Action.Undo) }, button) { Text("Annulla ultimo punto") }
                                 }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton({ finish() }) { Text("Indietro") }
-                                if (error == null && s.count > 1) TextButton({ action.set(Action.Reset) }) { Text("Azzera") }
-                                if (error == null && s.count > 0) TextButton({ action.set(Action.Undo) }) { Text("Annulla punto") }
                             }
                         }
                     }

@@ -44,14 +44,14 @@ internal fun FurnitureReviewDialog(
     var reviewingCrops by remember { mutableStateOf(false) }
     if (reviewingCrops && crops.isNotEmpty()) {
         ReviewSelection(ui, crops, "Ai bordi delle foto",
-            "Questi arredi compaiono solo in parte. Seleziona eventuali doppioni o errori.",
+            "Seleziona i doppioni o gli errori.",
             { reviewingCrops = false }, discardCrops)
         return
     }
     val frame = background
     if (frame != null && frame in groups) {
         ReviewSelection(ui, groups.getValue(frame), "Oltre la parete? · Foto ${frame + 1}",
-            "La distanza stimata supera le misure della stanza. Seleziona solo gli arredi di un altro ambiente.",
+            "Seleziona solo gli arredi di un altro ambiente.",
             { background = null }) { ids -> discardBackground(frame, ids) }
         return
     }
@@ -71,9 +71,12 @@ internal fun FurnitureReviewDialog(
     }
     val index = checks.indexOf(current)
     val next = checks.getOrNull(index + 1)
-    EditorPage("${item.name} · ${item.id}", "${index + 1} di ${checks.size}", close,
+    EditorPage(item.name, "${index + 1} di ${checks.size}", { listing = true },
         actions = {
             EditorMenu { dismiss ->
+                EditorMenuItem("In pianta", dismiss) { locate(current.target) }
+                EditorMenuItem("Misure", dismiss, action = edit)
+                if (next != null) EditorMenuItem("Avanti", dismiss) { inspect(next.target) }
                 EditorMenuItem("Cambia categoria", dismiss) { choosing = true }
                 EditorMenuItem("Scarta", dismiss, destructive = true) { discard(current) }
             }
@@ -82,8 +85,6 @@ internal fun FurnitureReviewDialog(
         key(item.id) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("X ${number(item.xM)} · Y ${number(item.yM)} m",
-                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
                 current.evidence?.let { evidence ->
                     Text("Foto ${evidence.frame + 1} · ${evidence.description()}")
                     key(ui.scope, ui.room?.buildingId, ui.room?.requestId, evidence.frame) {
@@ -91,26 +92,18 @@ internal fun FurnitureReviewDialog(
                     }
                 }
                 ReviewWarnings(current)
-                if (item.confidence > 0) Text("Punteggio di riconoscimento ${field(item.confidence)}",
+                Text("X ${number(item.xM)} · Y ${number(item.yM)} m", style = MaterialTheme.typography.editorMetric)
+                if (item.confidence > 0) Text("Punteggio ${field(item.confidence)}",
                     style = MaterialTheme.typography.editorMetric)
                 current.alternative?.let { type ->
                     EditorAction("Alternativa · ${furnitureNames.getValue(type)}",
                         { reclassify(current, type) }, Modifier.fillMaxWidth())
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EditorAction("Misure", edit, Modifier.weight(1f))
-                    if (item.needsReview) {
-                        EditorAction("Tieni", { keep(current) }, Modifier.weight(1f))
-                    }
-                }
-                Text("Puoi annullare le modifiche nell’editor.", style = MaterialTheme.typography.editorMetric)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EditorAction("Arredi", { listing = true }, Modifier.weight(1f))
-            if (next != null) EditorAction("Avanti", { inspect(next.target) }, Modifier.weight(1f))
-            EditorAction("In pianta", { locate(current.target) }, Modifier.weight(1.2f), primary = true)
-        }
+        EditorAction(if (item.needsReview) "Tieni" else "Mostra in pianta",
+            { if (item.needsReview) keep(current) else locate(current.target) },
+            Modifier.fillMaxWidth().padding(bottom = 12.dp), primary = true)
     }
 }
 
@@ -123,9 +116,9 @@ private fun ReviewList(
     var onlyUncertain by remember { mutableStateOf(count > 0) }
     val visible = if (onlyUncertain) checks.filter { it.uncertain } else checks
     val colors = MaterialTheme.colorScheme
-    EditorPage("Verifica arredi", "${checks.size} arredi · $count da verificare", close) {
+    EditorPage("Verifica arredi", "${checks.size} arredi", close) {
         if (count > 0) {
-            EditorTabs(listOf("Tutti", "Da verificare · $count"), if (onlyUncertain) 1 else 0) {
+            EditorChoice(if (onlyUncertain) "Da verificare · $count" else "Tutti", listOf("Tutti", "Da verificare · $count")) {
                 onlyUncertain = it == 1
             }
         }
@@ -146,7 +139,7 @@ private fun ReviewList(
                     Surface({ inspect(check.target) }, Modifier.fillMaxWidth(),
                         color = colors.surfaceContainer, shape = MaterialTheme.shapes.small) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${item.name} · ${item.id}", style = MaterialTheme.typography.titleMedium)
+                            Text(item.name, style = MaterialTheme.typography.titleMedium)
                             val photo = check.evidence?.let { "Foto ${it.frame + 1} · " }.orEmpty()
                             Text("${photo}X ${number(item.xM)} · Y ${number(item.yM)} m",
                                 color = colors.onSurfaceVariant, style = MaterialTheme.typography.editorMetric)
@@ -165,7 +158,7 @@ private fun ReviewWarnings(check: FurnitureCheck) {
     if (check.evidence?.placement == "background") Text("Forse oltre la parete", color = colors.tertiary)
     if (check.invalid) Text("Controlla centro e misure", color = colors.error)
     if (check.item.needsReview) Text("Posizione da verificare", color = colors.tertiary)
-    check.overlap?.let { Text("Forte sovrapposizione con ${it.name} · ${it.id}", color = colors.tertiary) }
+    check.overlap?.let { Text("Sovrapposizione con ${it.name}", color = colors.tertiary) }
 }
 
 @Composable
@@ -210,7 +203,7 @@ private fun ReviewSelection(
     EditorPage(title, "${selected.size} di ${batch.size} selezionati", close) {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                Text("$hint Puoi annullare nell’editor.", style = MaterialTheme.typography.bodyLarge)
+                Text(hint, style = MaterialTheme.typography.bodyLarge)
                 val all = selected.size == batch.size
                 TextButton({
                     selected = if (all) emptySet() else batch.map { it.item.id }.toSet()
@@ -230,7 +223,7 @@ private fun ReviewSelection(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(chosen, onCheckedChange = null, modifier = Modifier.padding(end = 10.dp))
                             Column {
-                                Text("${check.item.name} · $id · Foto ${evidence.frame + 1}",
+                                Text("${check.item.name} · Foto ${evidence.frame + 1}",
                                     style = MaterialTheme.typography.titleMedium)
                                 Text("X ${number(check.item.xM)} · Y ${number(check.item.yM)} m",
                                     style = MaterialTheme.typography.editorMetric)
@@ -241,10 +234,10 @@ private fun ReviewSelection(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EditorAction("Indietro", close, Modifier.weight(1f))
-            EditorAction("Escludi ${selected.size}", { discard(selected) }, Modifier.weight(1f),
-                selected.isNotEmpty(), primary = true)
+        if (selected.isNotEmpty()) {
+            Button({ discard(selected) }, Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                shape = MaterialTheme.shapes.small) { Text("Escludi ${selected.size}") }
         }
     }
 }

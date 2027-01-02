@@ -46,7 +46,12 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
         failed = meta == null
     }
     val title = if (existing == null) "Apertura da foto" else "Correggi da foto"
-    EditorPage(title, plan.roomName, close) {
+    EditorPage(title, plan.roomName, close, actions = {
+        if (taps.isNotEmpty()) EditorIcon(UndoIcon, "Annulla punto") {
+            taps = taps.dropLast(1)
+            error = null
+        }
+    }) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val data = meta
@@ -56,9 +61,9 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
                 return@Column
             }
             Text(when (taps.size) {
-                0 -> "Tocca un bordo verticale dell’apertura."
-                1 -> "Tocca il bordo opposto. Puoi cambiare fotogramma."
-                else -> "Controlla la stima. La posizione dipende dalle misure e dalla direzione di ripresa."
+                0 -> "Tocca un bordo verticale."
+                1 -> "Tocca il bordo opposto, anche su un’altra foto."
+                else -> "Verifica la misura stimata."
             }, style = MaterialTheme.typography.bodyLarge)
             val count = data.frames.size
             Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small,
@@ -67,7 +72,7 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
                     EditorIcon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Foto precedente") {
                         index = (index + count - 1) % count
                     }
-                    Text("Foto ${index + 1} di $count",
+                    Text("Foto ${index + 1} di $count", Modifier.weight(1f),
                         style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
                     EditorIcon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Foto successiva") {
                         index = (index + 1) % count
@@ -121,16 +126,14 @@ internal fun PhotoOpeningDialog(ui: Ui, plan: Floorplan, existing: Opening?, clo
                 plan.fromJambs(taps[0], taps[1], kind.wireType, existing?.id).asKind(kind)
             } else null
             val opening = result?.getOrNull()
-            KindChoices(kind) { kind = it }
+            if (taps.size == 2) KindChoices(kind) { kind = it }
             (error ?: result?.exceptionOrNull()?.message)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (opening != null) Text("Parete · ${directions[opening.wallId]} · ${number(opening.widthM)} m",
                 style = MaterialTheme.typography.titleMedium)
             else if (taps.size == 1) Text("Primo bordo · ${directions[taps.first().wall]} · Foto ${taps.first().frame + 1}")
-            Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EditorAction("Annulla punto", { taps = taps.dropLast(1); error = null },
-                    Modifier.weight(1f), taps.isNotEmpty(), icon = UndoIcon)
-                EditorAction(if (existing == null) "Aggiungi" else "Correggi", { opening?.let(apply) },
-                    Modifier.weight(1f), opening != null && !ui.busy, primary = true)
+            if (opening != null) {
+                EditorAction(if (existing == null) "Aggiungi" else "Correggi", { apply(opening) },
+                    Modifier.fillMaxWidth().padding(bottom = 16.dp), !ui.busy, primary = true)
             }
         }
     }

@@ -9,7 +9,13 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationCompat
@@ -132,9 +138,17 @@ fun NotificationSettings(ui: Ui, model: RoomModel) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         model.setNotifications(granted)
     }
-    TextButton({
+    val toggle: (Boolean) -> Unit = { enabled ->
         if (!ui.notifications && Build.VERSION.SDK_INT >= 33) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else model.setNotifications(!ui.notifications)
-    }) { Text(if (ui.notifications) "Disattiva notifiche" else "Attiva notifiche") }
+        } else model.setNotifications(enabled)
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(ui.notifications, enabled = !ui.busy, role = Role.Switch, onValueChange = toggle),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Avvisi sugli edifici", Modifier.weight(1f))
+        Switch(checked = ui.notifications, onCheckedChange = null)
+    }
 }

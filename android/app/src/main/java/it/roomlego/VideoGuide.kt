@@ -2,7 +2,6 @@ package it.roomlego
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,6 +15,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -35,8 +38,8 @@ internal fun VideoGuide(guide: SweepGuide, pose: Pose?) {
         SweepCue.LEVEL -> "Raddrizza il telefono"
         SweepCue.DOWN -> "Punta più in basso"
         SweepCue.UP -> "Punta più in alto"
-        SweepCue.LEFT -> "A sinistra di $degrees°"
-        SweepCue.RIGHT -> "A destra di $degrees°"
+        SweepCue.LEFT -> "Ruota a sinistra di $degrees°"
+        SweepCue.RIGHT -> "Ruota a destra di $degrees°"
         SweepCue.SLOW -> "Rallenta e fermati"
         SweepCue.DARK -> "Troppo buio. Accendi una luce"
         SweepCue.BRIGHT -> "Evita la luce diretta"
@@ -53,25 +56,33 @@ internal fun VideoGuide(guide: SweepGuide, pose: Pose?) {
     val pitch = pose?.pitch?.roundToInt()?.let { "$it°" } ?: "—"
 
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(10.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = Color(0xFF0F1628).copy(alpha = .94f),
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = Color(0xFF0F1628),
         contentColor = Color.White
     ) {
-        Row(
-            Modifier.padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Canvas(Modifier.size(100.dp)) {
-                drawDial(guide, cue, color)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("${guide.target}/$VIDEO_FRAME_COUNT foto", style = MaterialTheme.typography.labelLarge)
-                Text(instruction, color = color, style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
-                Text("Obiettivo $angle° ±${videoTolerance(guide.holding)}°", color = targetColor, style = MaterialTheme.typography.labelMedium)
-                Text("Inclinazione $pitch", style = MaterialTheme.typography.labelMedium)
+        BoxWithConstraints(Modifier.padding(10.dp)) {
+            val stacked = maxWidth < 235.dp * LocalDensity.current.fontScale
+            val dialSize = if (stacked) 76.dp else 96.dp
+            FlowRow(
+                maxItemsInEachRow = if (stacked) 1 else 2,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Canvas(Modifier.size(dialSize).align(Alignment.CenterVertically)) {
+                    drawDial(guide, cue, color)
+                }
+                Column(Modifier.weight(1f).align(Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Foto ${guide.target + 1} di $VIDEO_FRAME_COUNT",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+                    Text(instruction, color = color, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text("Obiettivo $angle° ±${videoTolerance(guide.holding)}° · Inclinazione $pitch",
+                        color = Color(0xFFBBC9E1),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
+                }
             }
         }
     }

@@ -1,6 +1,8 @@
 package it.roomlego
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -53,25 +55,23 @@ internal fun BatchControls(actions: BatchActions, enabled: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
             Text(when (count) {
-                0 -> "Seleziona più elementi"
-                1 -> "1 elemento selezionato"
-                else -> "$count elementi selezionati"
+                0 -> "Tocca gli elementi"
+                1 -> "1 selezionato"
+                else -> "$count selezionati"
             }, style = MaterialTheme.typography.titleMedium)
-            Text("Tocca per includere o escludere", style = MaterialTheme.typography.editorMetric,
-                color = colors.onSurfaceVariant)
         }
+        EditorIcon(Icons.AutoMirrored.Filled.List, "Elenco", enabled, actions.list)
         TextButton(actions.finish, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(8.dp)) {
             Text("Esci")
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        EditorAction("Elenco", actions.list, Modifier.weight(1f), enabled, icon = Icons.AutoMirrored.Filled.List)
-        Button(actions.delete, Modifier.weight(1.3f).heightIn(min = 48.dp), enabled && count > 0,
+    if (count > 0) {
+        Button(actions.delete, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled,
             colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
-            shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(6.dp)) {
+            shape = MaterialTheme.shapes.small) {
             Icon(Icons.Default.Delete, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (count > 0) "Elimina ($count)" else "Elimina", style = MaterialTheme.typography.editorAction)
+            Text("Elimina ($count)", style = MaterialTheme.typography.editorAction)
         }
     }
 }
@@ -104,7 +104,7 @@ internal fun MoveDialog(plan: Floorplan, target: PlanElement, enabled: Boolean,
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val shown = dragging ?: preview
-            EditorHeader(shown.label(target), "Sposta in 2D", "Annulla spostamento", cancel, close = true) {
+            EditorHeader("Sposta", shown.label(target), "Annulla spostamento", cancel, close = true) {
                 EditorAction("Fine", { apply(preview) }, Modifier.widthIn(min = 78.dp), enabled, primary = true)
             }
             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -112,8 +112,9 @@ internal fun MoveDialog(plan: Floorplan, target: PlanElement, enabled: Boolean,
                     { next, _ -> preview = next; error = null }, { error = it }, locate = 0, moveMode = true,
                     onPreview = { dragging = it })
             }
-            Surface(color = colors.surfaceContainer, shape = MaterialTheme.shapes.large) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(Modifier.fillMaxWidth().heightIn(max = 160.dp), color = colors.surfaceContainer, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         when (target) {
                             is PlanElement.Item -> {
@@ -130,11 +131,10 @@ internal fun MoveDialog(plan: Floorplan, target: PlanElement, enabled: Boolean,
                         }
                     }
                     val instruction = if (target is PlanElement.Item) "Trascina da qualsiasi punto della pianta."
-                        else "Trascina verso la parete di destinazione."
+                        else "Trascina verso la parete."
                     Text(error ?: instruction, style = MaterialTheme.typography.bodyMedium,
                         color = if (error == null) colors.onSurface else colors.error)
-                    Text("Usa due dita per spostare o ingrandire la vista.",
-                        style = MaterialTheme.typography.editorMetric, color = colors.onSurfaceVariant)
+
                 }
             }
         }
@@ -145,6 +145,6 @@ internal fun MoveDialog(plan: Floorplan, target: PlanElement, enabled: Boolean,
 private fun RowScope.PositionValue(label: String, value: String) {
     Column(Modifier.weight(1f)) {
         Text(label, style = MaterialTheme.typography.editorMetric, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+        Text(value, style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
     }
 }

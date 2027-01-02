@@ -1,15 +1,13 @@
 package it.roomlego
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,13 +19,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -40,28 +37,6 @@ internal val UndoIcon = ImageVector.Builder("Undo", 24.dp, 24.dp, 24f, 24f, auto
         moveTo(4f, 9f)
         horizontalLineTo(14f)
         curveTo(23f, 9f, 23f, 20f, 14f, 20f)
-    }
-}.build()
-
-internal val FrameIcon = ImageVector.Builder("Frame", 24.dp, 24.dp, 24f, 24f).apply {
-    path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(3f, 8f)
-        verticalLineTo(3f)
-        horizontalLineTo(8f)
-        moveTo(16f, 3f)
-        horizontalLineTo(21f)
-        verticalLineTo(8f)
-        moveTo(21f, 16f)
-        verticalLineTo(21f)
-        horizontalLineTo(16f)
-        moveTo(8f, 21f)
-        horizontalLineTo(3f)
-        verticalLineTo(16f)
-        moveTo(9f, 12f)
-        horizontalLineTo(15f)
-        moveTo(12f, 9f)
-        verticalLineTo(15f)
     }
 }.build()
 
@@ -107,10 +82,10 @@ internal fun EditorHeader(
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
         EditorIcon(if (close) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack, backLabel, enabled, back)
-        Column(Modifier.weight(1f).padding(end = 4.dp)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                maxLines = if (LocalDensity.current.fontScale > 1.2f) 2 else 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.editorMetric,
+        Column(Modifier.weight(1f).heightIn(max = 112.dp).verticalScroll(rememberScrollState()).padding(end = 4.dp)) {
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            if (subtitle.isNotBlank()) Text(subtitle, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.editorMetric,
                 color = if (warning) colors.error else colors.onSurfaceVariant)
         }
         actions()
@@ -127,7 +102,7 @@ internal fun EditorAction(
         colors = if (primary) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
             containerColor = colors.surfaceVariant, contentColor = colors.onSurface
         ), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)) {
-        if (icon != null && (LocalDensity.current.fontScale <= 1.25f || icon == Icons.Default.Refresh || icon == Icons.Default.Check)) {
+        if (icon != null && LocalDensity.current.fontScale <= 1.25f) {
             Icon(icon, null, Modifier.size(18.dp))
             Spacer(Modifier.width(4.dp))
         }
@@ -163,11 +138,12 @@ internal fun EditorMenuItem(
 
 @Composable
 internal fun InspectorHeading(
-    plan: Floorplan, target: PlanElement?, clear: (() -> Unit)? = null,
+    plan: Floorplan, target: PlanElement?, clear: (() -> Unit)? = null, hint: String? = null,
+    warning: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val title = target?.let { plan.label(it) } ?: "${number(plan.geometry.areaM2)} m²"
-    val details = when (target) {
+    val details = hint ?: when (target) {
         null -> plan.objectCounts()
         is PlanElement.Wall -> "${number(plan.geometry.length(target.id))} m"
         is PlanElement.Item -> plan.item(target).let { "X ${number(it.xM)} · Y ${number(it.yM)} m · ${it.angle}°" }
@@ -175,9 +151,10 @@ internal fun InspectorHeading(
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(details, style = MaterialTheme.typography.editorMetric, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            Text(details, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.editorMetric,
+                color = if (warning) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         }
         actions()
         if (clear != null) EditorIcon(Icons.Default.Close, "Deseleziona", action = clear)
@@ -185,23 +162,18 @@ internal fun InspectorHeading(
 }
 
 @Composable
-internal fun RowScope.RotateAction(enabled: Boolean, rotate: () -> Unit) {
-    EditorAction("90°", rotate, Modifier.weight(.95f).semantics {
-        contentDescription = "Ruota di 90 gradi"
-    }, enabled, icon = Icons.Default.Refresh)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun AdaptiveEditorRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        if (maxWidth < 260.dp * scale) {
-            FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 2,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), content = content)
+internal fun EditorChoice(label: String, choices: List<String>, enabled: Boolean = true, select: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            enabled = enabled, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(label, Modifier.weight(1f))
+            Icon(Icons.Default.KeyboardArrowDown, null)
+        }
+        DropdownMenu(open, { open = false }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            choices.forEachIndexed { index, choice ->
+                EditorMenuItem(choice, { open = false }) { select(index) }
+            }
         }
     }
 }
@@ -218,31 +190,6 @@ internal fun EditorPage(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 EditorHeader(title, subtitle, "Chiudi", close, close = true, actions = actions)
                 content()
-            }
-        }
-    }
-}
-
-@Composable
-internal fun EditorTabs(labels: List<String>, index: Int, select: (Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    AdaptiveEditorRow(Modifier.selectableGroup()) {
-        labels.forEachIndexed { i, label ->
-            val selected = index == i
-            Surface(
-                modifier = Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { select(i) }),
-                shape = MaterialTheme.shapes.small,
-                color = if (selected) colors.primaryContainer else colors.surfaceContainer,
-                contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface
-            ) {
-                Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-                    Text(label, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.editorAction,
-                        textAlign = TextAlign.Center)
-                    if (selected) {
-                        Spacer(Modifier.align(Alignment.BottomCenter).width(20.dp).height(3.dp)
-                            .background(colors.primary))
-                    }
-                }
             }
         }
     }

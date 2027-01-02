@@ -73,7 +73,7 @@ internal fun ElementList(
     val canClearFurniture = editable && plan.furniture.isNotEmpty()
     val colors = MaterialTheme.colorScheme
     EditorPage(
-        if (multiple) "Selezione · ${chosen.size}" else "Elementi della stanza",
+        if (multiple) "${chosen.size} selezionati" else "Elementi",
         plan.objectCounts(), close,
         actions = {
             if (!multiple && (duplicates > 0 || canClear || canClearFurniture)) {
@@ -89,7 +89,7 @@ internal fun ElementList(
             }
         }
     ) {
-        EditorTabs(sections, section) { section = it }
+        EditorChoice(sections[section], sections) { section = it }
         key(multiple, section) {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (filtered.isEmpty()) item {
@@ -126,7 +126,7 @@ internal fun ElementList(
             }
         }
         if (multiple || editable && targets.any { it !is PlanElement.Wall }) {
-            EditorAction(if (multiple) "Torna alla vista" else "Seleziona più",
+            EditorAction(if (multiple) "Fine" else "Seleziona più",
                 if (multiple) close else batch.begin, Modifier.fillMaxWidth().padding(bottom = 12.dp), primary = true)
         }
     }
@@ -146,7 +146,6 @@ internal fun DuplicateReview(
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (index == 0) {
-                    Text("Stesso tipo e almeno l’80% di sovrapposizione. Per ogni gruppo l’app suggerisce di tenere l’arredo con il punteggio più alto.")
                     EditorAction("Seleziona tutti i suggerimenti", {
                         removals = duplicates.map { it.remove.id }.toSet()
                         index = duplicates.size
@@ -158,7 +157,7 @@ internal fun DuplicateReview(
                     DuplicateDetails("Da conservare", pair.keep)
                     DuplicateDetails("Possibile doppione", pair.remove)
                 } else {
-                    Text("Rimozioni selezionate · ${removals.size}", style = MaterialTheme.typography.titleMedium)
+                    if (removals.isEmpty()) Text("Nessun arredo da rimuovere.")
                     for (match in duplicates.filter { it.remove.id in removals }) {
                         val item = match.remove
                         Text("${item.name} · ${directions.getValue(item.wallId)} · X ${number(item.xM)} · Y ${number(item.yM)} m",
@@ -177,9 +176,9 @@ internal fun DuplicateReview(
                     index++
                 }, Modifier.weight(1f), primary = true)
             } else {
-                EditorAction(if (removals.isEmpty()) "Chiudi" else "Annulla", close, Modifier.weight(1f))
+                if (removals.isEmpty()) EditorAction("Chiudi", close, Modifier.weight(1f))
                 if (removals.isNotEmpty()) {
-                    EditorAction("Applica", { apply(removals) }, Modifier.weight(1f), primary = true)
+                    EditorAction("Rimuovi ${removals.size}", { apply(removals) }, Modifier.weight(1f), primary = true)
                 }
             }
         }
@@ -209,10 +208,7 @@ private fun MeasureForm(
     EditorPage(title, subtitle, close) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EditorAction("Annulla", close, Modifier.weight(1f))
-            EditorAction("Applica", apply, Modifier.weight(1.3f), valid, primary = true)
-        }
+        EditorAction("Applica", apply, Modifier.fillMaxWidth().padding(bottom = 12.dp), valid, primary = true)
     }
 }
 
@@ -247,8 +243,7 @@ private fun WallField(shape: Geometry, wall: String, select: (String) -> Unit) {
     Box {
         OutlinedButton({ menu = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Text("Parete · ${directions.getValue(wall)}", Modifier.weight(1f))
-            Text("${number(shape.length(wall))} m", style = MaterialTheme.typography.editorMetric)
+            Text("${directions.getValue(wall)} · ${number(shape.length(wall))} m", Modifier.weight(1f))
             Icon(Icons.Default.KeyboardArrowDown, null)
         }
         DropdownMenu(menu, { menu = false }) {
@@ -258,7 +253,7 @@ private fun WallField(shape: Geometry, wall: String, select: (String) -> Unit) {
             }
         }
     }
-    Text("Misura il centro dall’inizio della parete in senso orario.",
+    Text("Centro dall’inizio della parete, in senso orario.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
@@ -270,7 +265,7 @@ internal fun RoomDimensions(plan: Floorplan, close: () -> Unit, save: (Floorplan
     val d = measure(depth, plan.geometry.depthM)
     val resized = if (w != null && d != null) plan.resize(w, d) else null
     MeasureForm("Misure della stanza", plan.roomName, close, resized != null, { resized?.let(save) }) {
-        MeasureHeading("Dimensioni in metri")
+        MeasureHeading("Dimensioni")
         MeasurePair(
             { modifier -> Dimension("Larghezza", width, modifier) { width = it } },
             { modifier -> Dimension("Profondità", depth, modifier) { depth = it } }
@@ -293,26 +288,9 @@ internal fun RoomDimensions(plan: Floorplan, close: () -> Unit, save: (Floorplan
 
 @Composable
 internal fun KindChoices(kind: OpeningKind, choose: (OpeningKind) -> Unit) {
-    val doors = kind != OpeningKind.WINDOW
-    var styles by remember { mutableStateOf(false) }
-    EditorTabs(listOf("Porte", "Finestre"), if (doors) 0 else 1) {
-        if (it == 1) choose(OpeningKind.WINDOW) else if (!doors) choose(OpeningKind.DOOR)
-    }
-    if (doors) Box {
-        OutlinedButton({ styles = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Text(if (kind == OpeningKind.DOOR) "Porta con anta" else kind.label, Modifier.weight(1f))
-            Icon(Icons.Default.KeyboardArrowDown, "Cambia tipo")
-        }
-        DropdownMenu(styles, { styles = false }) {
-            for (option in OpeningKind.entries.filter { it.wireType == "door" }) {
-                DropdownMenuItem(
-                    text = { Text(if (option == OpeningKind.DOOR) "Porta con anta" else option.label) },
-                    onClick = { choose(option); styles = false }
-                )
-            }
-        }
-    }
+    val kinds = OpeningKind.entries
+    val labels = kinds.map { if (it == OpeningKind.DOOR) "Porta con anta" else it.label }
+    EditorChoice(labels[kind.ordinal], labels) { choose(kinds[it]) }
 }
 
 @Composable
@@ -327,11 +305,8 @@ internal fun OpeningDialog(plan: Floorplan, current: Opening, close: () -> Unit,
         wallId = wall, offsetM = offset, widthM = span, needsReview = false
     ) else null
     val valid = next != null && PlanElement.Aperture(current.id) !in plan.replace(next).invalidTargets()
-    MeasureForm("Modifica apertura", kind.label, close, valid, { next?.let(save) }) {
-        MeasureHeading("Tipo di apertura")
+    MeasureForm("Apertura", plan.roomName, close, valid, { next?.let(save) }) {
         KindChoices(kind) { kind = it }
-        Spacer(Modifier.height(4.dp))
-        MeasureHeading("Posizione e larghezza")
         WallField(plan.geometry, wall) { wall = it }
         MeasurePair(
             { modifier -> Dimension("Centro", center, modifier) { center = it } },
@@ -366,11 +341,11 @@ internal fun FurniturePicker(close: () -> Unit, choose: (String) -> Unit) {
             },
             shape = MaterialTheme.shapes.small
         )
-        EditorTabs(FurnitureGroup.entries.map { it.label }, if (query.isBlank()) group.ordinal else -1) {
+        EditorChoice(if (query.isBlank()) group.label else "Tutte le categorie", FurnitureGroup.entries.map { it.label }) {
             group = FurnitureGroup.entries[it]
             query = ""
         }
-        if (entries.isEmpty()) Text("Nessun arredo trovato.", style = MaterialTheme.typography.bodyLarge)
+        if (entries.isEmpty()) Text("Prova un altro nome o cancella la ricerca.", style = MaterialTheme.typography.bodyLarge)
         key(group, query) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(132.dp),
@@ -460,7 +435,6 @@ internal fun FurnitureDialog(
     val colors = MaterialTheme.colorScheme
     val facing = "Retro verso ${directions.getValue(wall).lowercase()} · ${original.angle}°"
     MeasureForm(original.name, facing, close, result.isSuccess, { save(result.getOrThrow()) }) {
-        EditorAction("Cambia tipo", { choosing = true }, Modifier.fillMaxWidth())
         if (expanded) {
             MeasureHeading("Centro")
             Text("Dall’angolo in alto a sinistra della pianta.", style = MaterialTheme.typography.bodyMedium,
@@ -488,18 +462,19 @@ internal fun FurnitureDialog(
             }
             EditorAction("Modifica misure", { expanded = true }, Modifier.fillMaxWidth())
         }
+        EditorAction("Cambia tipo", { choosing = true }, Modifier.fillMaxWidth())
         if (count > 0) {
-            Row(Modifier.fillMaxWidth().toggleable(align, role = Role.Checkbox) { align = it },
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(align, role = Role.Checkbox) { align = it },
                 verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(align, onCheckedChange = null)
-                Text("Applica la stessa rotazione agli altri arredi dello stesso tipo ($count)",
+                Text("Ruota anche gli altri $count arredi dello stesso tipo",
                     style = MaterialTheme.typography.bodyMedium)
             }
             if (align) Text("Gli arredi vicino alle pareti potranno spostarsi verso l’interno.",
                 style = MaterialTheme.typography.editorMetric, color = colors.onSurfaceVariant)
         }
         if (current != null && current.confidence > 0) {
-            Text("Verifica profondità e altezza stimate.", style = MaterialTheme.typography.bodyMedium)
+            Text("Verifica profondità e altezza.", style = MaterialTheme.typography.bodyMedium)
         }
         result.exceptionOrNull()?.message?.let { Text(it, color = colors.error) }
         Spacer(Modifier.height(8.dp))

@@ -108,7 +108,7 @@ private fun TrialSetup(ui: Ui, model: RoomModel, started: () -> Unit) {
     var help by remember { mutableStateOf(false) }
     val source = selected?.name ?: if (ui.demo) "Immagini di test" else "Scegli una bozza"
     Text("Confronta Edge e Cloud con 8 foto.")
-    OutlinedButton({ choosing = true }, Modifier.fillMaxWidth()) { Text(source) }
+    PlanRow("Scansione", source, scanCameraIcon, true) { choosing = true }
     if (choosing) HomeDialog("Scegli le foto", { choosing = false }) {
         if (ui.demo) TextButton({
             selected = null
@@ -124,8 +124,8 @@ private fun TrialSetup(ui: Ui, model: RoomModel, started: () -> Unit) {
     }
     var chooseNetwork by remember { mutableStateOf(false) }
     var chooseRepeats by remember { mutableStateOf(false) }
-    OutlinedButton({ chooseNetwork = true }, Modifier.fillMaxWidth()) { Text("Rete · ${network.label}") }
-    OutlinedButton({ chooseRepeats = true }, Modifier.fillMaxWidth()) { Text(if (repeats == 1) "1 serie" else "5 serie") }
+    PlanRow("Tipo di rete", network.label, NetworkIcon, true) { chooseNetwork = true }
+    PlanRow("Ripetizioni", if (repeats == 1) "1 serie" else "5 serie", RotateIcon, true) { chooseRepeats = true }
     if (chooseNetwork) HomeDialog("Rete in uso", { chooseNetwork = false }) {
         Column(Modifier.selectableGroup()) {
             for (choice in TrialNetwork.entries) {
@@ -148,9 +148,9 @@ private fun TrialSetup(ui: Ui, model: RoomModel, started: () -> Unit) {
         }
         TextButton({ chooseRepeats = false }) { Text("Annulla") }
     }
-    Button({
+    CasaButton("Avvia ${repeats * 3} prove", {
         if (ui.demo || selected != null) authorize = true else choosing = true
-    }, Modifier.fillMaxWidth()) { Text("Avvia ${repeats * 3} prove") }
+    }, Modifier.fillMaxWidth())
     TextButton({ help = !help }) { Text(if (help) "Nascondi dettagli" else "Come funziona") }
     if (help) Text("Ogni serie invia le foto a Edge e Cloud Vision, poi le riduce a 960 px sul lato lungo e le invia di nuovo a Cloud Vision.")
     if (authorize) {

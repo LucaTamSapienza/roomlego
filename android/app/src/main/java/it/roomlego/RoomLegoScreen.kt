@@ -363,20 +363,46 @@ private fun Settings(ui: Ui, model: RoomModel, darkMode: Boolean, setDarkMode: (
         Text(if (servers) "Chiudi" else "Configura", style = MaterialTheme.typography.labelLarge)
     }
     if (servers) {
-        Text(if (ui.demo) "Usa indirizzi HTTP o HTTPS." else "Usa indirizzi HTTPS. Le foto vanno al server Edge.")
-        OutlinedTextField(edge, { edge = it }, label = { Text("Edge") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(cloud, { cloud = it }, label = { Text("Cloud") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(vision, { vision = it }, label = { Text("Cloud Vision") },
-            singleLine = true, modifier = Modifier.fillMaxWidth())
-        val changed = edge != ui.servers.edge || cloud != ui.servers.cloud || vision != ui.servers.vision
-        if (changed) {
-            Button({ model.configure(edge, cloud, vision) }, Modifier.fillMaxWidth(), enabled = !ui.busy) {
-                Text("Salva indirizzi")
+        var configure by rememberSaveable { mutableStateOf(false) }
+        val colors = MaterialTheme.colorScheme
+        if (!configure) {
+            for ((name, url) in listOf("Edge" to ui.servers.edge, "Cloud" to ui.servers.cloud, "Vision" to ui.servers.vision)) {
+                val status = ui.checkedServers[name]
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(when {
+                        url.isBlank() -> "Da configurare"
+                        ui.busy -> "Verifica…"
+                        status == null -> "Da verificare"
+                        status -> "Online"
+                        else -> "Irraggiungibile"
+                    }, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = if (ui.busy) colors.onSurfaceVariant else when (status) {
+                            true -> colors.tertiary
+                            false -> colors.error
+                            null -> colors.onSurfaceVariant
+                        })
+                }
             }
-        } else {
+            TextButton({ configure = true }, enabled = !ui.busy) { Text("Configura server") }
             CasaButton("Verifica connessione", model::checkServers, Modifier.fillMaxWidth(), !ui.busy)
+        } else {
+            Text(if (ui.demo) "Usa indirizzi HTTP o HTTPS." else "Usa indirizzi HTTPS. Le foto vanno al server Edge.")
+            OutlinedTextField(edge, { edge = it }, label = { Text("Edge") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(cloud, { cloud = it }, label = { Text("Cloud") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(vision, { vision = it }, label = { Text("Cloud Vision") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            val changed = edge != ui.servers.edge || cloud != ui.servers.cloud || vision != ui.servers.vision
+            CasaButton("Salva indirizzi", { model.configure(edge, cloud, vision) }, Modifier.fillMaxWidth(),
+                enabled = !ui.busy && changed)
+            TextButton({
+                edge = ui.servers.edge
+                cloud = ui.servers.cloud
+                vision = ui.servers.vision
+                configure = false
+            }, enabled = !ui.busy) { Text("Annulla") }
         }
     }
     if (ui.uid.isNotBlank()) {
@@ -398,6 +424,13 @@ private enum class BuildingPanel { TRASH, ARCHIVE, NOTIFICATIONS }
 
 @Composable
 private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: Boolean, upload: (Draft) -> Unit) {
+    val published = ui.publishedId?.let { id ->
+        ui.detail?.rooms?.find { it.requestId == id && it.confirmed }
+    }
+    if (published != null) {
+        Publication(published, ui.detail!!.name, { model.go(Page.BUILDING) })
+        return
+    }
     val reviewing = ui.drafts.firstOrNull { it.requestId == ui.reviewDraftId && it.complete }
     if (reviewing != null) {
         key(reviewing.requestId) { DraftReview(ui, model, reviewing, sending) { upload(reviewing) } }
@@ -509,7 +542,9 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
                     TextButton(clearSearch) { Text("Chiudi") }
                 }
             }
-            if (groups.isEmpty()) Text("Nessuna stanza trovata. Prova un altro nome.")
+            if (groups.isEmpty()) {
+                Text("Nessuna stanza trovata. Prova un altro nome.")
+            }
             for (group in groups) key(group.rooms.first().requestId) {
                 RoomSection(group, draft != null) { room, rail ->
                     val status = when {

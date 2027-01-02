@@ -363,7 +363,7 @@ private fun PlanContent(ui: Ui, model: RoomModel) {
 private fun WallAlignment.label() = "$side · ${String.format(java.util.Locale.ITALY, "%.1f", shiftM * 100)} cm"
 
 @Composable
-private fun PlanRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+internal fun PlanRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
                     enabled: Boolean, action: () -> Unit) {
     Surface(action, Modifier.fillMaxWidth(), enabled = enabled) {
         Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,

@@ -41,6 +41,7 @@ data class Ui(
     val reference: Bitmap? = null,
     val review: Review? = null,
     val reviewDraftId: String? = null,
+    val publishedId: String? = null,
     val busy: Boolean = false,
     val message: String? = null,
     val conflict: Boolean = false,
@@ -52,6 +53,7 @@ data class Ui(
     val progress: String? = null,
     val remoteUpdate: String? = null,
     val updateSequence: Long = 0,
+    val checkedServers: Map<String, Boolean> = emptyMap(),
     val notifications: Boolean = false
 ) {
     val scope get() = "${if (demo) "demo" else "firebase"}:$uid:${servers.cloud}"
@@ -203,12 +205,11 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val api = api()
         val status = withContext(Dispatchers.IO) {
             listOf("Edge" to ui.servers.edge, "Cloud" to ui.servers.cloud, "Vision" to ui.servers.vision)
-                .filter { it.second.isNotEmpty() }.joinToString(" · ") { (name, url) ->
-                val ready = runCatching { api.health(url) }.isSuccess
-                "$name ${if (ready) "online" else "irraggiungibile"}"
-            }
+                .filter { it.second.isNotEmpty() }.associate { (name, url) ->
+                    name to runCatching { api.health(url) }.isSuccess
+                }
         }
-        update(ui.copy(message = status))
+        update(ui.copy(checkedServers = status))
     }
 
     fun refresh() = runTask { refreshBuilding() }
@@ -294,7 +295,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (ui.busy) return
         ui.review?.shot?.file?.delete()
         val detail = ui.detail
-        update(ui.copy(page = page, reviewDraftId = null, message = null, failed = false, conflict = false, burst = null, selected = null,
+        update(ui.copy(page = page, reviewDraftId = null, publishedId = null, checkedServers = emptyMap(),
+            message = null, failed = false, conflict = false, burst = null, selected = null,
             review = null, reference = null,
             detail = if (page == Page.HOME) null else detail,
             captures = if (page == Page.HOME) emptyList() else ui.captures,
@@ -489,15 +491,21 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     internal fun reviewDraft(draft: Draft?) {
-        if (ui.busy || ui.page != Page.BUILDING) return
+        if (ui.busy || ui.page != Page.BUILDING) {
+            return
+        }
         if (draft != null && (!draft.complete || draft !in ui.drafts || draft.scope != ui.scope ||
-            draft.buildingId != ui.detail?.buildingId)) return
+                draft.buildingId != ui.detail?.buildingId)) {
+            return
+        }
         update(ui.copy(reviewDraftId = draft?.requestId, message = null, failed = false))
     }
 
     internal suspend fun draftImage(draft: Draft, frame: Int, small: Boolean): Bitmap? {
         if (ui.page != Page.BUILDING || draft.scope != ui.scope || draft.buildingId != ui.detail?.buildingId ||
-            draft !in ui.drafts || frame !in 0 until draft.count) return null
+            draft !in ui.drafts || frame !in 0 until draft.count) {
+            return null
+        }
         return withContext(Dispatchers.IO) {
             runCatching {
                 val dir = folder(draft)
@@ -630,7 +638,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
                 message = "Conferma incerta. Ricarica dal Cloud per verificare la versione."))
             return@runTask
         }
-        update(ui.copy(page = Page.BUILDING, selected = null, message = "Stanza pubblicata · v1"))
+        update(ui.copy(page = Page.BUILDING, selected = null, publishedId = plan.requestId, message = null))
     }
 
     fun dismissEditorMessage() {

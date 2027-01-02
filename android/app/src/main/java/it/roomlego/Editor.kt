@@ -458,11 +458,13 @@ fun Editor(ui: Ui, model: RoomModel, back: () -> Unit) {
         }
         Panel.CLEAR -> Confirm("Rimuovere tutte le aperture?", "Puoi annullare questa operazione.",
             "Rimuovi", close) { change(plan.copy(openings = emptyList()), null) }
-        Panel.PUBLISH -> Confirm("Pubblicare ${room.roomName}?",
-            "${field(plan.geometry.areaM2)} m² · ${plan.objectCounts()}\n\nI membri dell’edificio vedranno la stanza. Potrai cambiare solo il nome.",
-            "Pubblica", close) {
-            close()
-            model.publishRoom(plan)
+        Panel.PUBLISH -> EditorWindow(close) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Publication(plan, ui.detail!!.name, close) {
+                    close()
+                    model.publishRoom(plan)
+                }
+            }
         }
         Panel.EXIT -> AlertDialog(onDismissRequest = close, title = { Text("Salvare prima di uscire?") },
             text = { Text("Potrai riprendere la bozza sul dispositivo.") },

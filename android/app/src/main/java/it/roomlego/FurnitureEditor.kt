@@ -11,7 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
-import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -353,7 +353,7 @@ private fun CatalogSymbol(id: String, modifier: Modifier) {
     Box(modifier.drawWithCache {
         val width = size.width.toInt().coerceAtLeast(1)
         val height = size.height.toInt().coerceAtLeast(1)
-        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val image = createBitmap(width, height)
         val projection = CasaProjection(spec, width.toDouble(), height.toDouble())
         CasaPainter(android.graphics.Canvas(image), projection, density).drawSample(id, spec)
         val sample = image.asImageBitmap()

@@ -190,6 +190,7 @@ private fun lineIcon(name: String, data: String) = ImageVector.Builder(name, 24.
     .build()
 
 private val menuIcon = lineIcon("Menu", "M5 12H5.5 M12 12H12.5 M19 12H19.5")
+internal val NetworkIcon = lineIcon("Rete", "M2 8Q12 -1 22 8 M5 12Q12 5 19 12 M8 16Q12 12 16 16 M12 20H12.1")
 internal val DoorIcon = lineIcon("Porta", "M3 21H21 M6 21V4H18V21 M6 4L15 2V22L6 21 M12 12H12.5")
 internal val WindowIcon = lineIcon("Finestra", "M3 21H21 M5 21V3H19V21 M12 3V21")
 internal val MultiIcon = lineIcon("Seleziona", "M8 8H21V21H8Z M3 16V3H16 M11 14L14 17L18 12")

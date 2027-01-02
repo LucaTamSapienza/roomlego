@@ -1,6 +1,6 @@
 package it.roomlego
 
-import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -45,8 +45,8 @@ internal fun CasaMiniature(
         }
         // Una sola rasterizzazione per dimensione. Le etichette restano alla risoluzione dello schermo.
         val ratio = minOf(1f, 1440f / maxOf(width, height))
-        val image = Bitmap.createBitmap(
-            ceil(width * ratio).toInt(), ceil(height * ratio).toInt(), Bitmap.Config.ARGB_8888
+        val image = createBitmap(
+            ceil(width * ratio).toInt(), ceil(height * ratio).toInt()
         )
         val camera = CasaProjection(map.rooms, overhead, width.toDouble(), height.toDouble())
         val surface = AndroidCanvas(image)

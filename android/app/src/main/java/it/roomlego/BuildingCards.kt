@@ -45,22 +45,26 @@ private val buildingIcon = lineIcon("Edificio",
 @Composable
 internal fun BuildingCard(building: Building, ui: Ui, model: RoomModel) {
     val colors = MaterialTheme.colorScheme
-    val rooms by produceState<List<Room3D>>(emptyList(), ui.scope, building) {
+    val snapshot by produceState<RoomModel.CachedBuilding?>(null, ui.scope, building) {
         value = try {
-            val (detail, draft) = model.cachedBuilding(ui.scope, building)
-            detail.previewRooms(draft)
+            model.cachedBuilding(ui.scope, building)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // A missing/unreadable snapshot must not make the building list unusable.
-            emptyList()
+            null
         }
     }
+    val rooms = remember(snapshot) { snapshot?.let { it.detail.previewRooms(it.draft) }.orEmpty() }
     val open: () -> Unit = { model.open(building) }
     if (rooms.isEmpty()) {
         val members = building.members.size
-        CasaListItem(building.name, if (members == 1) "1 membro" else "$members membri",
-            buildingIcon, !ui.busy, click = open)
+        val label = when {
+            snapshot?.downloaded == true && snapshot?.detail?.rooms?.isEmpty() == true -> "Nessuna stanza"
+            members == 1 -> "1 membro"
+            else -> "$members membri"
+        }
+        CasaListItem(building.name, label, buildingIcon, !ui.busy, click = open)
         return
     }
     Surface(

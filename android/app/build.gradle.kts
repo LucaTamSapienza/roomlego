@@ -120,8 +120,8 @@ android {
         applicationId = "it.roomlego"
         minSdk = 26
         targetSdk = 35
-        versionCode = 30
-        versionName = "1.0-rc11"
+        versionCode = 31
+        versionName = "1.0-rc12"
         buildConfigField("String", "FIREBASE_EDGE", "\"\"")
         buildConfigField("String", "FIREBASE_API", "\"\"")
         buildConfigField("String", "FIREBASE_VISION", "\"\"")

@@ -58,7 +58,8 @@ data class Ui(
 ) {
     val scope get() = "${if (demo) "demo" else "firebase"}:$uid:${servers.cloud}"
     val room get() = detail?.rooms?.find { it.requestId == selected }
-    val canUseTestImages get() = BuildConfig.DEBUG && (demo || detail?.buildingId?.startsWith("smoke_") == true)
+    fun allowsTestImages(buildingId: String?) = BuildConfig.DEBUG && (demo || buildingId?.startsWith("smoke_") == true)
+    val canUseTestImages get() = allowsTestImages(detail?.buildingId)
     val archivedEdit get() = detail?.localEdits?.find {
         room?.let { current -> current.confirmed && current.sameRoom(it) && it.authorUid == uid } == true
     }
@@ -228,7 +229,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         if (detail == null) {
             val buildings = withContext(Dispatchers.IO) { api.buildings(token) }.map { it.canonical(ui.demo) }
             storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(buildings))))
-            update(ui.copy(buildings = buildings, message = if (initial) null else "Edifici aggiornati."))
+            update(ui.copy(buildings = buildings, conflict = false, message = if (initial) null else "Edifici aggiornati."))
         } else {
             val remote = withContext(Dispatchers.IO) { api.detail(token, detail.buildingId) }
             require(remote.buildingId == detail.buildingId && ui.uid in remote.members) { "Accesso negato." }
@@ -271,6 +272,8 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(detail = detail))
     }
 
+    internal data class CachedBuilding(val detail: Detail, val draft: Layout?, val downloaded: Boolean)
+
     internal suspend fun cachedBuilding(scope: String, building: Building) = withContext(Dispatchers.IO) {
         val cached = storage.read(scope, "building:${building.buildingId}")
         val detail = cached?.let { json.fromJson(it, Detail::class.java).canonical(building) }
@@ -278,17 +281,41 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val draft = storage.read(scope, layoutKey(detail))?.let {
             json.fromJson(it, Layout::class.java).copy(name = building.name, members = building.members)
         }
-        detail to draft
+        CachedBuilding(detail, draft, cached != null)
     }
 
-    fun open(building: Building) = runTask {
+    fun createBuilding(input: String, requestId: String) = runTask {
+        val name = input.trim()
+        require(ui.page == Page.HOME && name.validRoomName()) { "Inserisci un nome da 1 a 128 caratteri." }
+        val api = api()
+        val token = token()
+        val created = withContext(Dispatchers.IO) { api.createBuilding(token, name, requestId) }
+        require(created.name == name && created.members == listOf(ui.uid) &&
+            created.buildingId.matches(Regex("bldg_[a-f0-9]{32}"))) { "Risposta dell’edificio non valida." }
+        val list = ui.buildings.filterNot { it.buildingId == created.buildingId } + created
+        storage.write(Snapshot(ui.scope, "buildings", json.toJson(Buildings(list))))
+        update(ui.copy(buildings = list, conflict = false))
+        loadBuilding(created, refresh = false)
+        storage.write(snapshot(ui.detail!!))
+    }
+
+    fun openLab() = runTask {
+        require(ui.page == Page.HOME && ui.uid.isNotEmpty())
+        val drafts = storage.trialDrafts(ui.scope, FRAME_COUNT).availableForTrials(ui)
+        update(ui.copy(page = Page.LAB, drafts = drafts, hasCsv = csvFile().isFile))
+    }
+
+    fun open(building: Building) = runTask { loadBuilding(building) }
+
+    private suspend fun loadBuilding(building: Building, refresh: Boolean = true) {
+        require(building in ui.buildings && ui.uid in building.members) { "Accesso negato per questo edificio." }
         val (detail, draft) = cachedBuilding(ui.scope, building)
         update(ui.copy(page = Page.BUILDING, detail = detail, layoutDraft = draft, captures = emptyList(),
             drafts = storage.drafts(ui.scope, building.buildingId), hasCsv = csvFile().isFile))
         val archive = archive()
         val captures = withContext(Dispatchers.IO) { archive.list() }
         update(ui.copy(captures = captures))
-        if (detail.rooms.isEmpty()) refreshOnOpen()
+        if (refresh && detail.rooms.isEmpty()) refreshOnOpen()
     }
 
     fun go(page: Page) {
@@ -299,6 +326,7 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
             message = null, failed = false, conflict = false, burst = null, selected = null,
             review = null, reference = null,
             detail = if (page == Page.HOME) null else detail,
+            drafts = if (page == Page.HOME) emptyList() else ui.drafts,
             captures = if (page == Page.HOME) emptyList() else ui.captures,
             layout = if (page == Page.LAYOUT) ui.layoutDraft ?: detail?.layout ?: detail?.emptyLayout() else null,
             layoutDraft = if (page == Page.HOME) null else ui.layoutDraft,
@@ -519,9 +547,19 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun folder(draft: Draft) = File(app.filesDir, "bursts/${draft.requestId}")
 
-    private fun archive(): CaptureArchive {
+    internal suspend fun savedScans(home: Ui): Map<Building, List<SavedCapture>> {
+        require(home.page == Page.HOME && home.scope == ui.scope && home.uid.isNotEmpty() &&
+            (home.demo || auth?.currentUser?.uid == home.uid)) { "Accedi di nuovo." }
+        return withContext(Dispatchers.IO) {
+            home.buildings.filter { home.uid in it.members }.associateWith { building ->
+                CaptureArchive(app.filesDir, app.noBackupFilesDir, home.scope, building.buildingId).list()
+            }.filterValues { it.isNotEmpty() }
+        }
+    }
+
+    private fun archive(building: String = ui.detail!!.buildingId): CaptureArchive {
         require(ui.uid.isNotEmpty() && (ui.demo || auth?.currentUser?.uid == ui.uid)) { "Accedi di nuovo." }
-        return CaptureArchive(app.filesDir, app.noBackupFilesDir, ui.scope, ui.detail!!.buildingId)
+        return CaptureArchive(app.filesDir, app.noBackupFilesDir, ui.scope, building)
     }
 
     fun saveCapture(draft: Draft) = runTask {
@@ -538,14 +576,25 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         update(ui.copy(captures = listOf(capture) + ui.captures, message = "Copia privata salvata. Puoi inviare la bozza."))
     }
 
-    fun deleteCapture(capture: SavedCapture) = runTask {
-        require(capture in ui.captures)
-        val archive = archive()
+    fun deleteCapture(capture: SavedCapture, source: Building? = null) = runTask {
+        val archive = if (source == null) {
+            require(capture in ui.captures)
+            archive()
+        } else {
+            require(ui.page == Page.HOME && source in ui.buildings && ui.uid in source.members)
+            archive(source.buildingId).also { store ->
+                require(withContext(Dispatchers.IO) { capture in store.list() }) { "Copia non disponibile." }
+            }
+        }
         withContext(Dispatchers.IO) { archive.delete(capture.id) }
         update(ui.copy(captures = ui.captures - capture, message = "Copia eliminata."))
     }
 
-    fun replayCapture(capture: SavedCapture) = runTask {
+    fun replayCapture(capture: SavedCapture, source: Building? = null) = runTask {
+        if (source != null) {
+            require(ui.page == Page.HOME)
+            loadBuilding(source, refresh = false)
+        }
         require(capture in ui.captures && (!capture.synthetic || ui.canUseTestImages)) { "Copia non disponibile." }
         val archive = archive()
         val draft = withContext(Dispatchers.IO + NonCancellable) {
@@ -710,9 +759,13 @@ class RoomModel(private val app: Application) : AndroidViewModel(app) {
         val temp = withContext(Dispatchers.IO) { java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "lab").toFile() }
         try {
             val fixture = if (draft == null) withContext(Dispatchers.IO) {
-                Burst(temp, ui.detail!!.buildingId, "TEST · Benchmark", 4.0, 3.0, true).also(::generateTestBurst)
+                Burst(temp, ui.detail?.buildingId ?: ui.buildings.firstOrNull { ui.uid in it.members }?.buildingId ?: DEMO_BUILDING, "TEST · Benchmark", 4.0, 3.0, true).also(::generateTestBurst)
             } else null
             val metadata = fixture?.metadata ?: draft!!.readMetadata()
+            if (draft != null) {
+                require(draft.scope == ui.scope && draft.buildingId == metadata.buildingId &&
+                    draft.requestId == metadata.requestId) { "La bozza non corrisponde alla scansione." }
+            }
             val pictures = fixture?.directory ?: folder(draft!!)
             val session = withContext(Dispatchers.IO) {
                 val context = trialSession(metadata, pictures, ui.servers, ui.demo, network)

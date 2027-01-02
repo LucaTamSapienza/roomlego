@@ -42,6 +42,9 @@ interface Store {
     @Query("SELECT * FROM Draft WHERE scope = :scope AND buildingId = :building")
     suspend fun drafts(scope: String, building: String): List<Draft>
 
+    @Query("SELECT * FROM Draft WHERE scope = :scope AND count = :frames")
+    suspend fun trialDrafts(scope: String, frames: Int): List<Draft>
+
     @Upsert
     suspend fun retain(draft: Draft)
 

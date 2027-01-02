@@ -1,8 +1,12 @@
-# RoomLego · Android 1.0-rc11 (build 30)
+# RoomLego · Android 1.0-rc12 (build 31)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
 Il Cloud riceve proposte, modifiche e layout in JSON. La demo sintetica funziona anche senza fotocamera.
+
+Da **Edifici** scegli **Nuovo edificio**, scrivi il nome e tocca **Crea edificio**. Serve una connessione all’API. Il nuovo edificio è privato e si apre su **Aggiungi stanza**. Se perdi la risposta, riprova dallo stesso modulo mantenendo il nome. L’API riconosce la richiesta e restituisce lo stesso edificio. Chiudere e riaprire il modulo avvia una creazione distinta. Per la demo locale aggiorna sia API sia Vision.
+
+**Scansioni salvate** mostra il numero di copie su questo telefono per account e server, raggruppate per edificio. Scegli **⋮ → Crea bozza** per riaprire una copia nel suo edificio, oppure **Elimina copia** per cancellarla dopo conferma. **Prestazioni** permette di scegliere una bozza da otto foto tra gli edifici a cui hai accesso. I due comandi sono disponibili anche nel menu **⋯** del singolo edificio, limitati a quell’edificio. La voce delle scansioni nel menu compare solo se esistono copie.
 
 La [galleria Casa](../docs/casa.md) mostra la nuova interfaccia. In **Edifici** apri una scheda e tocca una stanza sulla pianta o nella lista. Dalla maniglia puoi alzare o abbassare il pannello. Tocca la catena accanto ad **Aggiungi stanza** per gestire le porte condivise.
 
@@ -75,7 +79,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc10 --to-version 1.0-rc11 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc11 --to-version 1.0-rc12 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -451,7 +455,7 @@ richiede consenso separato per immagini senza persone.
 
 ## Benchmark Lab
 
-Apri un edificio e scegli **Prove di prestazioni** in fondo alla schermata. Il laboratorio
+Apri **Edifici → Prestazioni** oppure **⋯ → Prestazioni** in un edificio. Il laboratorio
 usa il servizio Vision dedicato, configurabile in **Impostazioni → Connessioni → Configura server**. In debug con utenza
 demo il valore iniziale è `http://127.0.0.1:8001`. Edge e Vision devono avere
 `ROOMLEGO_BENCHMARK=1`, con `DEPLOY_MODE=edge` e `DEPLOY_MODE=cloud` rispettivamente.

@@ -131,6 +131,12 @@ class Api(private val servers: Servers, initial: Boolean = false) {
     fun buildings(token: String): List<Building> =
         json.fromJson(send("${servers.cloud}/v1/buildings", token), Buildings::class.java).buildings
 
+    fun createBuilding(token: String, name: String, requestId: String): Building {
+        val body = payload(mapOf("name" to name, "request_id" to requestId))
+        val response = send("${servers.cloud}/v1/buildings", token, "POST", body)
+        return json.fromJson(response, Building::class.java)
+    }
+
     private fun path(id: String) = "${servers.cloud}/v1/buildings/$id"
 
     fun detail(token: String, id: String): Detail {

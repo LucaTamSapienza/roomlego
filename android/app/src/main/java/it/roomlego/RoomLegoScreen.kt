@@ -67,6 +67,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
     val back = {
         model.go(when (ui.page) {
             Page.SETTINGS, Page.BUILDING -> Page.HOME
+            Page.LAB -> if (ui.detail == null) Page.HOME else Page.BUILDING
             Page.CAPTURE -> if (ui.burst?.count == 0) Page.NEW else Page.BUILDING
             else -> Page.BUILDING
         })
@@ -113,6 +114,7 @@ fun RoomLegoScreen(ui: Ui, model: RoomModel, shooting: Boolean, camera: @Composa
                                     Page.LAB -> Lab(ui, model)
                                 }
                             }
+                            if (ui.page == Page.HOME && ui.uid.isNotEmpty()) NewBuildingAction(ui, model)
                         }
                     }
                 }
@@ -170,7 +172,7 @@ internal fun HomeDialog(title: String, close: () -> Unit, content: @Composable C
 }
 
 @Composable
-private fun Feedback(message: String, error: Boolean = false) {
+internal fun Feedback(message: String, error: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -217,12 +219,7 @@ private fun Home(ui: Ui, model: RoomModel) {
         }
         return
     }
-    if (ui.buildings.isEmpty()) {
-        Text(if (ui.busy) "Caricamento…" else "Nessun edificio condiviso. Tocca Aggiorna per riprovare.")
-    }
-    for (building in ui.buildings) key(ui.scope, building.buildingId) {
-        BuildingCard(building, ui, model)
-    }
+    HomeBuildings(ui, model)
 }
 
 private fun Modifier.onEnter(enabled: Boolean = true, action: () -> Unit) = onPreviewKeyEvent { event ->
@@ -443,7 +440,7 @@ private fun BuildingScreen(ui: Ui, model: RoomModel, back: () -> Unit, sending: 
             TextButton(close) { Text("Chiudi") }
         }
         BuildingPanel.ARCHIVE -> HomeDialog("Scansioni salvate", close) {
-            CaptureList(ui, model, close)
+            CaptureList(ui, model, close = close)
             TextButton(close) { Text("Chiudi") }
         }
         BuildingPanel.NOTIFICATIONS -> HomeDialog("Notifiche", close) {
@@ -637,13 +634,26 @@ private fun DraftCard(draft: Draft, ui: Ui, model: RoomModel) {
 }
 
 @Composable
-private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
+internal fun CaptureList(
+    ui: Ui, model: RoomModel, archives: Map<Building, List<SavedCapture>>? = null, close: () -> Unit
+) {
     Text("Crea una bozza per ripetere una prova.", style = MaterialTheme.typography.bodyMedium)
-    if (BuildConfig.DEBUG) Text("Per esportare le copie usa ADB.", style = MaterialTheme.typography.bodyMedium)
-    for (capture in ui.captures) key(capture.id) {
+    if (archives == null) CaptureRows(ui, model, ui.captures, null, close)
+    else for ((building, copies) in archives) key(building.buildingId) {
+        Text(building.name, style = MaterialTheme.typography.titleLarge)
+        CaptureRows(ui, model, copies, building, close)
+    }
+}
+
+@Composable
+private fun CaptureRows(
+    ui: Ui, model: RoomModel, copies: List<SavedCapture>, source: Building?, close: () -> Unit
+) {
+    for (capture in copies) key(capture.id) {
         var delete by rememberSaveable { mutableStateOf(false) }
         val name = capture.name ?: "Copia illeggibile"
-        val replay = capture.name != null && (!capture.synthetic || ui.canUseTestImages)
+        val testEnabled = ui.allowsTestImages(source?.buildingId ?: ui.detail?.buildingId)
+        val replay = capture.name != null && (!capture.synthetic || testEnabled)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
@@ -653,7 +663,7 @@ private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
             EditorMenu("Azioni copia di $name", !ui.busy) { dismiss ->
                 if (replay) EditorMenuItem("Crea bozza", dismiss) {
                     close()
-                    model.replayCapture(capture)
+                    model.replayCapture(capture, source)
                 }
                 EditorMenuItem("Elimina copia", dismiss, destructive = true) { delete = true }
             }
@@ -663,7 +673,7 @@ private fun CaptureList(ui: Ui, model: RoomModel, close: () -> Unit) {
             TextButton({
                 delete = false
                 close()
-                model.deleteCapture(capture)
+                model.deleteCapture(capture, source)
             }, enabled = !ui.busy) { Text("Elimina", color = MaterialTheme.colorScheme.error) }
             TextButton({ delete = false }) { Text("Annulla") }
         }

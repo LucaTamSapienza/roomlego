@@ -93,6 +93,11 @@ fun Lab(ui: Ui, model: RoomModel) {
     }
 }
 
+internal fun List<Draft>.availableForTrials(home: Ui): List<Draft> {
+    val allowed = home.buildings.filter { home.uid in it.members }.mapTo(mutableSetOf()) { it.buildingId }
+    return filter { it.scope == home.scope && it.count == FRAME_COUNT && it.buildingId in allowed }
+}
+
 @Composable
 private fun TrialSetup(ui: Ui, model: RoomModel, started: () -> Unit) {
     val complete = ui.drafts.filter { it.count == FRAME_COUNT }
@@ -106,7 +111,12 @@ private fun TrialSetup(ui: Ui, model: RoomModel, started: () -> Unit) {
     var authorize by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
-    val source = selected?.name ?: if (ui.demo) "Immagini di test" else "Scegli una bozza"
+    fun label(draft: Draft): String {
+        if (ui.detail != null) return draft.name
+        val building = ui.buildings.find { it.buildingId == draft.buildingId }
+        return "${building?.name.orEmpty()} · ${draft.name}"
+    }
+    val source = selected?.let(::label) ?: if (ui.demo) "Immagini di test" else "Scegli una bozza"
     Text("Confronta Edge e Cloud con 8 foto.")
     PlanRow("Scansione", source, scanCameraIcon, true) { choosing = true }
     if (choosing) HomeDialog("Scegli le foto", { choosing = false }) {
@@ -118,7 +128,7 @@ private fun TrialSetup(ui: Ui, model: RoomModel, started: () -> Unit) {
             TextButton({
                 selected = draft
                 choosing = false
-            }) { Text("${draft.name} · ${if (draft.synthetic) "test" else "foto private"}") }
+            }) { Text("${label(draft)} · ${if (draft.synthetic) "test" else "foto private"}") }
         }
         TextButton({ choosing = false }) { Text("Annulla") }
     }

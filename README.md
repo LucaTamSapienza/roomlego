@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc11** · [Casa walkthrough](docs/casa.md) · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
+> **Android 1.0-rc12** · [Casa walkthrough](docs/casa.md) · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,9 +8,11 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc11 · 2 January 2027
+## RoomLego 1.0-rc12 · 2 January 2027
 
-**Edifici** shows an isometric preview drawn from the device cache. Open a building, switch between 2D and 3D and tap a room. Drag the handle to expand the list. A continuous blue line groups connected rooms. Select a room to highlight it on the drawing and see its measurements, connections and 3D view. Owners can rename a room or move it to the trash from the room menu. The chain icon opens the shared layout.
+**Edifici** now opens **Scansioni salvate** and **Prestazioni** directly. **Nuovo edificio** creates a private building for the signed-in user and opens it for the first scan. The API accepts retries without resetting the building.
+
+The building card shows an isometric preview drawn from the device cache. Open a building, switch between 2D and 3D and tap a room. Drag the handle to expand the list. A continuous blue line groups connected rooms. Select a room to highlight it on the drawing and see its measurements, connections and 3D view. Owners can rename a room or move it to the trash from the room menu. The chain icon opens the shared layout.
 
 After capture, **Controlla il giro** lets you inspect individual frames before submitting the scan. Use **Conserva una copia** to keep a private copy on this device. The publication screen shows the edited room before confirmation.
 

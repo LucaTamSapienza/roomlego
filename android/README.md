@@ -184,6 +184,24 @@ Se rinnovi un certificato, ricompila l’APK. La demo conserva HTTP e
 le proprie preferenze. Senza le tre proprietà, configura gli indirizzi Firebase
 manualmente. La release usa HTTPS con CA di sistema e indirizzi iniziali vuoti.
 
+### Edge su hotspot o USB con lo stesso APK debug
+
+Usa questa modalità quando l’IP del Mac cambia. Servono l’APK debug che include `edge.crt`, il servizio Edge avviato **senza** `ROOMLEGO_WIFI_HOST` su `127.0.0.1:18443` e la variabile `FIREBASE_PROJECT_ID` sul Mac. Per usare Firebase e Cloud Run entrambi i dispositivi devono poter accedere a Internet.
+
+- Su un hotspot privato con traffico consentito fra i dispositivi, attiva prima [ADB Wi-Fi](#manutenzione-facoltativa-con-adb-su-android-9). Usa come `PHONE_IP` il nuovo IPv4 del telefono. Con l’hotspot del telefono stesso usa il suo indirizzo di gateway se consente il collegamento.
+- Su reti separate usa il cavo dati USB e autorizza il debug. Il collegamento USB non dipende dal Wi-Fi.
+
+Dalla radice del progetto scegli **uno** dei comandi seguenti.
+
+```sh
+python3 scripts/edge_link.py --wifi "$PHONE_IP" --watch
+python3 scripts/edge_link.py --usb --watch
+```
+
+Il comando seleziona un telefono con RoomLego e inoltra solo la porta 18443. Verifica il certificato e la risposta di `/health` passando dal telefono, quindi rimuove la porta temporanea usata per la verifica. Se l’inoltro punta altrove lo lascia invariato e segnala il conflitto. Con `--watch` controlla ogni dieci secondi e ripristina il collegamento allo stesso dispositivo. Imposta facoltativamente `ROOMLEGO_DEVICE_SERIAL` sul seriale atteso per vincolare anche la prima connessione. Se cambia l’IP del telefono, riavvia con il nuovo indirizzo. Ctrl+C ferma i controlli e lascia attivo l’inoltro.
+
+In **Edifici → Impostazioni → Configura server** modifica solo **Edge** in `https://127.0.0.1:18443`, poi **Salva indirizzi**. Riapri la stessa pagina e tocca **Verifica connessione**. Controlla Edge, Cloud e Vision prima di acquisire. Per tornare al Wi-Fi diretto ripristina l’indirizzo HTTPS del Mac configurato nella build. Per confrontare le prestazioni annota quale collegamento hai usato. I tempi via ADB includono il costo dell’inoltro.
+
 ### Edge via Wi-Fi senza cavo (debug)
 
 Collega Mac e telefono alla stessa LAN fidata. Imposta in entrambi i terminali

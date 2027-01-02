@@ -16,6 +16,10 @@ Il 2 gennaio 2027 sull’emulatore Android API 35 con fotocamera virtuale, la RC
 2. Tornate al centro, usate le quote verificate e fate un giro senza Aula, tenendo l’inclinazione fra −10° e 0°. Seguite il punto sul quadrante fino al settore verde e fermatevi quando compare la pausa. Conservate la copia privata prima dell’invio. Verificate i varchi prima di correggere i mobili. Se possibile ripetete la prova in aula con **Aula** e un banco campione.
 3. Contate separatamente le aperture mancanti, duplicate o attribuite a un’altra stanza. Correggete la prima mancanza con **Aggiungi → Apertura da foto**. Confrontate la larghezza suggerita con il metro e annotate il tempo di correzione. Controllate il passaggio in **Vista 3D → Dall’alto** con **Arredi** spento.
 
+## Collegamento in aula
+
+Prima di partire prova il [collegamento via hotspot o USB](../android/README.md#edge-su-hotspot-o-usb-con-lo-stesso-apk-debug). Porta un cavo dati già verificato. Se la rete dell’aula isola i client, usa un hotspot privato con dati mobili o la connessione USB. Verifica i tre servizi nell’app e tieni pronta una pianta già acquisita da mostrare se manca Internet.
+
 ## 1. Preparare la prova
 
 - Scegliete tre stanze misurabili, di cui due comunicanti e una ingombra. Ciascun membro acquisisce almeno una delle stanze comunicanti con il proprio account. Tenete le prove sintetiche nell'edificio demo.

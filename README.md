@@ -1,6 +1,6 @@
 # RoomLego
 
-> **Android 1.0-rc5** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
+> **Android 1.0-rc6** · [Manage rooms and preview connections](android/README.md#gestire-le-stanze-e-provare-i-collegamenti) · [2D and 3D editor screenshots and checks](docs/editor-design.md).
 
 Collaborative 2D floorplans and 3D previews for **Mobile Edge and Cloud Computing (MECC)**, MSc in Engineering in Computer Science & AI, Sapienza University of Rome, A.Y. 2026–2027. Luca Tam and Giovanni Fiore.
 
@@ -8,13 +8,15 @@ RoomLego is a Type A project. Android selects 16 frames from a guided sweep or c
 
 The local demo runs all services on one PC with demo identities and SQLite. The [deployment guide](infra/terraform/README.md) covers Firebase Auth, Firestore and Cloud Run. Ordinary reconstruction sends only JSON from Edge to the API. The separate benchmark path sends JPEGs to the selected Vision endpoint.
 
-## RoomLego 1.0-rc5 · 31 December 2026
+## RoomLego 1.0-rc6 · 2 January 2027
+
+In **Planimetria 2D**, tap a door on the drawing. A yellow highlight shows which opening you picked. You can mark the home entrance even if no other door matches it. Tap a shared passage to see both room names and door IDs. Preview a wall alignment before saving the shared plan. The published scans stay intact. See [the illustrated walkthrough](docs/ux-guided.md).
 
 [RC3 screens and checks](benchmarks/results/rc3/README.md) · [Android guide](android/README.md) · [Field checklist](docs/field-demo.md) · [Earlier offline walkthrough](benchmarks/results/rc1/demo.html)
 
 During video capture, follow the live clock dial inside the camera preview. It shows the next direction, the accepted angular range, tilt and progress through the 16 views. The four-point ruler remains available before capture.
 
-In a draft you own, open **Vista 3D**. Tap a chair to highlight the whole model. Turn it by 90° or choose **Sposta** and drag anywhere in the 2D plan. **Fine** returns to the same view. Use **Seleziona più** to remove several objects in one reversible step. Tap a wall to add a door or window. **Modifica → Porte → Cambia** includes open and arched doorways. With a saved copy of the same capture, **+ Aggiungi → Apertura da foto** also accepts jambs marked in separate frames. **Annulla** and **Salva** act on the same draft in 2D and 3D. Published rooms and the assembled building are read-only in 3D.
+In a draft you own, open **Vista 3D**. Tap a chair to highlight the whole model. Turn it by 90° or choose **Sposta** and drag anywhere in the 2D plan. **Fine** returns to the same view. Use **⋮ → Seleziona più elementi** to remove several objects in one reversible step. Tap a wall to add a door or window. **⋮ → Misure** includes open and arched doorways. With a saved copy of the same capture, **Aggiungi → Apertura da foto** also accepts jambs marked in separate frames. **Annulla** and **Salva** act on the same draft in 2D and 3D. Published rooms and the assembled building are read-only in 3D.
 
 The latest living-room replay still misses two open passages. An additional YOLO-World and depth check remains opt-in. The [paired replay](benchmarks/multiview/passages.py) reports aggregate counts without exporting images.
 
@@ -22,9 +24,9 @@ The Mac quality profile now checks furniture against open passages and matching 
 
 ### Capture and reconstruction
 
-In **Nuova stanza → Misura con AR**, tap each floor corner in the preview or aim and press **Segna con il mirino**. Start at the left of the front wall and go clockwise. The fourth point closes the outline. Check both estimates before accepting. A [height assumption](android/README.md#misurazione-opzionale) is optional when tracking works but the floor is missing. Metric accuracy still needs a field test. Return to the center for the separate guided sweep.
+In **Nuova stanza → Misura con il telefono**, tap each floor corner in the preview or aim and press **Segna con il mirino**. Start at the left of the front wall and go clockwise. The fourth point closes the outline. Check both estimates before accepting. A [height assumption](android/README.md#misurazione-opzionale) is optional when tracking works but the floor is missing. Metric accuracy still needs a field test. Return to the center for the separate guided sweep.
 
-Keep the tops of doors in view during the sweep. The Mac quality profile now checks openings across frames and rejects some windows that belong to a room beyond a door. Use **Solo aperture** to temporarily hide furniture in both 2D and 3D. In [six public panoramas at three inclinations](benchmarks/results/vision-15/README.md), steep tilt lowered recall. A flush door and wide passages remain difficult.
+Keep the tops of doors in view during the sweep. The Mac quality profile now checks openings across frames and rejects some windows that belong to a room beyond a door. Use **⋮ → Nascondi arredi** to temporarily hide furniture in both 2D and 3D. In [six public panoramas at three inclinations](benchmarks/results/vision-15/README.md), steep tilt lowered recall. A flush door and wide passages remain difficult.
 
 The Mac now reuses feature matches between nearby frames even when the entire turn cannot be aligned. Wide furniture can span several frames. With sufficient depth evidence, a corner sofa becomes two touching editable sections. The [experiment log](benchmarks/results/vision-14/README.md) includes the private replay statistics, 400 geometry trials, [model and product comparison](benchmarks/results/vision-14/research.md) and [Cloud Run checks](benchmarks/results/vision-14/cloud.md).
 
@@ -46,7 +48,7 @@ In a simulation with 50 objects, the standard method placed 3 centers within 30 
 
 ## Earlier checks from 0.8 through 0.12
 
-Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica v1** locks the geometry and furniture. The author can still rename the room or move it to the trash from the room list. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
+Tap a wall to add an opening, or use **Elenco** to select a small or overlapping item. **Salva** keeps the draft on this device. **Pubblica** locks the geometry and furniture. The author can still rename the room or move it to the trash from the room list. **Vista 3D** opens an interactive OpenGL ES view of a room or the assembled layout. It uses the 2D plan and conventional heights. See the [editor guide](android/README.md) and [field checklist](docs/field-demo.md).
 
 | Check | Evidence |
 | --- | --- |
@@ -87,8 +89,8 @@ For automatic USB recovery, run `./scripts/demo-macos.sh watch` once per session
 
 For manual recovery, reconnect and authorize the phone, then run `./scripts/demo-macos.sh reconnect`. Use `./scripts/demo-macos.sh stop` to stop the services and retain their SQLite volumes. For manual Compose, alternate host ports or LAN access, see the [Compose guide](edge-cloud/README.md).
 
-1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **Genera 8 immagini di test**. Use 4 × 3 m and tap **Invia 8 foto**.
-2. In the editor, remove unwanted detections and use **Elenco** → **Parete · Destra** → **+ Porta** for a centered 0.9 m door on the empty wall. Tap **Pubblica**, then **Pubblica v1**.
+1. Choose **Luca**, open **Appartamento Demo**, create a room and tap **⋮ → Genera 8 immagini di test**. Use 4 × 3 m and tap **Invia 8 foto**.
+2. In the editor, remove unwanted detections and use **Elenco** → **Parete · Destra** → **Aggiungi → Porta** for a centered 0.9 m door on the empty wall. Choose **Pubblica** and confirm.
 3. Switch to **Giovanni** and create a second 4 × 3 m room with a matching door using **Parete · Sinistra**. Refresh the building and use **Planimetria 2D** to snap the doors and save the layout. The two rectangles total 24 m². Open **Vista 3D** and rotate the layout.
 4. Switch to **Outsider** and refresh. The building list should be empty. See the [Android guide](android/README.md) for camera capture, offline drafts and conflict handling.
 

@@ -1,4 +1,4 @@
-# RoomLego · Android 1.0-rc5 (build 24)
+# RoomLego · Android 1.0-rc6 (build 25)
 
 L’app `it.roomlego` (Android 8+, API 26) usa CameraX, la rotazione relativa MEMS e OpenCV.
 La pianta assistita parte da dimensioni inserite dall’utente. Nella scansione ordinaria l’app invia i JPEG solo all’Edge.
@@ -10,7 +10,7 @@ Al primo accesso Firebase, se l’elenco è vuoto, l’app cerca gli edifici sul
 
 ## Misurazione opzionale
 
-Apri **Nuova stanza → Misura con AR**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna.
+Apri **Nuova stanza → Misura con il telefono**. In una stanza rettangolare scegli la parete frontale della futura scansione, per esempio quella con la lavagna.
 
 1. Inquadra un tratto di pavimento con dettagli e spostati lentamente di lato per avviare il tracciamento. Controlla che il piano individuato corrisponda al pavimento. Anche un tavolo può sembrare un piano orizzontale.
 2. Da fermo tocca l’angolo tra pareti e pavimento direttamente sull’immagine oppure centralo nel mirino e premi **Segna con il mirino**. Puoi avvicinarti ai punti. Segna il primo davanti a sinistra, il secondo davanti a destra, poi prosegui in senso orario. La linea tratteggiata segue il mirino. Le linee uniscono i punti già segnati. Un impulso tattile conferma il punto se il telefono lo consente. Tocca brevemente senza trascinare. La proiezione usa l’inizio del tocco e scade dopo mezzo secondo. La piccola pianta rimane visibile quando un punto esce dall’inquadratura.
@@ -26,7 +26,7 @@ Un punto deve cadere davanti alla fotocamera, entro 8 m in pianta e ad almeno 50
 
 Durante il video cerca di tenere visibili soglia e parte alta delle porte. Fuori dalla modalità Aula calibrata, cerca di restare nella fascia verde da −10° a 0°. L’angolo è un suggerimento. In Aula la guida tiene conto della distanza e dell’altezza. **Altezza per la guida** cambia il suggerimento locale. Per inviare la calibrazione al modello usa **Regola posizione e altezza** prima della ripresa.
 
-Per ricalcolare un video salvato, scegli **Copie private per le prove → Nuova bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **Solo aperture** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere un’apertura mancante su una proposta modificabile.
+Per ricalcolare un video salvato, scegli **⋮ → Copie private → ⋮ → Crea bozza** e inviala all’Edge. Il risultato precedente rimane separato. Nell’editor, se la proposta contiene arredi, **⋮ → Nascondi arredi** li nasconde in pianta e in 3D. **Mostra tutto** li rende di nuovo visibili. Il filtro conserva gli arredi al salvataggio e alla pubblicazione. Tocca una parete nella pianta per aggiungere un’apertura mancante su una proposta modificabile.
 
 ### Leggere il quadrante durante il video
 
@@ -36,20 +36,20 @@ Dopo **Avvia video senza audio** il punto sul quadrante segue la direzione del t
 
 Apri la tua proposta v0 e scegli **Vista 3D**. Le [schermate di esempio](../benchmarks/results/rc3/README.md) mostrano una prova in aula.
 
-- Tocca un arredo. Tutti i pezzi diventano blu. **↻ 90°** lo ruota. Se è coperto, usa **×** per deselezionare e apri **Elenco**. L’avviso di sovrapposizione segnala una coincidenza in pianta di almeno l’80% dell’ingombro minore.
+- Tocca un arredo. Tutti i pezzi diventano blu. **⋮ → Ruota di 90°** lo ruota. Se è coperto, usa **×** per deselezionare e apri **Elenco**. L’avviso di sovrapposizione segnala una coincidenza in pianta di almeno l’80% dell’ingombro minore.
 - **Sposta** apre la pianta a tutto schermo. Trascina da un punto libero con un dito per lasciare visibile l’oggetto. Due dita spostano e ingrandiscono la vista. Le aperture seguono la parete libera più vicina. **Fine** conferma tutti i trascinamenti in una sola modifica e torna alla vista di partenza. **Annulla** scarta l’anteprima.
-- Con **Seleziona più** il primo elemento resta selezionato. Tocca altri arredi o aperture nella scena o in **Elenco**. Un secondo tocco li deseleziona. Le pareti sono protette. Verifica il conteggio in **Elimina (N)** e il riepilogo prima di confermare. **Esci** abbandona la selezione.
-- Tocca la parete e scegli **+ Porta** o **+ Finestra**. In **Modifica → Porte → Cambia** trovi anche **Porta senza anta** e **Porta ad arco**. Le bozze esistenti conservano la forma originale. Se una parete è nascosta puoi ruotare la vista o scegliere **Dall’alto**.
-- **Annulla** recupera gli ultimi interventi anche passando da una vista all’altra. **Chiudi** torna alla pianta mantenendo le modifiche in memoria. **Salva** conserva la bozza sul dispositivo. **Pubblica v1** dalla pianta rende definitiva la stanza. La vista dell’intero edificio resta in sola lettura.
+- Con **⋮ → Seleziona più elementi** il primo elemento resta selezionato. Tocca altri arredi o aperture nella scena o in **Elenco**. Un secondo tocco li deseleziona. Le pareti sono protette. Verifica il conteggio in **Elimina (N)** e il riepilogo prima di confermare. **Esci** abbandona la selezione.
+- Tocca la parete e scegli **Aggiungi apertura**, poi **Porta** o **Finestra**. In **⋮ → Misure** trovi anche **Porta senza anta** e **Porta ad arco**. Le bozze esistenti conservano la forma originale. Se una parete è nascosta puoi ruotare la vista o scegliere **Dall’alto**.
+- **Annulla** recupera gli ultimi interventi anche passando da una vista all’altra. **Chiudi** torna alla pianta mantenendo le modifiche in memoria. **Salva** conserva la bozza sul dispositivo. **Pubblica** dalla pianta rende definitiva la stanza. La vista dell’intero edificio resta in sola lettura.
 
 ### Correggere un’apertura da foto
 
 1. Prima di inviare la bozza usa **Conserva una copia per le prove → Salva copia**. Se riparti da una vecchia copia con **Nuova bozza**, conserva anche la nuova acquisizione perché ha un altro identificativo.
-2. Nella tua proposta v0 scegli **+ Aggiungi → Apertura da foto**. Per correggere una proposta esistente seleziona l’apertura e scegli **Da foto**.
+2. Nella tua proposta v0 scegli **Aggiungi → Apertura da foto**. Per correggere una proposta esistente seleziona l’apertura e scegli **Da foto**.
 3. Tocca i due bordi verticali in qualunque ordine. Puoi passare a un altro fotogramma tra i tocchi. Scegli il tipo, verifica la parete e la larghezza e conferma. **Annulla punto** ripete un tocco.
 4. La stima proietta i raggi sul rettangolo usando le pose, il campo visivo e il punto di rotazione. Due pareti diverse, bordi distanti meno di 20 cm o un’apertura sovrapposta richiedono una nuova selezione. Verifica le dimensioni in **Misure** prima della pubblicazione.
 
-**Solo aperture** cambia la visualizzazione. **Elenco → Rimuovi tutti gli arredi** richiede conferma e toglie anche i mobili inseriti a mano dalla bozza. **Annulla** recupera il gruppo nell’editor. L’arco delle porte è convenzionale, il senso di apertura rimane sconosciuto.
+**⋮ → Nascondi arredi** cambia la visualizzazione. **Elenco → Rimuovi tutti gli arredi** richiede conferma e toglie anche i mobili inseriti a mano dalla bozza. **Annulla** recupera il gruppo nell’editor. L’arco delle porte è convenzionale, il senso di apertura rimane sconosciuto.
 
 ## Build e test
 
@@ -73,7 +73,7 @@ Dalla radice del repository, con gli inoltri della demo e di Edge attivi, esegui
 
 ```sh
 python3 scripts/update-android.py --apk android/app/build/outputs/apk/debug/app-debug.apk \
-  --model ANE-LX1 --from-version 1.0-rc4 --to-version 1.0-rc5 --timeout 3600
+  --model ANE-LX1 --from-version 1.0-rc5 --to-version 1.0-rc6 --timeout 3600
 ```
 
 Il comando attende fino a un’ora un solo dispositivo USB autorizzato con il modello,
@@ -246,7 +246,7 @@ il cavo per il debug. [Guida Android ad ADB wireless fino ad Android 10](https:/
 
 Per una prova con Firebase, usa un edificio temporaneo condiviso con ID che
 inizia per `smoke_`. In debug, apri l’edificio e scegli **Nuova stanza**,
-poi **Genera 8 immagini di test**. L’app salva una bozza con otto JPEG
+poi **⋮ → Genera 8 immagini di test**. L’app salva una bozza con otto JPEG
 sintetici. Tocca **Invia 8 foto** per creare una proposta nel Cloud.
 Il pulsante è disponibile solo in debug, nella demo o negli edifici Firebase
 con quel prefisso. Usa la fotocamera per gli altri edifici e in release.
@@ -266,7 +266,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    `http://127.0.0.1:8080` per Cloud. Su Wi-Fi inserisci gli indirizzi LAN completi
    con porta, salva e verifica la connessione. La verifica interroga `GET /health`.
 2. Apri **Appartamento Demo** (`bldg_casa_demo`), scegli **Nuova stanza** e inserisci
-   un nome, per esempio Studio. Tocca **Genera 8 immagini di test**.
+   un nome, per esempio Studio. Tocca **⋮ → Genera 8 immagini di test**.
    L’app genera otto JPEG etichettati con angoli da 0° a 315° ogni 45° e
    dimensioni predefinite 4 × 3 m se lasci i campi vuoti. Il nome inizia con
    `TEST ·`. La posa sintetica è deterministica e ogni acquisizione ha un nuovo UUID.
@@ -276,20 +276,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    Altrimenti tocca di nuovo **Invia 8 foto** per ritentare con lo stesso UUID.
    Se l’Edge ha risposto con una proposta in attesa del Cloud, usa **Aggiorna stato**
    nell’editor quando torna la rete. L’app salva prima le modifiche locali.
-4. Nell’editor scegli **Misure** per verificare le quote. Tocca la parete destra
-   sulla pianta o scegli **Parete · Destra** in **Elenco**. Con **+ Porta** inserisci
+4. Nell’editor scegli **⋮ → Misure della stanza** per verificare le quote. Tocca la parete destra
+   sulla pianta o scegli **Parete · Destra** in **Elenco**. Con **Aggiungi → Porta** inserisci
    una porta da 90 cm al centro della parete libera. Per ripulire le vecchie proposte
    sintetiche usa **Elenco** e **Rimuovi tutte le aperture**. Scegli **Pubblica**
-   e conferma con **Pubblica v1**. Solo l’autore può pubblicare.
-5. Torna a **Edifici**, scegli **Cambia account** e accedi come **Giovanni**.
+   e conferma. Solo l’autore può pubblicare.
+5. Torna a **Edifici**, scegli **Impostazioni → Cambia account** e accedi come **Giovanni**.
    Ripeti con una seconda stanza e una porta su W4 di uguali misure.
    Aggiorna l’edificio per leggere le stanze pubblicate.
-6. In **Planimetria 2D** scegli la prima stanza, la sua porta e la porta dell’altra
-   stanza. Controlla l’anteprima e tocca **Collega** oppure **Cambia porta**.
+6. In **Planimetria 2D** scegli la prima stanza e tocca la porta sulla pianta.
+   Seleziona l’altra stanza e tocca la porta in comune. Scegli **Vedi anteprima**,
+   poi **Collega** oppure **Cambia porta**.
    La tela supporta zoom e trascinamento a due dita. Verifica area e collegamenti,
-   poi salva. In caso di conflitto 409, **Ricarica dal Cloud** aggiorna la versione remota
+   poi salva. In caso di conflitto 409, **Aggiorna edificio** aggiorna la versione remota
    e conserva la bozza locale. Per ripartire dalla versione Cloud, apri la bozza,
-   scegli **Ripristina ultima versione** e conferma l’eliminazione.
+   scegli **⋮ → Ripristina ultima versione** e conferma l’eliminazione.
 7. L’utente **Outsider** permette di verificare l’isolamento. Usa **Aggiorna**
    per leggere gli edifici a cui ha accesso.
 
@@ -298,7 +299,7 @@ Cambiando indirizzo Cloud si passa a una cache diversa. Ogni aggancio viene salv
 
 ## Editor 2D e arredi
 
-[Schermate e prove del nuovo editor](../docs/editor-design.md). **Arredi** cambia la visibilità. Per pubblicare, scegli **⋮ → Pubblica** dalla pianta.
+[Schermate e prove del nuovo editor](../docs/editor-design.md). **Arredi** cambia la visibilità. Per pubblicare, scegli **Pubblica** dalla pianta o dal menu **⋮**.
 
 In una proposta dell’autore, **Verifica** raccoglie i mobili da controllare. Con un elemento selezionato scegli **Verifica**. La scheda mostra la causa della stima, le sovrapposizioni e, quando disponibile, un’alternativa. **In pianta** centra l’oggetto. Il cambio di categoria conserva l’ingombro, che puoi correggere con **Misure**. **Tieni** e **⋮ → Scarta** agiscono sulla bozza.
 
@@ -327,7 +328,7 @@ con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta
   Su una parete selezionata parte dal centro della parete. Scegli **Applica**.
 - Tocchi ripetuti sullo stesso punto selezionano gli arredi sovrapposti uno per volta.
   Il trascinamento muove quello selezionato. Per orientare una fila, ruota prima
-  un banco con **↻ 90°**, poi in **Misure** spunta **Applica la stessa rotazione agli altri arredi dello stesso tipo**.
+  un banco con **⋮ → Ruota di 90°**, poi in **Misure** spunta **Applica la stessa rotazione agli altri arredi dello stesso tipo**.
   Il numero tra parentesi indica quanti altri elementi cambieranno in tutta la stanza.
   Controlla gli ingombri vicino alle pareti. **Annulla** ripristina il gruppo in un solo passo.
 - Tocca prima un elemento e poi trascinalo. Le aperture scorrono sulle pareti.
@@ -335,10 +336,10 @@ con le modifiche correnti. Scegli **Dall’alto** per confrontarla con la pianta
   entro 8 cm e gli assi degli arredi simili entro 5 cm. La linea bianca indica il retro.
   **Misure** permette di impostare il centro X e Y dall'angolo in alto a sinistra,
   oltre a tipo, larghezza, profondità e altezza.
-- **↻ 90°** ruota intorno al centro, spostandolo se necessario per rientrare
+- **⋮ → Ruota di 90°** ruota intorno al centro, spostandolo se necessario per rientrare
   nella pianta. **Duplica** cerca spazio lungo la fila lasciando 10 cm di distanza,
   poi seleziona la copia. **⋮ → Elimina** rimuove l'elemento.
-- Con **Sposta** puoi trascinare da qualsiasi punto della pianta. **Fine** conferma lo spostamento e riporta alla vista di partenza. Con **Seleziona più** tocca gli elementi, controlla il conteggio e conferma **Elimina**.
+- Con **Sposta** puoi trascinare da qualsiasi punto della pianta. **Fine** conferma lo spostamento e riporta alla vista di partenza. Con **⋮ → Seleziona più elementi** tocca gli elementi, controlla il conteggio e conferma **Elimina**.
 - **Annulla** ripristina fino a 24 modifiche nella sessione corrente. Un trascinamento
   conta come una modifica. **Doppioni** propone arredi dello stesso tipo con punteggio
   positivo e almeno l’80% di sovrapposizione rispetto all’ingombro più piccolo.
@@ -364,7 +365,7 @@ l’app in background, perché il sistema può chiudere il processo.
 Con una proposta in attesa del Cloud, **Aggiorna stato** salva le modifiche
 e verifica la sincronizzazione nell’editor. In caso di conflitto **Ricarica dal
 Cloud** conserva la bozza e verifica la versione remota. **Pubblica** richiede
-una pianta valida e sincronizzata. **Pubblica v1** salva prima la bozza e
+una pianta valida e sincronizzata. **Pubblica** salva prima la bozza e
 conferma le aperture nella copia inviata. Se l’invio fallisce, l’editor mostra
 l’errore e conserva la bozza locale. La versione 1 blocca la modifica di geometria e arredi anche
 per l’autore. Le proposte degli altri membri sono in sola lettura. Se un’altra pubblicazione precede la tua, usa **Confronta bozza locale**
@@ -374,14 +375,23 @@ sulla stanza pubblicata.
 
 Due acquisizioni restano distinte anche se hanno lo stesso nome. Nell’elenco **Stanze** usa **⋮** sulla scheda di una tua stanza.
 
-- **Rinomina** salva il nome della proposta sul telefono. Per condividerlo, apri la stanza e scegli **⋮ → Pubblica → Pubblica v1**. Per una stanza già confermata, la rinomina aggiorna subito il nome condiviso e mantiene i collegamenti.
+- **Rinomina** salva il nome della proposta sul telefono. Per condividerlo, apri la stanza e scegli **Pubblica**. Per una stanza già confermata, la rinomina aggiorna subito il nome condiviso e mantiene i collegamenti.
 - **Sposta nel cestino** richiede conferma. Se la stanza è l’unica della pianta salvata, l’app avvisa che la svuoterà per tutti. Se è collegata, scollegala prima e salva la nuova pianta. **Cestino → Ripristina** recupera la stanza nell’elenco e lascia intatta la pianta corrente. Le copie private delle acquisizioni restano separate.
-- Per provare un nuovo abbinamento con una sola stanza già in pianta, apri **Planimetria 2D → Cambia stanza iniziale**. Scegli una stanza confermata e due porte comuni con larghezze entro 2 cm. Verifica la rotazione in anteprima. **Collega** salva la bozza sul telefono. **Salva planimetria** condivide il risultato.
-- **Annulla ultimo collegamento** toglie l’ultima aggiunta dalla bozza. **Scollega stanza** consente di riposizionare una stanza già salvata con al massimo un collegamento. Se una stanza ha più vicini, scollega prima quelle alle estremità. Puoi sempre usare **Ripristina ultima versione** prima di condividere le modifiche.
+### Unire due stanze
 
-La planimetria ruota gli arredi insieme alle stanze. Le quote esterne indicano
-l’ingombro complessivo, mentre l’area somma le stanze. Due tratti verdi delimitano
-il varco fra porte agganciate. Usa due dita per ingrandire gli ingombri.
+1. Apri **Planimetria 2D** o **Riprendi bozza 2D**. Se la pianta è vuota, scegli la prima stanza pubblicata. Quando c’è una sola stanza, puoi sostituirla da **⋮ → Cambia stanza iniziale**.
+2. Tocca una porta verde sulla parete che comunica con l’altra stanza. La selezione diventa gialla. La scheda indica stanza, porta, posizione sulla pianta e larghezza. Puoi usare due dita per ingrandire o scegliere **⋮ → Elenco porte**.
+3. Scegli la stanza da collegare e tocca la stessa apertura vista dall’altro lato. Per unire le due porte la differenza di larghezza deve essere al massimo di 2 cm. Verifica la rotazione in **Vedi anteprima**. **Collega** crea una bozza locale.
+4. Tocca il simbolo **↔** per leggere i due nomi e gli identificativi delle porte. **Salva planimetria** condivide le modifiche con i membri dell’edificio.
+
+### Ingresso e pareti
+
+- Per la porta esterna tocca il segnaposto e scegli **Segna come ingresso**. Compare una casetta. Questa porta può avere qualunque larghezza valida e resta riservata all’ingresso. Per spostare l’indicazione usa **⋮ → Ingresso di casa**, poi tocca la nuova porta.
+- Se vedi uno scalino, scegli **⋮ → Allinea pareti**. Confronta la proposta con **Mostra originale**, poi torna su **Mostra modifica**. **Applica allineamento** sposta insieme la stanza e quelle collegate a valle. L’app corregge la posizione della porta nella sola pianta di insieme. Il rilievo della singola stanza resta invariato.
+- La proposta è disponibile per scarti fino a 50 cm se non crea sovrapposizioni e la porta resta sulla parete. Usa **Ripristina posizione** per annullare una correzione. Condividi il risultato con **Salva planimetria**.
+- In **⋮** trovi anche **Annulla ultimo collegamento**, **Scollega stanza** e **Ripristina ultima versione** quando disponibili. Scollega prima le stanze alle estremità. Ripristinare la versione condivisa elimina le modifiche locali dopo conferma.
+
+Le quote esterne indicano l’ingombro complessivo. L’area somma le stanze. La vista 3D usa le stesse correzioni della pianta 2D. [Esempio illustrato](../docs/ux-guided.md).
 
 ## Copie private per le prove
 
@@ -396,7 +406,7 @@ alla cancellazione dei dati dell'app. Il logout conserva le copie. Prima di
 abbandonare un edificio o cambiare servizio, elimina quelle che non servono
 più. Per accedervi in seguito occorre tornare nello stesso contesto.
 
-- **Copie private per le prove → Nuova bozza** mantiene le immagini e le pose ma
+- **⋮ → Copie private → ⋮ → Crea bozza** mantiene le immagini e le pose ma
   assegna un nuovo identificativo. Il successivo invio genera un'altra proposta v0.
   Usa questa opzione solo se vuoi una seconda stanza nello stesso edificio.
 - Per un confronto puramente locale sul Mac apri **Copie private per le prove**,
